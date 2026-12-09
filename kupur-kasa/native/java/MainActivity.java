@@ -108,10 +108,11 @@ public class MainActivity extends BridgeActivity {
                     public void run() {
                         try {
                             IntentIntegrator integrator = new IntentIntegrator(MainActivity.this);
+                            integrator.setCaptureActivity(PortraitCaptureActivity.class);
                             integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
                             integrator.setPrompt("PC ekranındaki Kasa QR kodunu okutun");
                             integrator.setBeepEnabled(true);
-                            integrator.setOrientationLocked(false);
+                            integrator.setOrientationLocked(true);
                             integrator.initiateScan();
                         } catch (Exception e) {
                             notifyWebToast("QR tarayıcı açılamadı");
