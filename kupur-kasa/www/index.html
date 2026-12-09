@@ -11,8 +11,8 @@
       --surface: #131c31;
       --surface-2: #1b2742;
       --surface-3: #243354;
-      --border: rgba(148, 163, 184, 0.16);
-      --border-strong: rgba(148, 163, 184, 0.28);
+      --border: rgba(148, 163, 184, 0.18);
+      --border-strong: rgba(148, 163, 184, 0.32);
       --text: #f8fafc;
       --text-dim: #94a3b8;
       --text-muted: #64748b;
@@ -22,9 +22,7 @@
       --rose-soft: rgba(244, 63, 94, 0.16);
       --amber: #f59e0b;
       --amber-soft: rgba(245, 158, 11, 0.16);
-      --blue: #3b82f6;
       --radius: 16px;
-      --radius-sm: 11px;
     }
 
     * {
@@ -62,7 +60,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 2px 2px 4px;
+      padding: 2px 2px 2px;
     }
 
     .brand {
@@ -73,15 +71,15 @@
     }
 
     .brand-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 12px;
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
       background: linear-gradient(135deg, #10b981, #059669);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 20px;
-      font-weight: 800;
+      font-size: 19px;
+      font-weight: 900;
       color: #06281e;
       box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
       flex-shrink: 0;
@@ -89,7 +87,7 @@
 
     .brand-text h1 {
       margin: 0;
-      font-size: 17px;
+      font-size: 16.5px;
       font-weight: 800;
       letter-spacing: -0.02em;
       line-height: 1.15;
@@ -99,7 +97,7 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      font-size: 11px;
+      font-size: 10.5px;
       color: #34d399;
       margin-top: 2px;
       font-weight: 600;
@@ -120,19 +118,18 @@
     }
 
     .icon-btn {
-      height: 36px;
+      height: 34px;
       padding: 0 10px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       cursor: pointer;
-      transition: transform 0.1s ease, background 0.15s ease;
     }
 
     .icon-btn:active {
@@ -146,7 +143,7 @@
       color: #fbbf24;
     }
 
-    /* Card */
+    /* Cards */
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -159,13 +156,19 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 11px 14px;
+      padding: 10px 13px;
       background: rgba(255, 255, 255, 0.02);
       border-bottom: 1px solid var(--border);
+      gap: 8px;
+    }
+
+    .card-head.entry-head {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(5, 150, 105, 0.12));
+      border-bottom: 1px solid rgba(16, 185, 129, 0.32);
     }
 
     .card-title {
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.06em;
@@ -175,87 +178,236 @@
       gap: 6px;
     }
 
+    .entry-head .card-title {
+      color: #a7f3d0;
+      font-size: 13px;
+    }
+
     .card-meta {
       font-size: 11px;
       color: var(--text-muted);
       font-weight: 600;
     }
 
-    /* Table */
-    .kupur-table {
+    .btn-clear-entries {
+      padding: 4px 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(15, 23, 42, 0.45);
+      color: #cbd5e1;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-clear-entries:active {
+      transform: scale(0.95);
+      background: rgba(15, 23, 42, 0.8);
+    }
+
+    /* TOP ENTRY TABLE (Excel-style KÜPÜR SEÇİNİZ..) */
+    .entry-table {
       width: 100%;
       border-collapse: collapse;
       font-variant-numeric: tabular-nums;
     }
 
-    .kupur-table thead th {
+    .entry-table thead th {
       font-size: 10.5px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       color: var(--text-muted);
-      padding: 8px 12px 7px;
-      text-align: left;
+      padding: 7px 10px 6px;
+      background: rgba(15, 23, 42, 0.5);
       border-bottom: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.45);
     }
 
-    .kupur-table thead th.col-count {
-      text-align: center;
+    .entry-table thead th.col-d { text-align: left; width: 25%; }
+    .entry-table thead th.col-in { text-align: center; width: 37%; }
+    .entry-table thead th.col-res { text-align: right; width: 38%; }
+
+    .entry-row {
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
     }
 
-    .kupur-table thead th.col-result {
-      text-align: right;
+    .entry-row:nth-child(odd) {
+      background: rgba(255, 255, 255, 0.02);
     }
 
-    .kupur-row {
-      cursor: pointer;
-      transition: background 0.18s ease;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.09);
-    }
-
-    .kupur-row:last-child {
+    .entry-row:last-child {
       border-bottom: none;
     }
 
-    .kupur-row:active {
-      background: rgba(255, 255, 255, 0.05);
-    }
-
-    .kupur-row.active-row {
-      background: rgba(16, 185, 129, 0.09);
-    }
-
-    .kupur-row.flash-add {
-      animation: flashAdd 0.55s ease;
-    }
-
-    .kupur-row.flash-sub {
-      animation: flashSub 0.55s ease;
-    }
-
-    @keyframes flashAdd {
-      0% { background: rgba(16, 185, 129, 0.36); }
-      100% { background: rgba(16, 185, 129, 0.09); }
-    }
-
-    @keyframes flashSub {
-      0% { background: rgba(244, 63, 94, 0.34); }
-      100% { background: rgba(16, 185, 129, 0.09); }
-    }
-
-    .kupur-row td {
-      padding: 9px 12px;
+    .entry-row td {
+      padding: 6px 10px;
       vertical-align: middle;
     }
 
+    .entry-input {
+      width: 100%;
+      height: 38px;
+      border-radius: 9px;
+      border: 1.5px solid var(--border-strong);
+      background: #0b1222;
+      color: #e9d5ff;
+      font-size: 17px;
+      font-weight: 800;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+      padding: 0 8px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+
+    .entry-input::placeholder {
+      color: #475569;
+      font-weight: 600;
+    }
+
+    .entry-input:focus {
+      border-color: #10b981;
+      background: #0f172a;
+      box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.22);
+      color: #ffffff;
+    }
+
+    .entry-input.has-value {
+      border-color: rgba(192, 132, 252, 0.65);
+      background: rgba(168, 85, 247, 0.1);
+      color: #f3e8ff;
+    }
+
+    .entry-sub {
+      text-align: right;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .entry-sub.zero {
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .entry-total-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: rgba(16, 185, 129, 0.14);
+      border-top: 1px solid rgba(16, 185, 129, 0.3);
+      border-bottom: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .entry-total-label {
+      font-size: 12.5px;
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      color: #a7f3d0;
+    }
+
+    .entry-total-val {
+      font-size: 19px;
+      font-weight: 900;
+      color: #ffffff;
+    }
+
+    /* AL / VER Action Bar */
+    .entry-actions-wrap {
+      padding: 11px 12px 12px;
+      background: rgba(15, 23, 42, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .al-ver-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .btn-action {
+      height: 50px;
+      border: none;
+      border-radius: 12px;
+      font-size: 15.5px;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.1s ease, filter 0.15s ease;
+    }
+
+    .btn-action:active {
+      transform: scale(0.97);
+      filter: brightness(0.92);
+    }
+
+    .btn-al {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #032219;
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
+    }
+
+    .btn-ver {
+      background: linear-gradient(135deg, #f43f5e, #e11d48);
+      color: #ffffff;
+      box-shadow: 0 6px 16px rgba(244, 63, 94, 0.26);
+    }
+
+    .sub-actions {
+      display: grid;
+      grid-template-columns: 1.15fr 0.95fr 1.1fr;
+      gap: 7px;
+    }
+
+    .btn-subtle {
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-dim);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .btn-subtle:active {
+      transform: scale(0.96);
+      background: var(--surface-3);
+      color: var(--text);
+    }
+
+    .btn-subtle.danger {
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.3);
+      background: rgba(244, 63, 94, 0.09);
+    }
+
+    .btn-subtle:disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    /* Denomination Badges */
     .denom-badge {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 64px;
-      padding: 5px 9px;
-      border-radius: 9px;
+      min-width: 60px;
+      padding: 5px 8px;
+      border-radius: 8px;
       font-size: 13px;
       font-weight: 800;
       letter-spacing: -0.01em;
@@ -268,6 +420,55 @@
     .d-20  { background: rgba(34, 197, 94, 0.18);  color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
     .d-10  { background: rgba(244, 63, 94, 0.18);  color: #fda4af; border-color: rgba(244, 63, 94, 0.35); }
     .d-5   { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
+
+    /* BOTTOM KASA TABLE (Mevcut Kasa Durumu) */
+    .kupur-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kupur-table thead th {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      padding: 7px 12px 6px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.45);
+    }
+
+    .kupur-table thead th.col-count { text-align: center; }
+    .kupur-table thead th.col-result { text-align: right; }
+
+    .kupur-row {
+      cursor: pointer;
+      transition: background 0.18s ease;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+    }
+
+    .kupur-row:last-child { border-bottom: none; }
+    .kupur-row:active { background: rgba(255, 255, 255, 0.05); }
+
+    .kupur-row.flash-add { animation: flashAdd 0.6s ease; }
+    .kupur-row.flash-sub { animation: flashSub 0.6s ease; }
+
+    @keyframes flashAdd {
+      0% { background: rgba(16, 185, 129, 0.38); }
+      100% { background: transparent; }
+    }
+
+    @keyframes flashSub {
+      0% { background: rgba(244, 63, 94, 0.36); }
+      100% { background: transparent; }
+    }
+
+    .kupur-row td {
+      padding: 8px 12px;
+      vertical-align: middle;
+    }
 
     .cell-count {
       text-align: center;
@@ -312,7 +513,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 13px 14px;
+      padding: 12px 14px;
       background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 95, 70, 0.24));
       border-top: 1px solid rgba(16, 185, 129, 0.35);
       gap: 10px;
@@ -339,276 +540,13 @@
     }
 
     .gt-value {
-      font-size: 24px;
+      font-size: 23px;
       font-weight: 900;
       letter-spacing: -0.02em;
       color: #ffffff;
       font-variant-numeric: tabular-nums;
       text-align: right;
       word-break: break-all;
-    }
-
-    /* Form Section */
-    .form-body {
-      padding: 13px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .field-label {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-dim);
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .denom-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-
-    .denom-btn {
-      position: relative;
-      padding: 9px 6px;
-      border-radius: 12px;
-      border: 1.5px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-      cursor: pointer;
-      transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
-    }
-
-    .denom-btn:active {
-      transform: scale(0.96);
-    }
-
-    .denom-btn .d-val {
-      font-size: 15px;
-      font-weight: 800;
-    }
-
-    .denom-btn .d-cur {
-      font-size: 10.5px;
-      color: var(--text-dim);
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .denom-btn.selected {
-      border-color: #10b981;
-      background: rgba(16, 185, 129, 0.16);
-      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
-    }
-
-    .denom-btn.selected .d-cur {
-      color: #6ee7b7;
-    }
-
-    /* Quantity Input Row */
-    .qty-row {
-      display: flex;
-      align-items: stretch;
-      gap: 8px;
-    }
-
-    .step-btn {
-      width: 48px;
-      border-radius: 12px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface-2);
-      color: var(--text);
-      font-size: 22px;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .step-btn:active {
-      background: var(--surface-3);
-      transform: scale(0.95);
-    }
-
-    .qty-input-wrap {
-      flex: 1;
-      position: relative;
-      display: flex;
-      align-items: center;
-    }
-
-    .qty-input {
-      width: 100%;
-      height: 50px;
-      border-radius: 12px;
-      border: 1.5px solid var(--border-strong);
-      background: #0b1222;
-      color: #ffffff;
-      font-size: 22px;
-      font-weight: 800;
-      text-align: center;
-      font-variant-numeric: tabular-nums;
-      outline: none;
-      padding: 0 14px;
-    }
-
-    .qty-input:focus {
-      border-color: #10b981;
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
-    }
-
-    .qty-input::placeholder {
-      color: var(--text-muted);
-      font-size: 15px;
-      font-weight: 600;
-    }
-
-    .quick-chips {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .chip {
-      flex: 1;
-      min-width: 46px;
-      height: 32px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text-dim);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .chip:active {
-      transform: scale(0.95);
-      background: var(--surface-3);
-      color: var(--text);
-    }
-
-    .chip.clear-chip {
-      flex: 0 0 40px;
-      color: #fda4af;
-      border-color: rgba(244, 63, 94, 0.28);
-      background: rgba(244, 63, 94, 0.1);
-    }
-
-    .calc-preview {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 9px 12px;
-      border-radius: 10px;
-      background: rgba(15, 23, 42, 0.65);
-      border: 1px dashed var(--border-strong);
-      font-size: 12.5px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .calc-preview .expr {
-      color: var(--text-dim);
-      font-weight: 600;
-    }
-
-    .calc-preview .sum {
-      color: #fbbf24;
-      font-weight: 800;
-      font-size: 14px;
-    }
-
-    /* Main Action Buttons */
-    .action-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 9px;
-    }
-
-    .btn-action {
-      height: 52px;
-      border: none;
-      border-radius: 13px;
-      font-size: 15px;
-      font-weight: 800;
-      letter-spacing: 0.01em;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      transition: transform 0.1s ease, filter 0.15s ease;
-    }
-
-    .btn-action:active {
-      transform: scale(0.97);
-      filter: brightness(0.92);
-    }
-
-    .btn-add {
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #032219;
-      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
-    }
-
-    .btn-sub {
-      background: linear-gradient(135deg, #f43f5e, #e11d48);
-      color: #ffffff;
-      box-shadow: 0 6px 16px rgba(244, 63, 94, 0.26);
-    }
-
-    .sub-actions {
-      display: grid;
-      grid-template-columns: 1.2fr 1fr 1fr;
-      gap: 7px;
-    }
-
-    .btn-subtle {
-      height: 38px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text-dim);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 5px;
-    }
-
-    .btn-subtle:active {
-      transform: scale(0.96);
-      background: var(--surface-3);
-      color: var(--text);
-    }
-
-    .btn-subtle.danger {
-      color: #fda4af;
-      border-color: rgba(244, 63, 94, 0.3);
-      background: rgba(244, 63, 94, 0.09);
-    }
-
-    .btn-subtle:disabled {
-      opacity: 0.4;
-      pointer-events: none;
     }
 
     /* Tabs */
@@ -647,6 +585,18 @@
       display: block;
     }
 
+    .field-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
     /* Live Widget Preview */
     .theme-selector {
       display: grid;
@@ -680,7 +630,7 @@
       width: 12px;
       height: 12px;
       border-radius: 4px;
-      border: 1px solid rgba(0,0,0,0.2);
+      border: 1px solid rgba(0, 0, 0, 0.2);
       flex-shrink: 0;
     }
 
@@ -700,23 +650,9 @@
       transition: all 0.2s ease;
     }
 
-    .widget-mock.theme-note {
-      background: #fef0a5;
-      border: 1px solid #e6d26a;
-      color: #1c1917;
-    }
-
-    .widget-mock.theme-dark {
-      background: #111827;
-      border: 1px solid #334155;
-      color: #f8fafc;
-    }
-
-    .widget-mock.theme-light {
-      background: #ffffff;
-      border: 1px solid #cbd5e1;
-      color: #0f172a;
-    }
+    .widget-mock.theme-note { background: #fef0a5; border: 1px solid #e6d26a; color: #1c1917; }
+    .widget-mock.theme-dark { background: #111827; border: 1px solid #334155; color: #f8fafc; }
+    .widget-mock.theme-light { background: #ffffff; border: 1px solid #cbd5e1; color: #0f172a; }
 
     .wm-head {
       display: flex;
@@ -777,9 +713,7 @@
       margin-top: 4px;
     }
 
-    .pin-cta:active {
-      transform: scale(0.98);
-    }
+    .pin-cta:active { transform: scale(0.98); }
 
     .hint-text {
       font-size: 11.5px;
@@ -815,11 +749,13 @@
       display: flex;
       flex-direction: column;
       gap: 2px;
+      min-width: 0;
     }
 
     .hi-main {
       font-weight: 700;
       color: var(--text);
+      word-break: break-word;
     }
 
     .hi-time {
@@ -833,6 +769,7 @@
       padding: 3px 7px;
       border-radius: 7px;
       font-size: 11.5px;
+      flex-shrink: 0;
     }
 
     .hi-delta.add { color: #34d399; background: var(--emerald-soft); }
@@ -922,9 +859,7 @@
       z-index: 100;
     }
 
-    .modal-backdrop.open {
-      display: flex;
-    }
+    .modal-backdrop.open { display: flex; }
 
     .modal-box {
       width: 100%;
@@ -1038,10 +973,7 @@
       animation: splashBounce 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
-    .splash-logo {
-      width: 82px;
-      height: 82px;
-    }
+    .splash-logo { width: 82px; height: 82px; }
 
     .splash-title {
       font-size: 22px;
@@ -1103,14 +1035,14 @@
   <div id="splashOverlay">
     <div class="splash-logo-wrap">
       <svg class="splash-logo" viewBox="0 0 108 108" aria-hidden="true">
-        <path fill="#065f46" d="M34,26 L79,26 Q86,26 86,33 L86,55 Q86,62 79,62 L34,62 Q27,62 27,55 L27,33 Q27,26 34,26 Z" />
-        <path fill="#f59e0b" d="M30,34 L76,34 Q83,34 83,41 L83,63 Q83,70 76,70 L30,70 Q23,70 23,63 L23,41 Q23,34 30,34 Z" />
-        <path fill="#10b981" d="M26,42 L72,42 Q79,42 79,49 L79,71 Q79,78 72,78 L26,78 Q19,78 19,71 L19,49 Q19,42 26,42 Z" />
-        <path fill="none" stroke="#fef9c3" stroke-width="2.2" d="M28,47 L70,47 Q74,47 74,51 L74,69 Q74,73 70,73 L28,73 Q24,73 24,69 L24,51 Q24,47 28,47 Z" />
-        <circle cx="49" cy="60" r="9.5" fill="#fef9c3" />
-        <path fill="#0f172a" d="M46.2,53.5 L48.6,53.5 L48.6,64 L53.6,64 L53.6,66.2 L46.2,66.2 Z" />
-        <path fill="#0f172a" d="M43.8,56.6 L53.4,56.6 L53.4,58.3 L43.8,58.3 Z" />
-        <path fill="#0f172a" d="M43.8,59.8 L53.4,59.8 L53.4,61.5 L43.8,61.5 Z" />
+        <path fill="#047857" d="M34,26 L77,26 Q83,26 83,32 L83,56 Q83,62 77,62 L34,62 Q28,62 28,56 L28,32 Q28,26 34,26 Z" />
+        <path fill="#f59e0b" d="M31,34 L75,34 Q81,34 81,40 L81,64 Q81,70 75,70 L31,70 Q25,70 25,64 L25,40 Q25,34 31,34 Z" />
+        <path fill="#10b981" d="M28,42 L73,42 Q79,42 79,48 L79,73 Q79,79 73,79 L28,79 Q22,79 22,73 L22,48 Q22,42 28,42 Z" />
+        <path fill="none" stroke="#fef9c3" stroke-width="2.4" d="M30,47 L71,47 Q74,47 74,50 L74,71 Q74,74 71,74 L30,74 Q27,74 27,71 L27,50 Q27,47 30,47 Z" />
+        <circle cx="50.5" cy="60.5" r="10" fill="#fef9c3" />
+        <path fill="#0f172a" d="M47.3,53.5 L50.1,53.5 L50.1,64.8 L55.5,64.8 L55.5,67.4 L47.3,67.4 Z" />
+        <path fill="#0f172a" d="M44.5,56.8 L55.2,56.8 L55.2,58.8 L44.5,58.8 Z" />
+        <path fill="#0f172a" d="M44.5,60.3 L55.2,60.3 L55.2,62.3 L44.5,62.3 Z" />
       </svg>
     </div>
     <div class="splash-title">Kasa Küpür</div>
@@ -1137,10 +1069,46 @@
       </div>
     </header>
 
-    <!-- 1. ÜST TABLO: KÜPÜR TABLOSU -->
-    <section class="card" aria-label="Küpür Tablosu">
+    <!-- 1. ÜST KART: KÜPÜR SEÇİNİZ (ÇOKLU GİRİŞ TABLOSU + AL / VER) -->
+    <section class="card" id="entryCard" aria-label="Küpür Giriş Tablosu">
+      <div class="card-head entry-head">
+        <div class="card-title">⚡ KÜPÜR SEÇİNİZ..</div>
+        <button type="button" class="btn-clear-entries" id="btnClearInputs">Girişleri Sıfırla</button>
+      </div>
+
+      <table class="entry-table">
+        <thead>
+          <tr>
+            <th class="col-d">Küpür</th>
+            <th class="col-in">Adet Gir</th>
+            <th class="col-res">Tutar</th>
+          </tr>
+        </thead>
+        <tbody id="entryTableBody"></tbody>
+      </table>
+
+      <div class="entry-total-bar">
+        <span class="entry-total-label">TOPLAMI :</span>
+        <span class="entry-total-val" id="entryTotalText">0 ₺</span>
+      </div>
+
+      <div class="entry-actions-wrap">
+        <div class="al-ver-grid">
+          <button type="button" class="btn-action btn-al" id="btnAl">➕ AL (EKLE)</button>
+          <button type="button" class="btn-action btn-ver" id="btnVer">➖ VER (ÇIKAR)</button>
+        </div>
+        <div class="sub-actions">
+          <button type="button" class="btn-subtle" id="btnSetExact">= Kasaya Sabitle</button>
+          <button type="button" class="btn-subtle" id="btnUndo" disabled>↩️ Geri Al</button>
+          <button type="button" class="btn-subtle danger" id="btnPermanentClear">🗑️ Kalıcı Temizle</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ALT KART: MEVCUT KASA TABLOSU (KALICI KASA DURUMU) -->
+    <section class="card" id="kasaCard" aria-label="Mevcut Kasa Tablosu">
       <div class="card-head">
-        <div class="card-title">📊 Kasa Küpür Tablosu</div>
+        <div class="card-title">📊 MEVCUT KASA TABLOSU</div>
         <div class="card-meta" id="lastUpdatedMeta">Henüz işlem yok</div>
       </div>
 
@@ -1152,7 +1120,7 @@
             <th class="col-result">Sonuç</th>
           </tr>
         </thead>
-        <tbody id="tableBody"></tbody>
+        <tbody id="kasaTableBody"></tbody>
       </table>
 
       <div class="grand-total-bar">
@@ -1164,72 +1132,7 @@
       </div>
     </section>
 
-    <!-- 2. İŞLEM FORMU: EKLE / DÜŞ -->
-    <section class="card" id="formCard" aria-label="Küpür İşlem Formu">
-      <div class="card-head">
-        <div class="card-title">⚡ Küpür Ekle / Düş</div>
-        <div class="card-meta" id="selectedSummaryMeta">Seçili: 200 ₺</div>
-      </div>
-
-      <div class="form-body">
-        <div>
-          <div class="field-label">
-            <span>1. Küpür Seç</span>
-            <span id="currentStockHint">Mevcut: 0 adet</span>
-          </div>
-          <div class="denom-grid" id="denomGrid"></div>
-        </div>
-
-        <div>
-          <div class="field-label">
-            <span>2. Adet Gir</span>
-            <span style="color:var(--text-muted); text-transform:none; letter-spacing:0;">Hızlı butonlarla ekleyebilirsiniz</span>
-          </div>
-          <div class="qty-row">
-            <button type="button" class="step-btn" id="btnStepMinus" aria-label="1 azalt">−</button>
-            <div class="qty-input-wrap">
-              <input
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                id="qtyInput"
-                class="qty-input"
-                placeholder="Adet yazın"
-                autocomplete="off"
-              />
-            </div>
-            <button type="button" class="step-btn" id="btnStepPlus" aria-label="1 arttır">+</button>
-          </div>
-        </div>
-
-        <div class="quick-chips">
-          <button type="button" class="chip" data-add="1">+1</button>
-          <button type="button" class="chip" data-add="5">+5</button>
-          <button type="button" class="chip" data-add="10">+10</button>
-          <button type="button" class="chip" data-add="50">+50</button>
-          <button type="button" class="chip" data-add="100">+100</button>
-          <button type="button" class="chip clear-chip" id="btnClearInput">C</button>
-        </div>
-
-        <div class="calc-preview">
-          <span class="expr" id="previewExpr">200 ₺ × 0 adet</span>
-          <span class="sum" id="previewSum">= 0 ₺</span>
-        </div>
-
-        <div class="action-grid">
-          <button type="button" class="btn-action btn-add" id="btnAdd">➕ EKLE (Arttır)</button>
-          <button type="button" class="btn-action btn-sub" id="btnSub">➖ DÜŞ (Çıkar)</button>
-        </div>
-
-        <div class="sub-actions">
-          <button type="button" class="btn-subtle" id="btnSetExact">= Direkt Ayarla</button>
-          <button type="button" class="btn-subtle" id="btnUndo" disabled>↩️ Geri Al</button>
-          <button type="button" class="btn-subtle danger" id="btnPermanentClear">🗑️ Kalıcı Temizle</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. ALT SEKMELER: WIDGET ÖNİZLEME / GEÇMİŞ / DEPO -->
+    <!-- 3. ALT SEKMELER: WIDGET / GEÇMİŞ / DEPO -->
     <div class="tabs">
       <button type="button" class="tab-btn active" data-tab="widget">📱 Widget</button>
       <button type="button" class="tab-btn" data-tab="history">🕒 Geçmiş</button>
@@ -1320,7 +1223,6 @@
       const MAX_HISTORY = 100;
 
       let state = createEmptyState("note");
-      let selectedDenom = 200;
       let toastTimer = null;
 
       function hasBridge() {
@@ -1336,14 +1238,20 @@
         };
       }
 
+      function cloneCounts(countsObj) {
+        const copy = {};
+        for (const d of DENOMS) {
+          const v = Number(countsObj && countsObj[String(d)]);
+          copy[String(d)] = Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+        }
+        return copy;
+      }
+
       function normalizeState(raw) {
         const base = createEmptyState("note");
         if (!raw || typeof raw !== "object") return base;
         if (raw.counts && typeof raw.counts === "object") {
-          for (const d of DENOMS) {
-            const v = Number(raw.counts[String(d)]);
-            base.counts[String(d)] = Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
-          }
+          base.counts = cloneCounts(raw.counts);
         }
         if (Array.isArray(raw.history)) {
           base.history = raw.history.slice(0, MAX_HISTORY);
@@ -1375,7 +1283,7 @@
         el.textContent = msg;
         el.classList.add("show");
         if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => el.classList.remove("show"), 2300);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2500);
       }
 
       function loadState() {
@@ -1383,9 +1291,7 @@
         if (hasBridge()) {
           try {
             const raw = window.AndroidBridge.loadKasaData();
-            if (raw && raw.trim()) {
-              loaded = JSON.parse(raw);
-            }
+            if (raw && raw.trim()) loaded = JSON.parse(raw);
           } catch (e) {}
         }
         if (!loaded) {
@@ -1423,85 +1329,187 @@
         return { grandTotal, totalPieces };
       }
 
-      function getInputQty() {
-        const raw = document.getElementById("qtyInput").value.replace(/[^\d]/g, "");
-        if (!raw) return 0;
-        const val = parseInt(raw, 10);
-        return Number.isFinite(val) && val >= 0 ? val : 0;
+      /* 1. ÜST GİRİŞ TABLOSUNU OLUŞTUR (KÜPÜR SEÇİNİZ..) */
+      function buildEntryTable() {
+        const tbody = document.getElementById("entryTableBody");
+        tbody.innerHTML = DENOMS.map((d, idx) => `
+          <tr class="entry-row">
+            <td><span class="denom-badge d-${d}">${d} ₺</span></td>
+            <td>
+              <input
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                id="entry-${d}"
+                data-denom="${d}"
+                data-idx="${idx}"
+                class="entry-input"
+                placeholder="0"
+                autocomplete="off"
+              />
+            </td>
+            <td class="entry-sub zero" id="entry-sub-${d}">0 ₺</td>
+          </tr>
+        `).join("");
+
+        DENOMS.forEach((d, idx) => {
+          const input = document.getElementById(`entry-${d}`);
+          input.addEventListener("input", () => {
+            const digits = input.value.replace(/[^\d]/g, "");
+            if (input.value !== digits) input.value = digits;
+            updateEntryTotals();
+          });
+          input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (idx + 1 < DENOMS.length) {
+                document.getElementById(`entry-${DENOMS[idx + 1]}`).focus();
+              } else {
+                input.blur();
+              }
+            }
+          });
+        });
       }
 
-      function setInputQty(n) {
-        const clean = Math.max(0, Math.floor(Number(n) || 0));
-        document.getElementById("qtyInput").value = clean === 0 ? "" : String(clean);
-        renderPreview();
-      }
-
-      function selectDenom(denom, focusInput) {
-        if (!DENOMS.includes(denom)) return;
-        selectedDenom = denom;
-        renderTable();
-        renderDenomGrid();
-        renderPreview();
-        if (focusInput) {
-          const input = document.getElementById("qtyInput");
-          document.getElementById("formCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
-          setTimeout(() => input.focus(), 180);
+      function readEntries() {
+        const entries = {};
+        let hasAnyNonZero = false;
+        let hasAnyTyped = false;
+        let totalAmount = 0;
+        for (const d of DENOMS) {
+          const input = document.getElementById(`entry-${d}`);
+          const raw = input ? input.value.trim() : "";
+          const typed = raw !== "";
+          const qty = typed ? Math.max(0, parseInt(raw, 10) || 0) : 0;
+          entries[String(d)] = { typed, qty };
+          if (typed) hasAnyTyped = true;
+          if (qty > 0) hasAnyNonZero = true;
+          totalAmount += qty * d;
         }
+        return { entries, hasAnyNonZero, hasAnyTyped, totalAmount };
       }
 
-      function flashRow(denom, kind) {
-        const row = document.querySelector(`tr[data-denom="${denom}"]`);
-        if (!row) return;
-        row.classList.remove("flash-add", "flash-sub");
-        void row.offsetWidth;
-        row.classList.add(kind === "sub" ? "flash-sub" : "flash-add");
+      function updateEntryTotals() {
+        const { entries, totalAmount } = readEntries();
+        for (const d of DENOMS) {
+          const input = document.getElementById(`entry-${d}`);
+          const subEl = document.getElementById(`entry-sub-${d}`);
+          const qty = entries[String(d)].qty;
+          const sub = qty * d;
+          if (input) input.classList.toggle("has-value", qty > 0);
+          if (subEl) {
+            subEl.textContent = `${formatTr(sub)} ₺`;
+            subEl.classList.toggle("zero", sub === 0);
+          }
+        }
+        document.getElementById("entryTotalText").textContent = `${formatTr(totalAmount)} ₺`;
       }
 
-      function applyOperation(type) {
-        const qty = getInputQty();
-        const key = String(selectedDenom);
-        const current = state.counts[key] || 0;
+      function clearEntryInputs() {
+        for (const d of DENOMS) {
+          const input = document.getElementById(`entry-${d}`);
+          if (input) input.value = "";
+        }
+        updateEntryTotals();
+      }
 
-        if ((type === "add" || type === "sub") && qty <= 0) {
-          showToast("Lütfen 0'dan büyük bir adet girin");
-          document.getElementById("qtyInput").focus();
+      function focusEntryDenom(denom) {
+        if (!DENOMS.includes(denom)) return;
+        const input = document.getElementById(`entry-${denom}`);
+        if (!input) return;
+        document.getElementById("entryCard").scrollIntoView({ behavior: "smooth", block: "start" });
+        setTimeout(() => {
+          input.focus();
+          input.select();
+        }, 160);
+      }
+
+      function flashKasaRows(changedDenoms, kind) {
+        changedDenoms.forEach((d) => {
+          const row = document.querySelector(`#kasaTableBody tr[data-denom="${d}"]`);
+          if (!row) return;
+          row.classList.remove("flash-add", "flash-sub");
+          void row.offsetWidth;
+          row.classList.add(kind === "sub" ? "flash-sub" : "flash-add");
+        });
+      }
+
+      function applyBatchOperation(type) {
+        const { entries, hasAnyNonZero, hasAnyTyped } = readEntries();
+
+        if ((type === "add" || type === "sub") && !hasAnyNonZero) {
+          showToast("Lütfen en az bir küpür için adet girin");
+          document.getElementById("entry-200").focus();
+          return;
+        }
+        if (type === "set" && !hasAnyTyped) {
+          showToast("Sabitlemek için en az bir küpüre adet girin");
+          document.getElementById("entry-200").focus();
           return;
         }
 
-        let newCount = current;
-        let delta = 0;
+        const prevCounts = cloneCounts(state.counts);
+        const nextCounts = cloneCounts(state.counts);
 
-        if (type === "add") {
-          newCount = current + qty;
-          delta = qty;
-        } else if (type === "sub") {
-          if (qty > current) {
-            showToast(`Kasada sadece ${formatTr(current)} adet ${selectedDenom} ₺ var!`);
-            return;
+        // VER (Çıkar) işleminde önce tüm satırlarda yeterli adet var mı kontrol et
+        if (type === "sub") {
+          const shortages = [];
+          for (const d of DENOMS) {
+            const qty = entries[String(d)].qty;
+            if (qty > 0 && qty > prevCounts[String(d)]) {
+              shortages.push(`${d} ₺ (Mevcut: ${formatTr(prevCounts[String(d)])})`);
+            }
           }
-          newCount = current - qty;
-          delta = -qty;
-        } else if (type === "set") {
-          newCount = qty;
-          delta = qty - current;
-          if (delta === 0) {
-            showToast(`${selectedDenom} ₺ zaten ${formatTr(current)} adet`);
+          if (shortages.length > 0) {
+            showToast(`Kasada yetersiz küpür: ${shortages.join(", ")}`);
             return;
           }
         }
 
+        const changedDenoms = [];
+        const parts = [];
+        let amountDelta = 0;
+
+        for (const d of DENOMS) {
+          const key = String(d);
+          const { typed, qty } = entries[key];
+          if (type === "add" && qty > 0) {
+            nextCounts[key] = prevCounts[key] + qty;
+            changedDenoms.push(d);
+            parts.push(`${d}×${formatTr(qty)}`);
+            amountDelta += qty * d;
+          } else if (type === "sub" && qty > 0) {
+            nextCounts[key] = prevCounts[key] - qty;
+            changedDenoms.push(d);
+            parts.push(`${d}×${formatTr(qty)}`);
+            amountDelta -= qty * d;
+          } else if (type === "set" && typed) {
+            if (nextCounts[key] !== qty) {
+              const diff = qty - prevCounts[key];
+              nextCounts[key] = qty;
+              changedDenoms.push(d);
+              parts.push(`${d}=${formatTr(qty)}`);
+              amountDelta += diff * d;
+            }
+          }
+        }
+
+        if (changedDenoms.length === 0) {
+          showToast("Değişiklik yapılmadı");
+          return;
+        }
+
         const now = nowDateTime();
-        state.counts[key] = newCount;
+        state.counts = nextCounts;
         state.updatedAt = now.full;
         state.history.unshift({
           id: Date.now(),
-          denom: selectedDenom,
           type,
-          qty,
-          delta,
-          prevCount: current,
-          newCount,
-          amountDelta: delta * selectedDenom,
+          summary: parts.join(", "),
+          amountDelta,
+          prevCounts,
+          newCounts: cloneCounts(nextCounts),
           time: now.time,
           date: now.date
         });
@@ -1511,29 +1519,31 @@
 
         persistState();
         renderAll();
-        flashRow(selectedDenom, delta < 0 ? "sub" : "add");
-        setInputQty(0);
+        clearEntryInputs();
+        flashKasaRows(changedDenoms, type === "sub" || amountDelta < 0 ? "sub" : "add");
 
         if (type === "add") {
-          showToast(`+${formatTr(qty)} × ${selectedDenom} ₺ eklendi (+${formatTr(qty * selectedDenom)} ₺)`);
+          showToast(`ALINDI: +${formatTr(amountDelta)} ₺ kasaya eklendi`);
         } else if (type === "sub") {
-          showToast(`−${formatTr(qty)} × ${selectedDenom} ₺ düşüldü (−${formatTr(qty * selectedDenom)} ₺)`);
+          showToast(`VERİLDİ: −${formatTr(Math.abs(amountDelta))} ₺ kasadan düşüldü`);
         } else {
-          showToast(`${selectedDenom} ₺ adedi ${formatTr(newCount)} olarak ayarlandı`);
+          showToast("Girilen küpürler kasaya sabitlendi");
         }
       }
 
       function undoLast() {
         if (!state.history.length) return;
         const last = state.history.shift();
-        const key = String(last.denom);
-        state.counts[key] = Math.max(0, Number(last.prevCount) || 0);
+        if (last.prevCounts && typeof last.prevCounts === "object") {
+          state.counts = cloneCounts(last.prevCounts);
+        } else if (last.denom) {
+          // Eski tekli geçmiş kayıtlarıyla geriye dönük uyumluluk
+          state.counts[String(last.denom)] = Math.max(0, Number(last.prevCount) || 0);
+        }
         state.updatedAt = nowDateTime().full;
         persistState();
-        selectedDenom = last.denom;
         renderAll();
-        flashRow(last.denom, "sub");
-        showToast(`Son işlem geri alındı (${last.denom} ₺ → ${formatTr(state.counts[key])} adet)`);
+        showToast("Son işlem geri alındı");
       }
 
       function clearPermanently() {
@@ -1548,21 +1558,21 @@
             window.AndroidBridge.clearKasaData(json);
           } catch (e) {}
         }
-        setInputQty(0);
+        clearEntryInputs();
         renderAll();
         closeClearModal();
         showToast("Tüm veriler kalıcı olarak temizlendi");
       }
 
-      function renderTable() {
-        const tbody = document.getElementById("tableBody");
+      /* 2. ALT MEVCUT KASA TABLOSUNU ÇİZ */
+      function renderKasaTable() {
+        const tbody = document.getElementById("kasaTableBody");
         tbody.innerHTML = DENOMS.map((d) => {
           const count = state.counts[String(d)] || 0;
           const subtotal = count * d;
           const isZero = count === 0;
-          const activeClass = d === selectedDenom ? "active-row" : "";
           return `
-            <tr class="kupur-row ${activeClass}" data-denom="${d}">
+            <tr class="kupur-row" data-denom="${d}">
               <td><span class="denom-badge d-${d}">${d} ₺</span></td>
               <td class="cell-count ${isZero ? "zero" : ""}"><span class="mul">×</span>${formatTr(count)}</td>
               <td class="cell-result ${isZero ? "zero" : ""}"><span class="eq">=</span>${formatTr(subtotal)} ₺</td>
@@ -1572,7 +1582,7 @@
 
         tbody.querySelectorAll(".kupur-row").forEach((row) => {
           row.addEventListener("click", () => {
-            selectDenom(parseInt(row.dataset.denom, 10), false);
+            focusEntryDenom(parseInt(row.dataset.denom, 10));
           });
         });
 
@@ -1582,37 +1592,6 @@
         document.getElementById("lastUpdatedMeta").textContent = state.updatedAt
           ? `Güncelleme: ${state.updatedAt}`
           : "Henüz işlem yok";
-      }
-
-      function renderDenomGrid() {
-        const grid = document.getElementById("denomGrid");
-        grid.innerHTML = DENOMS.map((d) => {
-          const c = state.counts[String(d)] || 0;
-          const sel = d === selectedDenom ? "selected" : "";
-          return `
-            <button type="button" class="denom-btn ${sel}" data-denom="${d}">
-              <span class="d-val">${d} ₺</span>
-              <span class="d-cur">${formatTr(c)} adet</span>
-            </button>
-          `;
-        }).join("");
-
-        grid.querySelectorAll(".denom-btn").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            selectDenom(parseInt(btn.dataset.denom, 10), false);
-          });
-        });
-
-        const cur = state.counts[String(selectedDenom)] || 0;
-        document.getElementById("selectedSummaryMeta").textContent = `Seçili: ${selectedDenom} ₺`;
-        document.getElementById("currentStockHint").textContent = `Mevcut: ${formatTr(cur)} adet (${formatTr(cur * selectedDenom)} ₺)`;
-      }
-
-      function renderPreview() {
-        const qty = getInputQty();
-        const total = qty * selectedDenom;
-        document.getElementById("previewExpr").textContent = `${selectedDenom} ₺ × ${formatTr(qty)} adet`;
-        document.getElementById("previewSum").textContent = `= ${formatTr(total)} ₺`;
       }
 
       function renderWidgetMock() {
@@ -1671,18 +1650,19 @@
         }
 
         list.innerHTML = state.history.map((item) => {
-          const sign = item.delta >= 0 ? "+" : "−";
-          const absDelta = Math.abs(item.delta);
-          const absMoney = Math.abs(item.amountDelta);
-          const badgeClass = item.type === "set" ? "set" : (item.delta >= 0 ? "add" : "sub");
-          const actionText = item.type === "set"
-            ? `${item.denom} ₺ = ${formatTr(item.newCount)} adet`
-            : `${sign}${formatTr(absDelta)} × ${item.denom} ₺`;
+          const delta = Number(item.amountDelta) || 0;
+          const sign = delta >= 0 ? "+" : "−";
+          const absMoney = Math.abs(delta);
+          const badgeClass = item.type === "set" ? "set" : (item.type === "sub" || delta < 0 ? "sub" : "add");
+          const prefix = item.type === "add" ? "AL" : (item.type === "sub" ? "VER" : "SABİTLE");
+          const label = item.summary
+            ? `${prefix}: ${escapeHtml(item.summary)}`
+            : `${prefix}: ${item.denom} ₺ × ${formatTr(Math.abs(item.delta || item.qty || 0))}`;
           return `
             <div class="history-item">
               <div class="hi-left">
-                <span class="hi-main">${actionText}</span>
-                <span class="hi-time">${item.date || ""} ${item.time || ""} • ${formatTr(item.prevCount)} → ${formatTr(item.newCount)} adet</span>
+                <span class="hi-main">${label}</span>
+                <span class="hi-time">${escapeHtml(item.date || "")} ${escapeHtml(item.time || "")}</span>
               </div>
               <span class="hi-delta ${badgeClass}">${sign}${formatTr(absMoney)} ₺</span>
             </div>
@@ -1744,9 +1724,7 @@
       }
 
       function renderAll() {
-        renderTable();
-        renderDenomGrid();
-        renderPreview();
+        renderKasaTable();
         renderWidgetMock();
         renderHistory();
       }
@@ -1798,31 +1776,13 @@
       }
 
       // Event wiring
-      document.getElementById("qtyInput").addEventListener("input", (e) => {
-        const digits = e.target.value.replace(/[^\d]/g, "");
-        if (e.target.value !== digits) e.target.value = digits;
-        renderPreview();
+      document.getElementById("btnClearInputs").addEventListener("click", () => {
+        clearEntryInputs();
+        showToast("Giriş kutuları temizlendi");
       });
-
-      document.getElementById("btnStepPlus").addEventListener("click", () => {
-        setInputQty(getInputQty() + 1);
-      });
-
-      document.getElementById("btnStepMinus").addEventListener("click", () => {
-        setInputQty(Math.max(0, getInputQty() - 1));
-      });
-
-      document.querySelectorAll(".chip[data-add]").forEach((chip) => {
-        chip.addEventListener("click", () => {
-          const inc = parseInt(chip.dataset.add, 10) || 0;
-          setInputQty(getInputQty() + inc);
-        });
-      });
-
-      document.getElementById("btnClearInput").addEventListener("click", () => setInputQty(0));
-      document.getElementById("btnAdd").addEventListener("click", () => applyOperation("add"));
-      document.getElementById("btnSub").addEventListener("click", () => applyOperation("sub"));
-      document.getElementById("btnSetExact").addEventListener("click", () => applyOperation("set"));
+      document.getElementById("btnAl").addEventListener("click", () => applyBatchOperation("add"));
+      document.getElementById("btnVer").addEventListener("click", () => applyBatchOperation("sub"));
+      document.getElementById("btnSetExact").addEventListener("click", () => applyBatchOperation("set"));
       document.getElementById("btnUndo").addEventListener("click", undoLast);
       document.getElementById("btnPermanentClear").addEventListener("click", openClearModal);
       document.getElementById("btnCancelClear").addEventListener("click", closeClearModal);
@@ -1876,13 +1836,15 @@
       window.onNativeDenomSelect = function (denom) {
         const d = parseInt(denom, 10);
         if (DENOMS.includes(d)) {
-          selectDenom(d, true);
+          focusEntryDenom(d);
         }
       };
 
       // Başlat
+      buildEntryTable();
       loadState();
       renderAll();
+      updateEntryTotals();
       renderStorageInfo();
 
       let launchedFromWidget = false;
@@ -1891,7 +1853,7 @@
           const pending = window.AndroidBridge.consumePendingDenom();
           if (DENOMS.includes(pending)) {
             launchedFromWidget = true;
-            selectDenom(pending, true);
+            focusEntryDenom(pending);
           }
         } catch (e) {}
       }
