@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#0f172a</color>
+    <color name="kasa_primary">#10b981</color>
+    <color name="kasa_primary_dark">#0f172a</color>
+    <color name="kasa_accent">#f59e0b</color>
+</resources>

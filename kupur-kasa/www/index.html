@@ -1,0 +1,1788 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Kasa Küpür</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-2: #1b2742;
+      --surface-3: #243354;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f8fafc;
+      --text-dim: #94a3b8;
+      --text-muted: #64748b;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.16);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.16);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --blue: #3b82f6;
+      --radius: 16px;
+      --radius-sm: 11px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    input {
+      user-select: text;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      min-height: 100%;
+      overscroll-behavior-y: contain;
+    }
+
+    .app {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: calc(env(safe-area-inset-top, 8px) + 10px) 12px calc(env(safe-area-inset-bottom, 16px) + 28px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 2px 4px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 800;
+      color: #06281e;
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
+      flex-shrink: 0;
+    }
+
+    .brand-text h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .brand-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: #34d399;
+      margin-top: 2px;
+      font-weight: 600;
+    }
+
+    .brand-status .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+      background: var(--surface-2);
+    }
+
+    .icon-btn.accent {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: #fbbf24;
+    }
+
+    /* Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 14px;
+      background: rgba(255, 255, 255, 0.02);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .card-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    /* Table */
+    .kupur-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kupur-table thead th {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      padding: 8px 12px 7px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.45);
+    }
+
+    .kupur-table thead th.col-count {
+      text-align: center;
+    }
+
+    .kupur-table thead th.col-result {
+      text-align: right;
+    }
+
+    .kupur-row {
+      cursor: pointer;
+      transition: background 0.18s ease;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+    }
+
+    .kupur-row:last-child {
+      border-bottom: none;
+    }
+
+    .kupur-row:active {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .kupur-row.active-row {
+      background: rgba(16, 185, 129, 0.09);
+    }
+
+    .kupur-row.flash-add {
+      animation: flashAdd 0.55s ease;
+    }
+
+    .kupur-row.flash-sub {
+      animation: flashSub 0.55s ease;
+    }
+
+    @keyframes flashAdd {
+      0% { background: rgba(16, 185, 129, 0.36); }
+      100% { background: rgba(16, 185, 129, 0.09); }
+    }
+
+    @keyframes flashSub {
+      0% { background: rgba(244, 63, 94, 0.34); }
+      100% { background: rgba(16, 185, 129, 0.09); }
+    }
+
+    .kupur-row td {
+      padding: 9px 12px;
+      vertical-align: middle;
+    }
+
+    .denom-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 64px;
+      padding: 5px 9px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      border: 1px solid transparent;
+    }
+
+    .d-200 { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.35); }
+    .d-100 { background: rgba(59, 130, 246, 0.18); color: #93c5fd; border-color: rgba(59, 130, 246, 0.35); }
+    .d-50  { background: rgba(249, 115, 22, 0.18); color: #fdba74; border-color: rgba(249, 115, 22, 0.35); }
+    .d-20  { background: rgba(34, 197, 94, 0.18);  color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+    .d-10  { background: rgba(244, 63, 94, 0.18);  color: #fda4af; border-color: rgba(244, 63, 94, 0.35); }
+    .d-5   { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
+
+    .cell-count {
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .cell-count .mul {
+      color: var(--text-muted);
+      font-weight: 600;
+      margin-right: 4px;
+      font-size: 12px;
+    }
+
+    .cell-count.zero {
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .cell-result {
+      text-align: right;
+      font-size: 14.5px;
+      font-weight: 800;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .cell-result .eq {
+      color: var(--text-muted);
+      font-weight: 500;
+      margin-right: 5px;
+      font-size: 12px;
+    }
+
+    .cell-result.zero {
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .grand-total-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 14px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 95, 70, 0.24));
+      border-top: 1px solid rgba(16, 185, 129, 0.35);
+      gap: 10px;
+    }
+
+    .gt-left {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .gt-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #6ee7b7;
+    }
+
+    .gt-pieces {
+      font-size: 11.5px;
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+
+    .gt-value {
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      word-break: break-all;
+    }
+
+    /* Form Section */
+    .form-body {
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .denom-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .denom-btn {
+      position: relative;
+      padding: 9px 6px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .denom-btn:active {
+      transform: scale(0.96);
+    }
+
+    .denom-btn .d-val {
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .denom-btn .d-cur {
+      font-size: 10.5px;
+      color: var(--text-dim);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .denom-btn.selected {
+      border-color: #10b981;
+      background: rgba(16, 185, 129, 0.16);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+    }
+
+    .denom-btn.selected .d-cur {
+      color: #6ee7b7;
+    }
+
+    /* Quantity Input Row */
+    .qty-row {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .step-btn {
+      width: 48px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .step-btn:active {
+      background: var(--surface-3);
+      transform: scale(0.95);
+    }
+
+    .qty-input-wrap {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .qty-input {
+      width: 100%;
+      height: 50px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border-strong);
+      background: #0b1222;
+      color: #ffffff;
+      font-size: 22px;
+      font-weight: 800;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+      padding: 0 14px;
+    }
+
+    .qty-input:focus {
+      border-color: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+    }
+
+    .qty-input::placeholder {
+      color: var(--text-muted);
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .quick-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      flex: 1;
+      min-width: 46px;
+      height: 32px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-dim);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .chip:active {
+      transform: scale(0.95);
+      background: var(--surface-3);
+      color: var(--text);
+    }
+
+    .chip.clear-chip {
+      flex: 0 0 40px;
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.28);
+      background: rgba(244, 63, 94, 0.1);
+    }
+
+    .calc-preview {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px dashed var(--border-strong);
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .calc-preview .expr {
+      color: var(--text-dim);
+      font-weight: 600;
+    }
+
+    .calc-preview .sum {
+      color: #fbbf24;
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    /* Main Action Buttons */
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+
+    .btn-action {
+      height: 52px;
+      border: none;
+      border-radius: 13px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.1s ease, filter 0.15s ease;
+    }
+
+    .btn-action:active {
+      transform: scale(0.97);
+      filter: brightness(0.92);
+    }
+
+    .btn-add {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #032219;
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
+    }
+
+    .btn-sub {
+      background: linear-gradient(135deg, #f43f5e, #e11d48);
+      color: #ffffff;
+      box-shadow: 0 6px 16px rgba(244, 63, 94, 0.26);
+    }
+
+    .sub-actions {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr 1fr;
+      gap: 7px;
+    }
+
+    .btn-subtle {
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-dim);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .btn-subtle:active {
+      transform: scale(0.96);
+      background: var(--surface-3);
+      color: var(--text);
+    }
+
+    .btn-subtle.danger {
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.3);
+      background: rgba(244, 63, 94, 0.09);
+    }
+
+    .btn-subtle:disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--surface);
+      padding: 5px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      height: 34px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--surface-3);
+      color: #ffffff;
+    }
+
+    .tab-panel {
+      display: none;
+      padding: 12px 14px;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    /* Live Widget Preview */
+    .theme-selector {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .theme-opt {
+      padding: 8px 6px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-dim);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .theme-opt.active {
+      border-color: #10b981;
+      color: #ffffff;
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 4px;
+      border: 1px solid rgba(0,0,0,0.2);
+      flex-shrink: 0;
+    }
+
+    .widget-preview-wrap {
+      display: flex;
+      justify-content: center;
+      padding: 4px 0 10px;
+    }
+
+    .widget-mock {
+      width: 100%;
+      max-width: 270px;
+      border-radius: 16px;
+      padding: 11px 13px;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.35);
+      transition: all 0.2s ease;
+    }
+
+    .widget-mock.theme-note {
+      background: #fef0a5;
+      border: 1px solid #e6d26a;
+      color: #1c1917;
+    }
+
+    .widget-mock.theme-dark {
+      background: #111827;
+      border: 1px solid #334155;
+      color: #f8fafc;
+    }
+
+    .widget-mock.theme-light {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #0f172a;
+    }
+
+    .wm-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 6px;
+      margin-bottom: 5px;
+      border-bottom: 1px solid rgba(120, 53, 15, 0.2);
+    }
+
+    .theme-dark .wm-head { border-bottom-color: #334155; }
+    .theme-light .wm-head { border-bottom-color: #e2e8f0; }
+
+    .wm-title { font-size: 14px; font-weight: 800; }
+    .wm-meta { font-size: 10.5px; opacity: 0.72; font-weight: 600; }
+
+    .wm-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 2.5px 0;
+    }
+
+    .wm-denom { min-width: 44px; font-weight: 800; }
+    .wm-cnt { flex: 1; opacity: 0.8; font-weight: 600; }
+    .wm-val { font-weight: 800; text-align: right; }
+
+    .wm-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(120, 53, 15, 0.3);
+      font-weight: 900;
+    }
+
+    .theme-dark .wm-foot { border-top-color: #475569; }
+    .theme-dark .wm-foot-val { color: #34d399; }
+    .theme-light .wm-foot { border-top-color: #cbd5e1; }
+    .theme-light .wm-foot-val { color: #059669; }
+
+    .pin-cta {
+      width: 100%;
+      height: 42px;
+      border-radius: 11px;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      background: rgba(245, 158, 11, 0.14);
+      color: #fcd34d;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .pin-cta:active {
+      transform: scale(0.98);
+    }
+
+    .hint-text {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+      margin: 8px 0 0;
+      text-align: center;
+    }
+
+    /* History list */
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      gap: 8px;
+    }
+
+    .hi-left {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .hi-main {
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .hi-time {
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .hi-delta {
+      font-weight: 800;
+      white-space: nowrap;
+      padding: 3px 7px;
+      border-radius: 7px;
+      font-size: 11.5px;
+    }
+
+    .hi-delta.add { color: #34d399; background: var(--emerald-soft); }
+    .hi-delta.sub { color: #fb7185; background: var(--rose-soft); }
+    .hi-delta.set { color: #fbbf24; background: var(--amber-soft); }
+
+    .empty-state {
+      text-align: center;
+      padding: 20px 10px;
+      color: var(--text-muted);
+      font-size: 12.5px;
+    }
+
+    /* Storage & Backup Panel */
+    .path-box {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: #0b1222;
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-dim);
+      word-break: break-all;
+      margin-bottom: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .backup-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .backup-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+
+    .backup-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      gap: 8px;
+    }
+
+    .backup-item .b-name {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    .backup-item .b-date {
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .btn-mini {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 360px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+
+    .modal-title {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .modal-desc {
+      margin: 0 0 16px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-dim);
+    }
+
+    .modal-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn-cancel {
+      height: 42px;
+      border-radius: 11px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-confirm-danger {
+      height: 42px;
+      border-radius: 11px;
+      border: none;
+      background: #e11d48;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 12px) + 18px);
+      transform: translateX(-50%) translateY(20px);
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 200;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Üst Çubuk -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">₺</div>
+        <div class="brand-text">
+          <h1>Kasa Küpür</h1>
+          <div class="brand-status">
+            <span class="dot"></span>
+            <span id="statusText">Depoda Kayıtlı • Widget Güncel</span>
+          </div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn accent" id="btnTopPin" title="Ana Ekrana Widget Ekle">📌 Widget</button>
+        <button class="icon-btn" id="btnCopySummary" title="Özeti Kopyala">📋 Kopyala</button>
+      </div>
+    </header>
+
+    <!-- 1. ÜST TABLO: KÜPÜR TABLOSU -->
+    <section class="card" aria-label="Küpür Tablosu">
+      <div class="card-head">
+        <div class="card-title">📊 Kasa Küpür Tablosu</div>
+        <div class="card-meta" id="lastUpdatedMeta">Henüz işlem yok</div>
+      </div>
+
+      <table class="kupur-table">
+        <thead>
+          <tr>
+            <th>Küpür</th>
+            <th class="col-count">Adet</th>
+            <th class="col-result">Sonuç</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+
+      <div class="grand-total-bar">
+        <div class="gt-left">
+          <span class="gt-label">Genel Toplam</span>
+          <span class="gt-pieces" id="totalPiecesText">Toplam 0 adet banknot</span>
+        </div>
+        <div class="gt-value" id="grandTotalText">0 ₺</div>
+      </div>
+    </section>
+
+    <!-- 2. İŞLEM FORMU: EKLE / DÜŞ -->
+    <section class="card" id="formCard" aria-label="Küpür İşlem Formu">
+      <div class="card-head">
+        <div class="card-title">⚡ Küpür Ekle / Düş</div>
+        <div class="card-meta" id="selectedSummaryMeta">Seçili: 200 ₺</div>
+      </div>
+
+      <div class="form-body">
+        <div>
+          <div class="field-label">
+            <span>1. Küpür Seç</span>
+            <span id="currentStockHint">Mevcut: 0 adet</span>
+          </div>
+          <div class="denom-grid" id="denomGrid"></div>
+        </div>
+
+        <div>
+          <div class="field-label">
+            <span>2. Adet Gir</span>
+            <span style="color:var(--text-muted); text-transform:none; letter-spacing:0;">Hızlı butonlarla ekleyebilirsiniz</span>
+          </div>
+          <div class="qty-row">
+            <button type="button" class="step-btn" id="btnStepMinus" aria-label="1 azalt">−</button>
+            <div class="qty-input-wrap">
+              <input
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                id="qtyInput"
+                class="qty-input"
+                placeholder="Adet yazın"
+                autocomplete="off"
+              />
+            </div>
+            <button type="button" class="step-btn" id="btnStepPlus" aria-label="1 arttır">+</button>
+          </div>
+        </div>
+
+        <div class="quick-chips">
+          <button type="button" class="chip" data-add="1">+1</button>
+          <button type="button" class="chip" data-add="5">+5</button>
+          <button type="button" class="chip" data-add="10">+10</button>
+          <button type="button" class="chip" data-add="50">+50</button>
+          <button type="button" class="chip" data-add="100">+100</button>
+          <button type="button" class="chip clear-chip" id="btnClearInput">C</button>
+        </div>
+
+        <div class="calc-preview">
+          <span class="expr" id="previewExpr">200 ₺ × 0 adet</span>
+          <span class="sum" id="previewSum">= 0 ₺</span>
+        </div>
+
+        <div class="action-grid">
+          <button type="button" class="btn-action btn-add" id="btnAdd">➕ EKLE (Arttır)</button>
+          <button type="button" class="btn-action btn-sub" id="btnSub">➖ DÜŞ (Çıkar)</button>
+        </div>
+
+        <div class="sub-actions">
+          <button type="button" class="btn-subtle" id="btnSetExact">= Direkt Ayarla</button>
+          <button type="button" class="btn-subtle" id="btnUndo" disabled>↩️ Geri Al</button>
+          <button type="button" class="btn-subtle danger" id="btnPermanentClear">🗑️ Kalıcı Temizle</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. ALT SEKMELER: WIDGET ÖNİZLEME / GEÇMİŞ / DEPO -->
+    <div class="tabs">
+      <button type="button" class="tab-btn active" data-tab="widget">📱 Widget</button>
+      <button type="button" class="tab-btn" data-tab="history">🕒 Geçmiş</button>
+      <button type="button" class="tab-btn" data-tab="storage">💾 Telefon Deposu</button>
+    </div>
+
+    <section class="card">
+      <!-- Widget Önizleme ve Tema -->
+      <div class="tab-panel active" id="panel-widget">
+        <div class="field-label">
+          <span>Ana Ekran Widget Teması</span>
+          <span style="color:#34d399; text-transform:none; letter-spacing:0;">Anlık güncellenir</span>
+        </div>
+        <div class="theme-selector" id="themeSelector">
+          <button type="button" class="theme-opt" data-theme="note">
+            <span class="swatch" style="background:#fef0a5;"></span> Not Sarısı
+          </button>
+          <button type="button" class="theme-opt" data-theme="dark">
+            <span class="swatch" style="background:#111827;"></span> Koyu
+          </button>
+          <button type="button" class="theme-opt" data-theme="light">
+            <span class="swatch" style="background:#ffffff;"></span> Açık
+          </button>
+        </div>
+
+        <div class="widget-preview-wrap">
+          <div class="widget-mock theme-note" id="widgetMock"></div>
+        </div>
+
+        <button type="button" class="pin-cta" id="btnPinWidget">📌 Ana Ekrana Widget Olarak Ekle</button>
+        <p class="hint-text">
+          Ana ekranda boş bir alana uzun basıp <b>Widget'lar → Kasa Küpür</b> seçerek de ekleyebilirsiniz. Widget kenarlarından sürükleyerek boyutlandırılabilir.
+        </p>
+      </div>
+
+      <!-- Son İşlemler -->
+      <div class="tab-panel" id="panel-history">
+        <div class="field-label">
+          <span>Son Kasa Hareketleri</span>
+          <span id="historyCountMeta">0 işlem</span>
+        </div>
+        <div class="history-list" id="historyList"></div>
+      </div>
+
+      <!-- Telefon Deposu & Yedekleme -->
+      <div class="tab-panel" id="panel-storage">
+        <div class="field-label">
+          <span>Kalıcı Depolama Konumu</span>
+        </div>
+        <div class="path-box" id="storagePathBox">Telefon Deposu / Documents/KupurKasa/kasa_verisi.json</div>
+
+        <div class="backup-actions">
+          <button type="button" class="btn-subtle" id="btnCreateBackup">💾 Manuel Yedek Al</button>
+          <button type="button" class="btn-subtle" id="btnRefreshBackups">🔄 Yedekleri Yenile</button>
+        </div>
+
+        <div class="field-label">
+          <span>Kayıtlı Yedek Dosyaları</span>
+        </div>
+        <div class="backup-list" id="backupList">
+          <div class="empty-state">Yedek listesi yükleniyor...</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Kalıcı Temizle Onay Modalı -->
+  <div class="modal-backdrop" id="clearModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3 class="modal-title">🗑️ Kalıcı Temizle</h3>
+      <p class="modal-desc">
+        Tüm küpür adetleri (200, 100, 50, 20, 10, 5 ₺) ve işlem geçmişi telefon deposundan <b>kalıcı olarak sıfırlanacak</b> ve ana ekran widget'ı anında güncellenecektir.<br><br>
+        Devam etmek istiyor musunuz?
+      </p>
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" id="btnCancelClear">Vazgeç</button>
+        <button type="button" class="btn-confirm-danger" id="btnConfirmClear">Evet, Sıfırla</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      const DENOMS = [200, 100, 50, 20, 10, 5];
+      const LOCAL_KEY = "kupur_kasa_state_v1";
+      const MAX_HISTORY = 100;
+
+      let state = createEmptyState("note");
+      let selectedDenom = 200;
+      let toastTimer = null;
+
+      function hasBridge() {
+        return typeof window.AndroidBridge !== "undefined" && window.AndroidBridge !== null;
+      }
+
+      function createEmptyState(theme) {
+        return {
+          counts: { "200": 0, "100": 0, "50": 0, "20": 0, "10": 0, "5": 0 },
+          history: [],
+          widgetTheme: theme || "note",
+          updatedAt: ""
+        };
+      }
+
+      function normalizeState(raw) {
+        const base = createEmptyState("note");
+        if (!raw || typeof raw !== "object") return base;
+        if (raw.counts && typeof raw.counts === "object") {
+          for (const d of DENOMS) {
+            const v = Number(raw.counts[String(d)]);
+            base.counts[String(d)] = Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+          }
+        }
+        if (Array.isArray(raw.history)) {
+          base.history = raw.history.slice(0, MAX_HISTORY);
+        }
+        if (raw.widgetTheme === "dark" || raw.widgetTheme === "light" || raw.widgetTheme === "note") {
+          base.widgetTheme = raw.widgetTheme;
+        }
+        if (typeof raw.updatedAt === "string") {
+          base.updatedAt = raw.updatedAt;
+        }
+        return base;
+      }
+
+      function formatTr(n) {
+        const num = Math.floor(Number(n) || 0);
+        return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      }
+
+      function nowDateTime() {
+        const d = new Date();
+        const pad = (x) => String(x).padStart(2, "0");
+        const date = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+        const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        return { date, time, full: `${date} ${time}` };
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2300);
+      }
+
+      function loadState() {
+        let loaded = null;
+        if (hasBridge()) {
+          try {
+            const raw = window.AndroidBridge.loadKasaData();
+            if (raw && raw.trim()) {
+              loaded = JSON.parse(raw);
+            }
+          } catch (e) {}
+        }
+        if (!loaded) {
+          try {
+            const ls = localStorage.getItem(LOCAL_KEY);
+            if (ls) loaded = JSON.parse(ls);
+          } catch (e) {}
+        }
+        state = normalizeState(loaded);
+        try {
+          localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+        } catch (e) {}
+      }
+
+      function persistState() {
+        const json = JSON.stringify(state);
+        try {
+          localStorage.setItem(LOCAL_KEY, json);
+        } catch (e) {}
+        if (hasBridge()) {
+          try {
+            window.AndroidBridge.saveKasaData(json);
+          } catch (e) {}
+        }
+      }
+
+      function getGrandTotals() {
+        let grandTotal = 0;
+        let totalPieces = 0;
+        for (const d of DENOMS) {
+          const c = state.counts[String(d)] || 0;
+          grandTotal += c * d;
+          totalPieces += c;
+        }
+        return { grandTotal, totalPieces };
+      }
+
+      function getInputQty() {
+        const raw = document.getElementById("qtyInput").value.replace(/[^\d]/g, "");
+        if (!raw) return 0;
+        const val = parseInt(raw, 10);
+        return Number.isFinite(val) && val >= 0 ? val : 0;
+      }
+
+      function setInputQty(n) {
+        const clean = Math.max(0, Math.floor(Number(n) || 0));
+        document.getElementById("qtyInput").value = clean === 0 ? "" : String(clean);
+        renderPreview();
+      }
+
+      function selectDenom(denom, focusInput) {
+        if (!DENOMS.includes(denom)) return;
+        selectedDenom = denom;
+        renderTable();
+        renderDenomGrid();
+        renderPreview();
+        if (focusInput) {
+          const input = document.getElementById("qtyInput");
+          document.getElementById("formCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+          setTimeout(() => input.focus(), 180);
+        }
+      }
+
+      function flashRow(denom, kind) {
+        const row = document.querySelector(`tr[data-denom="${denom}"]`);
+        if (!row) return;
+        row.classList.remove("flash-add", "flash-sub");
+        void row.offsetWidth;
+        row.classList.add(kind === "sub" ? "flash-sub" : "flash-add");
+      }
+
+      function applyOperation(type) {
+        const qty = getInputQty();
+        const key = String(selectedDenom);
+        const current = state.counts[key] || 0;
+
+        if ((type === "add" || type === "sub") && qty <= 0) {
+          showToast("Lütfen 0'dan büyük bir adet girin");
+          document.getElementById("qtyInput").focus();
+          return;
+        }
+
+        let newCount = current;
+        let delta = 0;
+
+        if (type === "add") {
+          newCount = current + qty;
+          delta = qty;
+        } else if (type === "sub") {
+          if (qty > current) {
+            showToast(`Kasada sadece ${formatTr(current)} adet ${selectedDenom} ₺ var!`);
+            return;
+          }
+          newCount = current - qty;
+          delta = -qty;
+        } else if (type === "set") {
+          newCount = qty;
+          delta = qty - current;
+          if (delta === 0) {
+            showToast(`${selectedDenom} ₺ zaten ${formatTr(current)} adet`);
+            return;
+          }
+        }
+
+        const now = nowDateTime();
+        state.counts[key] = newCount;
+        state.updatedAt = now.full;
+        state.history.unshift({
+          id: Date.now(),
+          denom: selectedDenom,
+          type,
+          qty,
+          delta,
+          prevCount: current,
+          newCount,
+          amountDelta: delta * selectedDenom,
+          time: now.time,
+          date: now.date
+        });
+        if (state.history.length > MAX_HISTORY) {
+          state.history = state.history.slice(0, MAX_HISTORY);
+        }
+
+        persistState();
+        renderAll();
+        flashRow(selectedDenom, delta < 0 ? "sub" : "add");
+        setInputQty(0);
+
+        if (type === "add") {
+          showToast(`+${formatTr(qty)} × ${selectedDenom} ₺ eklendi (+${formatTr(qty * selectedDenom)} ₺)`);
+        } else if (type === "sub") {
+          showToast(`−${formatTr(qty)} × ${selectedDenom} ₺ düşüldü (−${formatTr(qty * selectedDenom)} ₺)`);
+        } else {
+          showToast(`${selectedDenom} ₺ adedi ${formatTr(newCount)} olarak ayarlandı`);
+        }
+      }
+
+      function undoLast() {
+        if (!state.history.length) return;
+        const last = state.history.shift();
+        const key = String(last.denom);
+        state.counts[key] = Math.max(0, Number(last.prevCount) || 0);
+        state.updatedAt = nowDateTime().full;
+        persistState();
+        selectedDenom = last.denom;
+        renderAll();
+        flashRow(last.denom, "sub");
+        showToast(`Son işlem geri alındı (${last.denom} ₺ → ${formatTr(state.counts[key])} adet)`);
+      }
+
+      function clearPermanently() {
+        const keptTheme = state.widgetTheme || "note";
+        state = createEmptyState(keptTheme);
+        const json = JSON.stringify(state);
+        try {
+          localStorage.setItem(LOCAL_KEY, json);
+        } catch (e) {}
+        if (hasBridge()) {
+          try {
+            window.AndroidBridge.clearKasaData(json);
+          } catch (e) {}
+        }
+        setInputQty(0);
+        renderAll();
+        closeClearModal();
+        showToast("Tüm veriler kalıcı olarak temizlendi");
+      }
+
+      function renderTable() {
+        const tbody = document.getElementById("tableBody");
+        tbody.innerHTML = DENOMS.map((d) => {
+          const count = state.counts[String(d)] || 0;
+          const subtotal = count * d;
+          const isZero = count === 0;
+          const activeClass = d === selectedDenom ? "active-row" : "";
+          return `
+            <tr class="kupur-row ${activeClass}" data-denom="${d}">
+              <td><span class="denom-badge d-${d}">${d} ₺</span></td>
+              <td class="cell-count ${isZero ? "zero" : ""}"><span class="mul">×</span>${formatTr(count)}</td>
+              <td class="cell-result ${isZero ? "zero" : ""}"><span class="eq">=</span>${formatTr(subtotal)} ₺</td>
+            </tr>
+          `;
+        }).join("");
+
+        tbody.querySelectorAll(".kupur-row").forEach((row) => {
+          row.addEventListener("click", () => {
+            selectDenom(parseInt(row.dataset.denom, 10), false);
+          });
+        });
+
+        const { grandTotal, totalPieces } = getGrandTotals();
+        document.getElementById("grandTotalText").textContent = `${formatTr(grandTotal)} ₺`;
+        document.getElementById("totalPiecesText").textContent = `Toplam ${formatTr(totalPieces)} adet banknot`;
+        document.getElementById("lastUpdatedMeta").textContent = state.updatedAt
+          ? `Güncelleme: ${state.updatedAt}`
+          : "Henüz işlem yok";
+      }
+
+      function renderDenomGrid() {
+        const grid = document.getElementById("denomGrid");
+        grid.innerHTML = DENOMS.map((d) => {
+          const c = state.counts[String(d)] || 0;
+          const sel = d === selectedDenom ? "selected" : "";
+          return `
+            <button type="button" class="denom-btn ${sel}" data-denom="${d}">
+              <span class="d-val">${d} ₺</span>
+              <span class="d-cur">${formatTr(c)} adet</span>
+            </button>
+          `;
+        }).join("");
+
+        grid.querySelectorAll(".denom-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            selectDenom(parseInt(btn.dataset.denom, 10), false);
+          });
+        });
+
+        const cur = state.counts[String(selectedDenom)] || 0;
+        document.getElementById("selectedSummaryMeta").textContent = `Seçili: ${selectedDenom} ₺`;
+        document.getElementById("currentStockHint").textContent = `Mevcut: ${formatTr(cur)} adet (${formatTr(cur * selectedDenom)} ₺)`;
+      }
+
+      function renderPreview() {
+        const qty = getInputQty();
+        const total = qty * selectedDenom;
+        document.getElementById("previewExpr").textContent = `${selectedDenom} ₺ × ${formatTr(qty)} adet`;
+        document.getElementById("previewSum").textContent = `= ${formatTr(total)} ₺`;
+      }
+
+      function renderWidgetMock() {
+        const mock = document.getElementById("widgetMock");
+        const theme = state.widgetTheme || "note";
+        mock.className = `widget-mock theme-${theme}`;
+
+        document.querySelectorAll(".theme-opt").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.theme === theme);
+        });
+
+        const denomColors = theme === "dark"
+          ? { 200: "#c084fc", 100: "#60a5fa", 50: "#fb923c", 20: "#4ade80", 10: "#fb7185", 5: "#fbbf24" }
+          : theme === "light"
+          ? { 200: "#7e22ce", 100: "#1d4ed8", 50: "#c2410c", 20: "#15803d", 10: "#be123c", 5: "#b45309" }
+          : { 200: "#581c87", 100: "#1e3a8a", 50: "#9a3412", 20: "#14532d", 10: "#9f1239", 5: "#78350f" };
+
+        const { grandTotal, totalPieces } = getGrandTotals();
+        const shortTime = state.updatedAt ? state.updatedAt.split(" ").pop() : "--:--";
+
+        const rowsHtml = DENOMS.map((d) => {
+          const c = state.counts[String(d)] || 0;
+          return `
+            <div class="wm-row">
+              <span class="wm-denom" style="color:${denomColors[d]}">${d} ₺</span>
+              <span class="wm-cnt">× ${formatTr(c)}</span>
+              <span class="wm-val">${formatTr(c * d)} ₺</span>
+            </div>
+          `;
+        }).join("");
+
+        mock.innerHTML = `
+          <div class="wm-head">
+            <span class="wm-title">Kasa</span>
+            <span class="wm-meta">${shortTime} • + / −</span>
+          </div>
+          ${rowsHtml}
+          <div class="wm-foot">
+            <span style="font-size:11px; opacity:0.8;">${totalPieces > 0 ? `TOPLAM (${formatTr(totalPieces)} ad.)` : "GENEL TOPLAM"}</span>
+            <span class="wm-foot-val" style="font-size:14px;">${formatTr(grandTotal)} ₺</span>
+          </div>
+        `;
+      }
+
+      function renderHistory() {
+        const list = document.getElementById("historyList");
+        const countEl = document.getElementById("historyCountMeta");
+        const undoBtn = document.getElementById("btnUndo");
+
+        countEl.textContent = `${state.history.length} işlem`;
+        undoBtn.disabled = state.history.length === 0;
+
+        if (!state.history.length) {
+          list.innerHTML = `<div class="empty-state">Henüz kasa hareketi yapılmadı.</div>`;
+          return;
+        }
+
+        list.innerHTML = state.history.map((item) => {
+          const sign = item.delta >= 0 ? "+" : "−";
+          const absDelta = Math.abs(item.delta);
+          const absMoney = Math.abs(item.amountDelta);
+          const badgeClass = item.type === "set" ? "set" : (item.delta >= 0 ? "add" : "sub");
+          const actionText = item.type === "set"
+            ? `${item.denom} ₺ = ${formatTr(item.newCount)} adet`
+            : `${sign}${formatTr(absDelta)} × ${item.denom} ₺`;
+          return `
+            <div class="history-item">
+              <div class="hi-left">
+                <span class="hi-main">${actionText}</span>
+                <span class="hi-time">${item.date || ""} ${item.time || ""} • ${formatTr(item.prevCount)} → ${formatTr(item.newCount)} adet</span>
+              </div>
+              <span class="hi-delta ${badgeClass}">${sign}${formatTr(absMoney)} ₺</span>
+            </div>
+          `;
+        }).join("");
+      }
+
+      function renderStorageInfo() {
+        const pathBox = document.getElementById("storagePathBox");
+        const listEl = document.getElementById("backupList");
+        if (!hasBridge()) {
+          pathBox.textContent = "Tarayıcı önizleme modu (localStorage) • APK kurulduğunda telefon deposuna kaydedilir";
+          listEl.innerHTML = `<div class="empty-state">Telefon yedek dosyaları Android APK üzerinde listelenir.</div>`;
+          return;
+        }
+        try {
+          pathBox.textContent = window.AndroidBridge.getStoragePath() || "Documents/KupurKasa/kasa_verisi.json";
+          const raw = window.AndroidBridge.listBackupFiles();
+          const files = JSON.parse(raw || "[]");
+          if (!files.length) {
+            listEl.innerHTML = `<div class="empty-state">Henüz yedek dosyası yok.</div>`;
+            return;
+          }
+          listEl.innerHTML = files.map((f) => `
+            <div class="backup-item">
+              <div>
+                <div class="b-name">${escapeHtml(f.name)}</div>
+                <div class="b-date">${escapeHtml(f.date || "")}</div>
+              </div>
+              <button type="button" class="btn-mini" data-restore="${escapeHtml(f.name)}">Yükle</button>
+            </div>
+          `).join("");
+
+          listEl.querySelectorAll("[data-restore]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const name = btn.dataset.restore;
+              const restored = window.AndroidBridge.restoreBackupFile(name);
+              if (restored) {
+                try {
+                  state = normalizeState(JSON.parse(restored));
+                  localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+                  renderAll();
+                  showToast(`Yedek geri yüklendi: ${name}`);
+                } catch (e) {
+                  showToast("Yedek dosyası okunamadı");
+                }
+              }
+            });
+          });
+        } catch (e) {
+          listEl.innerHTML = `<div class="empty-state">Yedekler okunamadı.</div>`;
+        }
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[c]));
+      }
+
+      function renderAll() {
+        renderTable();
+        renderDenomGrid();
+        renderPreview();
+        renderWidgetMock();
+        renderHistory();
+      }
+
+      function buildSummaryText() {
+        const { grandTotal, totalPieces } = getGrandTotals();
+        const lines = ["Kasa"];
+        for (const d of DENOMS) {
+          const c = state.counts[String(d)] || 0;
+          lines.push(`${d} x ${formatTr(c)} = ${formatTr(c * d)} ₺`);
+        }
+        lines.push(`Genel Toplam = ${formatTr(grandTotal)} ₺ (${formatTr(totalPieces)} adet)`);
+        return lines.join("\n");
+      }
+
+      function copySummary() {
+        const text = buildSummaryText();
+        if (hasBridge()) {
+          window.AndroidBridge.copyToClipboard(text);
+          showToast("Kasa özeti kopyalandı");
+          return;
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast("Kasa özeti kopyalandı"));
+        } else {
+          showToast("Kopyalandı");
+        }
+      }
+
+      function pinWidget() {
+        if (!hasBridge()) {
+          showToast("APK telefona kurulduğunda ana ekrana widget eklenebilir");
+          return;
+        }
+        const res = window.AndroidBridge.pinHomeWidget();
+        if (res === "requested") {
+          showToast("Ana ekrana ekleme penceresi açıldı");
+        } else {
+          showToast("Ana ekrana uzun basıp Widget'lar → Kasa Küpür seçin");
+        }
+      }
+
+      function openClearModal() {
+        document.getElementById("clearModal").classList.add("open");
+      }
+
+      function closeClearModal() {
+        document.getElementById("clearModal").classList.remove("open");
+      }
+
+      // Event wiring
+      document.getElementById("qtyInput").addEventListener("input", (e) => {
+        const digits = e.target.value.replace(/[^\d]/g, "");
+        if (e.target.value !== digits) e.target.value = digits;
+        renderPreview();
+      });
+
+      document.getElementById("btnStepPlus").addEventListener("click", () => {
+        setInputQty(getInputQty() + 1);
+      });
+
+      document.getElementById("btnStepMinus").addEventListener("click", () => {
+        setInputQty(Math.max(0, getInputQty() - 1));
+      });
+
+      document.querySelectorAll(".chip[data-add]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const inc = parseInt(chip.dataset.add, 10) || 0;
+          setInputQty(getInputQty() + inc);
+        });
+      });
+
+      document.getElementById("btnClearInput").addEventListener("click", () => setInputQty(0));
+      document.getElementById("btnAdd").addEventListener("click", () => applyOperation("add"));
+      document.getElementById("btnSub").addEventListener("click", () => applyOperation("sub"));
+      document.getElementById("btnSetExact").addEventListener("click", () => applyOperation("set"));
+      document.getElementById("btnUndo").addEventListener("click", undoLast);
+      document.getElementById("btnPermanentClear").addEventListener("click", openClearModal);
+      document.getElementById("btnCancelClear").addEventListener("click", closeClearModal);
+      document.getElementById("btnConfirmClear").addEventListener("click", clearPermanently);
+      document.getElementById("clearModal").addEventListener("click", (e) => {
+        if (e.target.id === "clearModal") closeClearModal();
+      });
+
+      document.getElementById("btnCopySummary").addEventListener("click", copySummary);
+      document.getElementById("btnTopPin").addEventListener("click", pinWidget);
+      document.getElementById("btnPinWidget").addEventListener("click", pinWidget);
+
+      document.querySelectorAll(".theme-opt").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.widgetTheme = btn.dataset.theme;
+          persistState();
+          renderWidgetMock();
+          showToast("Widget teması güncellendi");
+        });
+      });
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.dataset.tab;
+          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+          document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${target}`));
+          if (target === "storage") renderStorageInfo();
+        });
+      });
+
+      document.getElementById("btnCreateBackup").addEventListener("click", () => {
+        if (!hasBridge()) {
+          showToast("Yedekleme Android APK içinde çalışır");
+          return;
+        }
+        const path = window.AndroidBridge.createManualBackup(JSON.stringify(state));
+        if (path) {
+          showToast("Yedek kaydedildi");
+          renderStorageInfo();
+        } else {
+          showToast("Yedek oluşturulamadı");
+        }
+      });
+
+      document.getElementById("btnRefreshBackups").addEventListener("click", () => {
+        renderStorageInfo();
+        showToast("Yedek listesi yenilendi");
+      });
+
+      // Native widget satırından tıklama callback'i
+      window.onNativeDenomSelect = function (denom) {
+        const d = parseInt(denom, 10);
+        if (DENOMS.includes(d)) {
+          selectDenom(d, true);
+        }
+      };
+
+      // Başlat
+      loadState();
+      renderAll();
+      renderStorageInfo();
+
+      if (hasBridge()) {
+        try {
+          const pending = window.AndroidBridge.consumePendingDenom();
+          if (DENOMS.includes(pending)) {
+            selectDenom(pending, true);
+          }
+        } catch (e) {}
+      }
+    })();
+  </script>
+</body>
+</html>

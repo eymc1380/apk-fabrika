@@ -1,0 +1,103 @@
+name: Kasa Küpür APK Derleyici
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "kupur-kasa/**"
+      - ".github/workflows/build-kupur.yml"
+  workflow_dispatch:
+
+jobs:
+  build-kupur-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kupur-kasa
+    steps:
+      - name: 1. Depoyu Klonla
+        uses: actions/checkout@v4
+
+      - name: 2. Node.js 20 Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 3. Java JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 4. Capacitor Projesini ve Widget Dosyalarını Hazırla
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+          # Manifest ve Java kaynaklarını kopyala
+          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/java/com/erhan/kupurkasa
+          cp native/java/*.java android/app/src/main/java/com/erhan/kupurkasa/
+
+          # Widget ve tema kaynaklarını kopyala
+          mkdir -p android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/layout
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+
+          cp native/res/values/*.xml android/app/src/main/res/values/
+          cp native/res/drawable/*.xml android/app/src/main/res/drawable/
+          cp native/res/layout/*.xml android/app/src/main/res/layout/
+          cp native/res/xml/*.xml android/app/src/main/res/xml/
+
+          # Özel Kasa Küpür simgelerini üret (tüm yoğunluklar + Android 8+ adaptive)
+          python3 native/gen_icons.py android/app/src/main/res
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/splash_bg"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+      - name: 5. Keystore Oluştur ve Gradle İmzalama Ekle
+        run: |
+          keytool -genkey -v -keystore android/app/release.keystore -alias kupurkasa -keyalg RSA -keysize 2048 -validity 10000 -storepass erhan123 -keypass erhan123 -dname "CN=Erhan, OU=Kasa, O=Fabrika, L=Bitlis, C=TR"
+
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              defaultConfig {
+                  versionCode = 100 + ${{ github.run_number }}
+              }
+              signingConfigs {
+                  release {
+                      storeFile file('release.keystore')
+                      storePassword 'erhan123'
+                      keyAlias 'kupurkasa'
+                      keyPassword 'erhan123'
+                      v1SigningEnabled true
+                      v2SigningEnabled true
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+      - name: 6. APK Dosyasını Derle ve İmzala (Gradle)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: 7. İmzalı APK Dosyasını Hazırla
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk kupur-kasa-signed.apk
+
+      - name: 8. APK Artifact Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: kupur-kasa-signed
+          path: kupur-kasa/kupur-kasa-signed.apk
