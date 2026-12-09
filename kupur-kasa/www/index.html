@@ -1294,6 +1294,7 @@
         return {
           counts: { "200": 0, "100": 0, "50": 0, "20": 0, "10": 0, "5": 0 },
           history: [],
+          scannedQrIds: [],
           widgetTheme: theme || "note",
           updatedAt: ""
         };
@@ -1316,6 +1317,9 @@
         }
         if (Array.isArray(raw.history)) {
           base.history = raw.history.slice(0, MAX_HISTORY);
+        }
+        if (Array.isArray(raw.scannedQrIds)) {
+          base.scannedQrIds = raw.scannedQrIds.filter((x) => typeof x === "string" && x.trim() !== "").slice(0, 200);
         }
         if (raw.widgetTheme === "dark" || raw.widgetTheme === "light" || raw.widgetTheme === "note") {
           base.widgetTheme = raw.widgetTheme;
@@ -1620,6 +1624,9 @@
         } else if (last.denom) {
           // Eski tekli geçmiş kayıtlarıyla geriye dönük uyumluluk
           state.counts[String(last.denom)] = Math.max(0, Number(last.prevCount) || 0);
+        }
+        if (last.qrTxId && Array.isArray(state.scannedQrIds)) {
+          state.scannedQrIds = state.scannedQrIds.filter((id) => id !== last.qrTxId);
         }
         state.updatedAt = nowDateTime().full;
         persistState();
@@ -1963,11 +1970,20 @@
           return;
         }
         const opRaw = segments[1].toUpperCase();
-        const opMap = { AL: "add", VER: "sub", SET: "set" };
+        const opMap = { AL: "add", VER: "sub", SET: "set", EOD: "eod" };
         const type = opMap[opRaw];
         if (!type) {
           showToast("Tanınmayan QR işlem türü: " + opRaw);
           return;
+        }
+
+        const txId = (segments[3] || "").trim();
+        if ((type === "add" || type === "sub") && txId) {
+          if (!Array.isArray(state.scannedQrIds)) state.scannedQrIds = [];
+          if (state.scannedQrIds.includes(txId)) {
+            showToast("⚠️ Bu transfer QR kodu daha önce okutuldu!");
+            return;
+          }
         }
 
         const parsed = {};
@@ -1994,8 +2010,50 @@
           showToast("QR kodda aktarılacak kağıt küpür (200-5 ₺) bulunamadı");
           return;
         }
-        if (type === "set" && !hasAnyTyped) {
+        if ((type === "set" || type === "eod") && !hasAnyTyped) {
           showToast("QR kodda küpür verisi bulunamadı");
+          return;
+        }
+
+        // GÜN SONU DEVİR (EOD): Eski tüm verileri & geçmişi temizle, yeni gün sonu bakiyesini yaz
+        if (type === "eod") {
+          const keptTheme = state.widgetTheme || "note";
+          const fresh = createEmptyState(keptTheme);
+          const parts = [];
+          let newTotal = 0;
+          for (const d of DENOMS) {
+            const key = String(d);
+            const qty = parsed[key].typed ? parsed[key].qty : 0;
+            fresh.counts[key] = qty;
+            newTotal += qty * d;
+            if (qty > 0) parts.push(`${d}×${formatTr(qty)}`);
+          }
+          const now = nowDateTime();
+          fresh.updatedAt = now.full;
+          fresh.history = [{
+            id: Date.now(),
+            type: "set",
+            summary: `🌙 GÜN SONU DEVİR: ${parts.length ? parts.join(", ") : "Sıfır Kasa"}`,
+            amountDelta: newTotal,
+            prevCounts: cloneCounts(fresh.counts),
+            newCounts: cloneCounts(fresh.counts),
+            time: now.time,
+            date: now.date
+          }];
+          state = fresh;
+          const json = JSON.stringify(state);
+          try {
+            localStorage.setItem(LOCAL_KEY, json);
+          } catch (e) {}
+          if (hasBridge()) {
+            try {
+              window.AndroidBridge.clearKasaData(json);
+            } catch (e) {}
+          }
+          clearEntryInputs();
+          renderAll();
+          flashKasaRows(DENOMS, "add");
+          showToast(`🌙 GÜN SONU DEVİR: ${formatTr(newTotal)} ₺ yüklendi (Eski kayıtlar temizlendi)`);
           return;
         }
 
@@ -2047,9 +2105,17 @@
         const now = nowDateTime();
         state.counts = nextCounts;
         state.updatedAt = now.full;
+        if ((type === "add" || type === "sub") && txId) {
+          if (!Array.isArray(state.scannedQrIds)) state.scannedQrIds = [];
+          state.scannedQrIds.unshift(txId);
+          if (state.scannedQrIds.length > 200) {
+            state.scannedQrIds = state.scannedQrIds.slice(0, 200);
+          }
+        }
         state.history.unshift({
           id: Date.now(),
           type,
+          qrTxId: txId || undefined,
           summary: `📷 QR ${parts.length ? parts.join(", ") : "Kasa Eşitleme"}`,
           amountDelta,
           prevCounts,

@@ -125,6 +125,8 @@ body{font-family:Tahoma,Arial,sans-serif;background:#f5f7fa;color:#333333;min-he
 .qrbadge.al{background:#059669}
 .qrbadge.ver{background:#cc0000}
 .qrbadge.set{background:#004080}
+.qrbadge.eod{background:#6d28d9}
+.beod{background:#6d28d9}
 #divTT{background:#ffffff!important;border:2px solid #004080!important;color:#333333!important;box-shadow:0 4px 6px rgba(0,0,0,0.1)!important}
 @media print {
     @page { size: A4 landscape; margin: 5mm; }
@@ -219,7 +221,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "1.2";
+var G_APP_VERSION = "1.3";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -522,25 +524,39 @@ var KasaQR = (function() {
     return { buildMatrix: buildMatrix, toHtmlTable: toHtmlTable };
 })();
 
-function BuildKasaQrPayload(op, trArr) {
+var g_pendingTfrTs = "";
+
+function MakeQrTxId(tsStr) {
+    var clean = (tsStr || TS()).replace(/[^0-9]/g, "");
+    return DS() + clean;
+}
+
+function BuildKasaQrPayload(op, trArr, txId) {
     // Mobil uygulama 6 kagit banknot kupurunu (200,100,50,20,10,5) kullanir (1 TL madeni haric)
     var pairs = [];
     for (var i = 0; i < 6; i++) {
         var c = Math.floor(parseFloat(trArr[i]) || 0);
-        if (op === "SET" || c > 0) {
+        if (op === "SET" || op === "EOD" || c > 0) {
             pairs.push(g_DENOMS[i] + ":" + (c > 0 ? c : 0));
         }
     }
     if (pairs.length === 0) return "";
-    return "KP1|" + op + "|" + pairs.join(",");
+    var base = "KP1|" + op + "|" + pairs.join(",");
+    if (txId && (op === "AL" || op === "VER")) {
+        base += "|" + txId;
+    }
+    return base;
 }
 
-function ShowTransferQrModal(op, trArr, subtitle) {
-    var payload = BuildKasaQrPayload(op, trArr);
+function ShowTransferQrModal(op, trArr, subtitle, txId) {
+    var payload = BuildKasaQrPayload(op, trArr, txId);
     if (payload === "") return;
 
-    var badgeCls = (op === "AL") ? "al" : ((op === "VER") ? "ver" : "set");
-    var badgeTxt = (op === "AL") ? "AL (MOBIL KASAYA EKLE)" : ((op === "VER") ? "VER (MOBIL KASADAN DUS)" : "ANA KASA ESITLEME (SABITLE)");
+    var badgeCls = "set";
+    var badgeTxt = "ANA KASA ESITLEME (SABITLE)";
+    if (op === "AL") { badgeCls = "al"; badgeTxt = "AL (MOBIL KASAYA EKLE)"; }
+    else if (op === "VER") { badgeCls = "ver"; badgeTxt = "VER (MOBIL KASADAN DUS)"; }
+    else if (op === "EOD") { badgeCls = "eod"; badgeTxt = "GUN SONU DEVIR (TELEFONU SIFIRLA & YAZ)"; }
 
     var html = "<div class='mtitle' style='text-align:center;margin-bottom:8px'>Mobil Kasa Kupur - QR Kod</div>";
     html += "<div style='text-align:center;margin-bottom:10px'>";
@@ -554,7 +570,7 @@ function ShowTransferQrModal(op, trArr, subtitle) {
     var tot = 0;
     for (var i = 0; i < 6; i++) {
         var c = Math.floor(parseFloat(trArr[i]) || 0);
-        if (c > 0 || op === "SET") {
+        if (c > 0 || op === "SET" || op === "EOD") {
             var amt = c * g_DENOMS[i];
             tot += amt;
             html += "<tr><td>" + g_DENOMS[i] + " TL</td><td>" + fmtCnt(c) + "</td><td>" + fmtTR(amt) + "</td></tr>";
@@ -586,7 +602,8 @@ function UpdateLiveTransferQr() {
         }
     }
     var op = isSend ? "VER" : "AL";
-    var payload = BuildKasaQrPayload(op, tr);
+    var txId = MakeQrTxId(g_pendingTfrTs);
+    var payload = BuildKasaQrPayload(op, tr, txId);
     if (payload === "") {
         box.innerHTML = "<div style='font-size:11px;color:#666666;padding:6px;background:#f8f9fa;border:1px dashed #cccccc;border-radius:4px'>Kupur adedi girdiginizde mobil aktarim QR kodu burada canli olusur.</div>";
         return;
@@ -620,19 +637,26 @@ function ShowLogQr(idx) {
                 for (var k = 0; k < 7; k++) if (g_DENOMS[k] === den) { tr[k] = cnt; break; }
             }
         }
-        var payload = BuildKasaQrPayload(isSend ? "VER" : "AL", tr);
+        var txId = MakeQrTxId(pts[0]);
+        var payload = BuildKasaQrPayload(isSend ? "VER" : "AL", tr, txId);
         if (payload === "") {
             alert("Bu transferde kagit kupur (200-5 TL) bulunmuyor.");
             return;
         }
-        ShowTransferQrModal(isSend ? "VER" : "AL", tr, "Saat " + pts[0] + " transferi (" + (isSend ? "Mobilde Kasadan Dus" : "Mobilde Kasaya Ekle") + ")");
+        ShowTransferQrModal(isSend ? "VER" : "AL", tr, "Saat " + pts[0] + " transferi (" + (isSend ? "Mobilde Kasadan Dus" : "Mobilde Kasaya Ekle") + ")", txId);
     } catch(e) {}
 }
 
 function ShowAnaKasaQr() {
     var eC = [0,0,0,0,0,0,0];
     LoadCounts(g_ERHAN, eC, null);
-    ShowTransferQrModal("SET", eC, "PC Ana Kasa bakiyesini mobil uygulamaya birebir esitler");
+    ShowTransferQrModal("SET", eC, "PC Ana Kasa bakiyesini mobil uygulamaya birebir esitler", "");
+}
+
+function ShowGunSonuQr() {
+    var eC = [0,0,0,0,0,0,0];
+    LoadCounts(g_ERHAN, eC, null);
+    ShowTransferQrModal("EOD", eC, "Telefondaki eski verileri & gecmisi temizler, Gun Sonu TL bakiyesini ertesi gune devir yazar", "");
 }
 // =========================================================================
 
@@ -1348,10 +1372,10 @@ function RenderErhan() {
     html += "<div style='margin-right:15px;'>";
     html += "<div class='card' style='margin-right:0;min-width:320px;max-width:320px'><div class='ctitle'>&#9632; Toplam Sube Kasa Dokumu (" + g_subeTab + ")</div><div id='d_sube'>" + RenderLeftColumn() + "</div>";
     
-    // Gün sonu yapılmışsa Gün Başı butonunu buraya alıyoruz (Kilitlenmeyi önler)
+    // Gün sonu yapılmışsa Gün Başı ve Gün Sonu Devir QR butonlarını buraya alıyoruz
     if (isGunSonu && canEditE) {
         html += "<div class='arow' style='margin-top:14px;'><button class='bact bgb' onclick='ShowGunBasi()' style='width:100%;padding:11px;font-size:13px;'>&#9654; Gun Basi Yap</button></div>";
-        html += "<div class='arow' style='margin-top:6px;'><button class='bact bqr' onclick='ShowAnaKasaQr()' style='width:100%;padding:9px;font-size:12px;'>QR (Ana Kasayi Mobille Esitle)</button></div>";
+        html += "<div class='arow' style='margin-top:6px;'><button class='bact beod' onclick='ShowGunSonuQr()' style='width:100%;padding:9px;font-size:12px;'>QR (Gun Sonu Devir - Telefonu Sifirla &amp; Yaz)</button></div>";
     }
     html += "</div></div>";
 
@@ -2016,6 +2040,7 @@ function AutoSaveCurrent(pfx) {
 function ShowTransfer(fromNm) {
     if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
     if (GetDayState() === "SONU") { alert("Dikkat: Sistem GÜN SONU durumunda. Transfer işlemi yapılamaz!"); return; }
+    g_pendingTfrTs = TS();
     var html = "<div class='mtitle'>Ana Kasa Transfer Isleyisi</div>";
     html += "<div style='display:flex;margin-bottom:12px'>";
     html += "<label style='cursor:pointer;font-weight:bold;color:#004080;margin-right:20px'><input type='radio' name='tfrType' value='SEND' checked onchange='UpdateLiveTransferQr()' style='margin-right:5px'> Diger Kasaya Gonder</label>";
@@ -2039,11 +2064,11 @@ function calcTfr() {
     UpdateLiveTransferQr();
 }
 
-function LogTransfer(fromNm, toNm, tr) {
+function LogTransfer(fromNm, toNm, tr, customTs) {
     try {
         var fp = TF(), f;
         if (fso.FileExists(fp)) { f = fso.OpenTextFile(fp, 8, false, -2); } else { f = fso.CreateTextFile(fp, true, false); }
-        var line = TS() + "|" + fromNm + "|" + toNm;
+        var line = (customTs || TS()) + "|" + fromNm + "|" + toNm;
         for (var i = 0; i < 7; i++) { if (tr[i] > 0) line += "|" + g_DENOMS[i] + ":" + tr[i].toString().replace(".", ","); }
         f.WriteLine(line); f.Close();
     } catch(e) {}
@@ -2090,15 +2115,19 @@ function DoTransfer() {
         }
     }
     
+    var tfrTs = g_pendingTfrTs || TS();
+    g_pendingTfrTs = "";
+    var txId = MakeQrTxId(tfrTs);
+
     SaveCounts(g_ERHAN, eC, eV); 
-    LogTransfer(fromNm, toNm, tr); 
+    LogTransfer(fromNm, toNm, tr, tfrTs); 
     CloseModal(); ShowTab(g_activeTab, false); BuildTabs(); 
     SetStatus("Transfer: " + fromNm + " -> " + toNm + " - " + TS());
 
-    // Transfer tamamlandiginda mobil okutma icin buyuk QR kodunu otomatik goster
+    // Transfer tamamlandiginda mobil okutma icin buyuk QR kodunu otomatik goster (ayni txId ile mukerrer okutma korumali)
     var qrOp = isSend ? "VER" : "AL";
-    if (BuildKasaQrPayload(qrOp, tr) !== "") {
-        ShowTransferQrModal(qrOp, tr, isSend ? "Transfer kaydedildi — Mobilde KASADAN DUSULECEK (VER)" : "Transfer kaydedildi — Mobilde KASAYA EKLENECEK (AL)");
+    if (BuildKasaQrPayload(qrOp, tr, txId) !== "") {
+        ShowTransferQrModal(qrOp, tr, isSend ? "Transfer kaydedildi — Mobilde KASADAN DUSULECEK (VER)" : "Transfer kaydedildi — Mobilde KASAYA EKLENECEK (AL)", txId);
     }
 }
 
@@ -2249,6 +2278,8 @@ function DoGunBasi() {
     }
     if (err !== "") { alert("Hata:\n" + err); return; }
     
+    var gbTs = TS();
+    var gbTxId = MakeQrTxId(gbTs);
     if (hasAny) {
         for(var i=0; i<6; i++) { eC[i] -= tr[i]; }
         if (eV.val > 0) {
@@ -2257,15 +2288,15 @@ function DoGunBasi() {
             eV.val = Math.round(eV.val * 100) / 100;
         }
         SaveCounts(g_ERHAN, eC, eV);
-        LogTransfer(g_ERHAN, toNm, tr);
+        LogTransfer(g_ERHAN, toNm, tr, gbTs);
     }
     
     SetDayState("BASI");
     CloseModal(); ShowTab(g_activeTab, false); BuildTabs();
     SetStatus("Gun Basi Tamamlandi: " + (hasAny ? toNm + " - " : "Sadece Personel Durumu Guncellendi - ") + TS());
 
-    if (hasAny && BuildKasaQrPayload("VER", tr) !== "") {
-        ShowTransferQrModal("VER", tr, "Gun Basi transferi kaydedildi — Mobilde KASADAN DUSULECEK (VER)");
+    if (hasAny && BuildKasaQrPayload("VER", tr, gbTxId) !== "") {
+        ShowTransferQrModal("VER", tr, "Gun Basi transferi kaydedildi — Mobilde KASADAN DUSULECEK (VER)", gbTxId);
     }
 }
 
@@ -2308,7 +2339,8 @@ function DoGunSonu() {
     
     SetDayState("SONU");
     CreateBackup("GunSonu");
-    alert("Gun sonu tamamlandi! Erhan kasasi guncellendi ve gunluk transfer listesi temizlendi."); ShowTab(g_ERHAN, false); BuildTabs(); SetStatus("Gun Sonu tamamlandi - " + TS());
+    ShowTab(g_ERHAN, false); BuildTabs(); SetStatus("Gun Sonu tamamlandi - " + TS());
+    ShowTransferQrModal("EOD", eC, "Gun sonu tamamlandi! Okuttugunuzda telefon sifirlanir ve bu TL bakiyesi ertesi gune devir yazilir.", "");
 }
 
 function RenderSubeInnerP() {
