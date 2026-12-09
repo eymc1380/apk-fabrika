@@ -230,7 +230,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "1.7";
+var G_APP_VERSION = "1.8";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -3026,7 +3026,8 @@ function SetPrintPageRule(cssText) {
 function PrintAll() {
     SetPrintPageRule("@page { size: A4 landscape; margin: 5mm; }");
     document.body.className = (document.body.className || "").replace(/\bprint-ap-mode\b/g, "").replace(/^\s+|\s+$/g, "");
-    alert("YAZDIRMA UYARISI:\n\nKagit yatay (landscape) degilse, lutfen yazdirma ayarlarindan 'Yatay' secin.\n\nEkrana tam sigmasi icin yazdirma ayarlarindaki 'Ust ve Alt Bilgileri Yazdir' secenegini KAPATIN.");
+    ApplyIEPageSetup({ left: "0.19685", top: "0.19685", right: "0.19685", bottom: "0.19685" });
+    alert("YAZDIRMA UYARISI:\n\nKagit yatay (landscape) degilse, lutfen yazdirma ayarlarindan 'Yatay' secin.");
     var pDiv = document.getElementById("divPrint");
     var html = "<div style='text-align:center;font-size:24px;margin-bottom:20px;font-weight:bold;color:black'>KASA RAPORU - " + (new Date()).toLocaleDateString() + " " + TS() + "</div>";
     html += "<div style='display:flex;flex-wrap:wrap;gap:20px;justify-content:center'>";
@@ -3048,7 +3049,15 @@ function PrintAll() {
     
     html += "</div>";
     pDiv.innerHTML = html;
+    var origTitle = document.title;
+    document.title = "";
+    window.onafterprint = function() {
+        document.title = origTitle;
+        ScheduleRestoreIEPageSetup();
+    };
     window.print();
+    document.title = origTitle;
+    ScheduleRestoreIEPageSetup();
 }
 
 function GenerateMailBody() {
@@ -3301,45 +3310,72 @@ function ToggleAP(pfx) {
     document.getElementById("apStickyBody").innerHTML = html;
 }
 
-function SetIEPageSetupForAP() {
+var g_iePsSaved = null;
+var g_iePsTimer = null;
+
+function ApplyIEPageSetup(opts) {
     var base = "HKCU\\Software\\Microsoft\\Internet Explorer\\PageSetup\\";
     var keys = ["margin_left", "margin_top", "margin_right", "margin_bottom", "header", "footer"];
-    var saved = {};
+    if (g_iePsTimer) {
+        try { window.clearTimeout(g_iePsTimer); } catch(et) {}
+        g_iePsTimer = null;
+    }
     try {
         var sh = new ActiveXObject("WScript.Shell");
         var useComma = false;
-        for (var i = 0; i < keys.length; i++) {
-            try {
-                var val = sh.RegRead(base + keys[i]);
-                saved[keys[i]] = val;
-                if (keys[i] === "margin_left" && String(val).indexOf(",") >= 0) useComma = true;
-            } catch(e1) {}
+        if (!g_iePsSaved) {
+            var saved = {};
+            for (var i = 0; i < keys.length; i++) {
+                try {
+                    var val = sh.RegRead(base + keys[i]);
+                    saved[keys[i]] = val;
+                    if (keys[i] === "margin_left" && String(val).indexOf(",") >= 0) useComma = true;
+                } catch(e1) {}
+            }
+            g_iePsSaved = { base: base, saved: saved, useComma: useComma };
+        } else {
+            useComma = g_iePsSaved.useComma;
         }
         var fmtIn = function(s) { return useComma ? s.replace(".", ",") : s; };
-        // Sol: 0.50 cm (0.197 inc), Ust: 1.50 cm (0.591 inc)
-        sh.RegWrite(base + "margin_left", fmtIn("0.197"), "REG_SZ");
-        sh.RegWrite(base + "margin_top", fmtIn("0.591"), "REG_SZ");
-        sh.RegWrite(base + "margin_right", fmtIn("0.197"), "REG_SZ");
-        sh.RegWrite(base + "margin_bottom", fmtIn("0.197"), "REG_SZ");
+        if (opts && opts.left) sh.RegWrite(base + "margin_left", fmtIn(opts.left), "REG_SZ");
+        if (opts && opts.top) sh.RegWrite(base + "margin_top", fmtIn(opts.top), "REG_SZ");
+        if (opts && opts.right) sh.RegWrite(base + "margin_right", fmtIn(opts.right), "REG_SZ");
+        if (opts && opts.bottom) sh.RegWrite(base + "margin_bottom", fmtIn(opts.bottom), "REG_SZ");
+        // Ust bilgi, alt bilgi ve dosya yolunu tamamen kapat
         sh.RegWrite(base + "header", "", "REG_SZ");
         sh.RegWrite(base + "footer", "", "REG_SZ");
-        return { sh: sh, base: base, saved: saved, ok: true };
+        return true;
     } catch(e) {
-        return { ok: false };
+        return false;
     }
 }
 
-function RestoreIEPageSetup(ctx) {
-    if (!ctx || !ctx.ok) return;
+function RestoreIEPageSetup() {
+    if (g_iePsTimer) {
+        try { window.clearTimeout(g_iePsTimer); } catch(et) {}
+        g_iePsTimer = null;
+    }
+    if (!g_iePsSaved) return;
     try {
-        for (var k in ctx.saved) {
-            if (ctx.saved.hasOwnProperty(k)) {
-                ctx.sh.RegWrite(ctx.base + k, ctx.saved[k], "REG_SZ");
+        var sh = new ActiveXObject("WScript.Shell");
+        for (var k in g_iePsSaved.saved) {
+            if (g_iePsSaved.saved.hasOwnProperty(k)) {
+                sh.RegWrite(g_iePsSaved.base + k, g_iePsSaved.saved[k], "REG_SZ");
             }
         }
     } catch(e) {}
-    ctx.ok = false;
+    g_iePsSaved = null;
 }
+
+function ScheduleRestoreIEPageSetup() {
+    if (g_iePsTimer) {
+        try { window.clearTimeout(g_iePsTimer); } catch(et) {}
+    }
+    // IE arka plan yazdirma kuyrugu PageSetup'i okuyana kadar bekle (8 sn)
+    g_iePsTimer = window.setTimeout(function() { RestoreIEPageSetup(); }, 8000);
+}
+
+window.onunload = function() { RestoreIEPageSetup(); };
 
 function PrintAP() {
     var data = g_lastAPPfx ? CollectAPData(g_lastAPPfx) : g_lastAPData;
@@ -3363,18 +3399,24 @@ function PrintAP() {
     var pDiv = document.getElementById("divPrint");
     pDiv.innerHTML = html;
 
+    // Sol: 0.50 cm (0.19685 inc), Ust: 1.50 cm (0.59055 inc), Ust/Alt bilgi ve dosya yolu yok
     SetPrintPageRule("@page { size: portrait; margin: 15mm 5mm 5mm 5mm; }");
-    var psCtx = SetIEPageSetupForAP();
+    ApplyIEPageSetup({ left: "0.19685", top: "0.59055", right: "0.19685", bottom: "0.19685" });
+
     var origCls = (document.body.className || "").replace(/\bprint-ap-mode\b/g, "").replace(/^\s+|\s+$/g, "");
+    var origTitle = document.title;
     document.body.className = (origCls ? origCls + " " : "") + "print-ap-mode";
-    var restoreCls = function() {
+    document.title = "";
+
+    var restoreUI = function() {
         document.body.className = origCls;
+        document.title = origTitle;
         SetPrintPageRule("@page { size: A4 landscape; margin: 5mm; }");
-        RestoreIEPageSetup(psCtx);
+        ScheduleRestoreIEPageSetup();
     };
-    window.onafterprint = restoreCls;
+    window.onafterprint = restoreUI;
     window.print();
-    setTimeout(restoreCls, 1500);
+    restoreUI();
 }
 
 function AddOthersToVIT(pfx) {
