@@ -1,0 +1,10 @@
+{
+  "name": "okul-tatil-haber",
+  "version": "1.0.0",
+  "description": "Türkiye Geneli Okul Tatili Haber Tarayıcı ve Filtreleyici",
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  }
+}

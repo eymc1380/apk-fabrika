@@ -1,0 +1,121 @@
+name: Okul Tatili Haber APK Derleyici
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "okul-tatil-haber/**"
+      - ".github/workflows/build-okul-tatil.yml"
+  workflow_dispatch:
+
+jobs:
+  build-okul-tatil-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: okul-tatil-haber
+    steps:
+      - name: 1. Depoyu Klonla
+        uses: actions/checkout@v4
+
+      - name: 2. Node.js 20 Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 3. Java JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 4. Capacitor Projesini ve Native Dosyaları Hazırla
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+          # Manifest ve Java kaynaklarını kopyala
+          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/java/com/erhan/okultatilhaber
+          cp native/java/*.java android/app/src/main/java/com/erhan/okultatilhaber/
+
+          # Capacitor'ün varsayılan Android robot ikonunu ve eski splash dosyalarını temizle
+          rm -rf android/app/src/main/res/drawable-v24
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
+          rm -f android/app/src/main/res/values/ic_launcher_background.xml
+          rm -f android/app/src/main/res/drawable/splash.png
+          rm -rf android/app/src/main/res/drawable-land-* android/app/src/main/res/drawable-port-*
+
+          # Tema ve simge kaynaklarını kopyala
+          mkdir -p android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+
+          cp native/res/values/*.xml android/app/src/main/res/values/
+          cp native/res/drawable/*.xml android/app/src/main/res/drawable/
+
+          # Özel Okul Tatili Haber simgelerini üret (tüm yoğunluklar + Android 8+ adaptive)
+          python3 native/gen_icons.py android/app/src/main/res
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/splash_bg"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+      - name: 5. Sabit Keystore Kopyala ve Gradle İmzalama Tanımla
+        run: |
+          cp native/release.keystore android/app/release.keystore
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
+
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              defaultConfig {
+                  versionCode = 100 + ${{ github.run_number }}
+              }
+              signingConfigs {
+                  release {
+                      storeFile file('release.keystore')
+                      storePassword 'erhan123'
+                      keyAlias 'okultatil'
+                      keyPassword 'erhan123'
+                      v1SigningEnabled true
+                      v2SigningEnabled true
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+      - name: 6. APK Dosyasını Derle ve İmzala (Gradle)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: 7. İmzalı APK Dosyasını Hazırla
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk okul-tatil-haber-signed.apk
+
+      - name: 8. APK Artifact Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: okul-tatil-haber-signed
+          path: okul-tatil-haber/okul-tatil-haber-signed.apk
+
+      - name: 9. Doğrudan İndirilebilir APK Release Yayınla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view okul-tatil-latest >/dev/null 2>&1; then
+            gh release upload okul-tatil-latest okul-tatil-haber-signed.apk --clobber
+          else
+            gh release create okul-tatil-latest okul-tatil-haber-signed.apk \
+              --title "Okul Tatili Haber (Doğrudan APK İndir)" \
+              --notes "Türkiye geneli haberleri tarayıp okul tatili haberlerini filtreleyen Android uygulaması. Tek tıkla APK indirip telefonunuza kurabilirsiniz."
+          fi

@@ -1,0 +1,2657 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>Okul Tatili Haber — Türkiye Geneli Canlı Tarayıcı</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111b2e;
+      --surface-2: #17243d;
+      --surface-3: #1e2f4f;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.30);
+      --text: #f8fafc;
+      --text-dim: #94a3b8;
+      --text-muted: #64748b;
+      --sky: #0ea5e9;
+      --sky-soft: rgba(14, 165, 233, 0.15);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.15);
+      --slate-soft: rgba(148, 163, 184, 0.14);
+      --shadow: 0 10px 26px rgba(2, 6, 23, 0.45);
+      --radius: 16px;
+    }
+
+    body.light {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --surface-3: #e2e8f0;
+      --border: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.22);
+      --text: #0f172a;
+      --text-dim: #475569;
+      --text-muted: #64748b;
+      --sky: #0284c7;
+      --sky-soft: rgba(2, 132, 199, 0.12);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.11);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.12);
+      --slate-soft: rgba(100, 116, 139, 0.12);
+      --shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.48;
+      min-height: 100%;
+      overscroll-behavior-y: contain;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    .app-shell {
+      max-width: 680px;
+      margin: 0 auto;
+      padding-bottom: calc(env(safe-area-inset-bottom, 16px) + 28px);
+    }
+
+    /* Sticky Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--bg) 90%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      padding: calc(env(safe-area-inset-top, 8px) + 10px) 14px 10px;
+    }
+
+    .topbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0ea5e9, #0369a1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 6px 16px rgba(14, 165, 233, 0.28);
+    }
+
+    .brand-text {
+      min-width: 0;
+    }
+
+    .brand-text h1 {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      flex-shrink: 0;
+    }
+
+    .live-dot.scanning {
+      background: var(--sky);
+      animation: pulse 1s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.45; }
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      height: 36px;
+      min-width: 36px;
+      padding: 0 10px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.96);
+    }
+
+    .icon-btn.primary {
+      background: var(--sky);
+      border-color: var(--sky);
+      color: #ffffff;
+    }
+
+    .spin {
+      animation: spin 0.9s linear infinite;
+    }
+
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Progress Bar */
+    .scan-progress-wrap {
+      margin-top: 8px;
+      display: none;
+    }
+
+    .scan-progress-wrap.active {
+      display: block;
+    }
+
+    .scan-progress-track {
+      height: 4px;
+      border-radius: 99px;
+      background: var(--surface-3);
+      overflow: hidden;
+    }
+
+    .scan-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--sky), #38bdf8);
+      transition: width 0.25s ease;
+    }
+
+    .scan-progress-label {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .content {
+      padding: 12px 14px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Stats Strip */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 8px;
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+
+    .stat-val {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .stat-val.sky { color: var(--sky); }
+    .stat-val.red { color: var(--red); }
+    .stat-val.emerald { color: var(--emerald); }
+
+    .stat-lbl {
+      font-size: 10.5px;
+      color: var(--text-dim);
+      margin-top: 3px;
+      font-weight: 600;
+    }
+
+    /* City Strip */
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 11px 12px;
+      box-shadow: var(--shadow);
+    }
+
+    .city-strip-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .city-strip-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .link-btn {
+      border: none;
+      background: none;
+      color: var(--sky);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 4px;
+      cursor: pointer;
+    }
+
+    .chips-scroll {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+
+    .chips-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-dim);
+      border-radius: 999px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+
+    .chip.active {
+      background: var(--sky);
+      border-color: var(--sky);
+      color: #ffffff;
+    }
+
+    .chip.alert-chip {
+      border-color: rgba(239, 68, 68, 0.38);
+      background: var(--red-soft);
+      color: #fca5a5;
+    }
+
+    body.light .chip.alert-chip {
+      color: #b91c1c;
+    }
+
+    .chip-badge {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    .chip:not(.active) .chip-badge {
+      background: var(--surface-3);
+      color: var(--text);
+    }
+
+    /* Search and Sort */
+    .search-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .search-box svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0 34px 0 36px;
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: var(--sky);
+    }
+
+    .clear-search {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: none;
+      background: var(--surface-3);
+      color: var(--text);
+      font-size: 13px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .clear-search.visible {
+      display: flex;
+    }
+
+    .sort-select {
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0 10px;
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+      max-width: 138px;
+    }
+
+    /* Tabs */
+    .tabs-bar {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 2px 0;
+    }
+
+    .tabs-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-dim);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .tab-btn.active {
+      background: var(--surface-3);
+      border-color: var(--sky);
+      color: var(--text);
+    }
+
+    .tab-count {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: var(--slate-soft);
+      color: var(--text);
+    }
+
+    .tab-btn.active .tab-count {
+      background: var(--sky);
+      color: #ffffff;
+    }
+
+    /* Detected Confirmed Cities Strip */
+    .confirmed-cities-box {
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.14), rgba(245, 158, 11, 0.08));
+      border: 1px solid rgba(239, 68, 68, 0.28);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      display: none;
+    }
+
+    .confirmed-cities-box.visible {
+      display: block;
+    }
+
+    .confirmed-cities-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: #fca5a5;
+      margin-bottom: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    body.light .confirmed-cities-title {
+      color: #b91c1c;
+    }
+
+    /* News List & Cards */
+    .news-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .news-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px 14px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s;
+    }
+
+    .news-card.cat-KESIN_TATIL {
+      border-left: 4px solid var(--red);
+    }
+
+    .news-card.cat-VALILIK_GUNDEM {
+      border-left: 4px solid var(--amber);
+    }
+
+    .news-card.cat-MEB_TAKVIM {
+      border-left: 4px solid var(--sky);
+    }
+
+    .news-card.cat-GENEL_HABER {
+      border-left: 4px solid var(--text-muted);
+      opacity: 0.88;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .status-badge {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      padding: 3px 8px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .status-badge.KESIN_TATIL {
+      background: var(--red-soft);
+      color: #fca5a5;
+    }
+    body.light .status-badge.KESIN_TATIL { color: #b91c1c; }
+
+    .status-badge.VALILIK_GUNDEM {
+      background: var(--amber-soft);
+      color: #fcd34d;
+    }
+    body.light .status-badge.VALILIK_GUNDEM { color: #b45309; }
+
+    .status-badge.MEB_TAKVIM {
+      background: var(--sky-soft);
+      color: #7dd3fc;
+    }
+    body.light .status-badge.MEB_TAKVIM { color: #0369a1; }
+
+    .status-badge.GENEL_HABER {
+      background: var(--slate-soft);
+      color: var(--text-dim);
+    }
+
+    .city-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .city-pill.fav {
+      background: var(--emerald-soft);
+      color: #6ee7b7;
+    }
+    body.light .city-pill.fav { color: #047857; }
+
+    .card-time {
+      font-size: 11px;
+      color: var(--text-muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 750;
+      line-height: 1.38;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .card-summary {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-dim);
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .source-tag {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-dim);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .mini-btn.saved {
+      background: var(--amber-soft);
+      border-color: rgba(245, 158, 11, 0.4);
+      color: var(--amber);
+    }
+
+    .mini-btn.primary {
+      background: var(--sky-soft);
+      border-color: rgba(14, 165, 233, 0.35);
+      color: var(--sky);
+    }
+
+    /* Empty / Error States */
+    .empty-box {
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--text-dim);
+    }
+
+    .empty-box h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      color: var(--text);
+    }
+
+    .empty-box p {
+      margin: 0 0 14px;
+      font-size: 13px;
+    }
+
+    /* Modals / Bottom Sheets */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(2, 6, 23, 0.72);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 620px;
+      max-height: 88vh;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.6);
+      animation: slideUp 0.18s ease-out;
+    }
+
+    @keyframes slideUp {
+      from { transform: translateY(18px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .modal-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .modal-head h2 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 800;
+    }
+
+    .modal-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-foot {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-block {
+      flex: 1;
+      min-width: 120px;
+      height: 40px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-block.primary {
+      background: var(--sky);
+      border-color: var(--sky);
+      color: #ffffff;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-dim);
+    }
+
+    .text-input, .select-input {
+      width: 100%;
+      height: 40px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      padding: 0 12px;
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+
+    .toggle-row span {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .toggle-row small {
+      display: block;
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .cities-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      max-height: 45vh;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    @media (max-width: 420px) {
+      .cities-grid { grid-template-columns: repeat(2, 1fr); }
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .city-pick-item {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 8px 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      cursor: pointer;
+    }
+
+    .city-pick-item.selected {
+      background: var(--sky-soft);
+      border-color: var(--sky);
+      color: var(--sky);
+    }
+
+    .source-status-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .source-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      background: var(--surface-2);
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+    }
+
+    .reason-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .reason-chip {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 8px;
+      background: var(--emerald-soft);
+      color: #6ee7b7;
+    }
+    body.light .reason-chip { color: #047857; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 16px) + 18px);
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      z-index: 120;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s;
+      max-width: 90vw;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path d="M12 3C8.8 3 6.5 5.4 6.5 9V13.5L4.5 16V17.5H19.5V16L17.5 13.5V9C17.5 5.4 15.2 3 12 3Z" fill="#f59e0b"/>
+              <path d="M10 18.5C10 19.6 10.9 20.5 12 20.5C13.1 20.5 14 19.6 14 18.5H10Z" fill="#fef3c7"/>
+              <path d="M12 6.5V13.5M8.5 10H15.5M9.5 7.5L14.5 12.5M14.5 7.5L9.5 12.5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1>Okul Tatili Haber</h1>
+            <div class="brand-sub">
+              <span class="live-dot" id="liveDot"></span>
+              <span id="lastScanLabel">Taramaya hazır</span>
+            </div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn primary" id="scanBtn" onclick="startFullScan(true)" title="Türkiye Genelini Tara">
+            <svg id="scanIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <polyline points="21 3 21 9 15 9"/>
+            </svg>
+            <span id="scanBtnText">Tara</span>
+          </button>
+          <button class="icon-btn" id="themeBtn" onclick="toggleTheme()" title="Tema Değiştir" aria-label="Tema Değiştir">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+          </button>
+          <button class="icon-btn" onclick="openSettingsModal()" title="Ayarlar ve Kaynaklar" aria-label="Ayarlar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="scan-progress-wrap" id="scanProgressWrap">
+        <div class="scan-progress-track">
+          <div class="scan-progress-bar" id="scanProgressBar"></div>
+        </div>
+        <div class="scan-progress-label">
+          <span id="scanProgressText">Kaynaklar taranıyor...</span>
+          <span id="scanProgressRatio">0 / 0</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- Stats -->
+      <section class="stats-grid" aria-label="Tarama İstatistikleri">
+        <div class="stat-card">
+          <div class="stat-val" id="statTotalScanned">0</div>
+          <div class="stat-lbl">Taranan Haber</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val sky" id="statFilteredHoliday">0</div>
+          <div class="stat-lbl">Okul Tatili</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val red" id="statConfirmed">0</div>
+          <div class="stat-lbl">Kesin Karar</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val emerald" id="statActiveSources">0</div>
+          <div class="stat-lbl">Aktif Kaynak</div>
+        </div>
+      </section>
+
+      <!-- Favorite & 81 City Selector -->
+      <section class="section-card">
+        <div class="city-strip-head">
+          <div class="city-strip-title">
+            <span>📍 İl Filtresi &amp; Takip Edilen İller</span>
+          </div>
+          <button class="link-btn" onclick="openCityModal()">81 İl Seç / Favorile</button>
+        </div>
+        <div class="chips-scroll" id="cityChipsRow"></div>
+      </section>
+
+      <!-- Confirmed Cities Quick Summary -->
+      <section class="confirmed-cities-box" id="confirmedCitiesBox">
+        <div class="confirmed-cities-title">
+          <span>🚨 Kesin Tatil Haberlerinde Geçen İller</span>
+          <span id="confirmedCitiesCount" style="font-size:11px;"></span>
+        </div>
+        <div class="chips-scroll" id="confirmedCitiesChips"></div>
+      </section>
+
+      <!-- Search & Sort -->
+      <section class="search-row">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input type="text" class="search-input" id="searchInput" placeholder="İl, ilçe, valilik veya haber ara..." oninput="onSearchChange()" />
+          <button class="clear-search" id="clearSearchBtn" onclick="clearSearch()" aria-label="Aramayı temizle">×</button>
+        </div>
+        <select class="sort-select" id="sortSelect" onchange="onSortChange()" aria-label="Sıralama">
+          <option value="priority_time">Önem + Yeni</option>
+          <option value="time_desc">En Yeni</option>
+        </select>
+      </section>
+
+      <!-- Category Tabs -->
+      <nav class="tabs-bar" id="tabsBar" aria-label="Haber Kategorileri"></nav>
+
+      <!-- News Feed -->
+      <section class="news-list" id="newsList"></section>
+    </main>
+  </div>
+
+  <!-- Detail Modal -->
+  <div class="modal-backdrop" id="detailModal" onclick="if(event.target===this) closeDetailModal()">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>Haber Detayı &amp; Filtre Analizi</h2>
+        <button class="icon-btn" onclick="closeDetailModal()">✕</button>
+      </div>
+      <div class="modal-body" id="detailModalBody"></div>
+      <div class="modal-foot" id="detailModalFoot"></div>
+    </div>
+  </div>
+
+  <!-- 81 Cities Modal -->
+  <div class="modal-backdrop" id="cityModal" onclick="if(event.target===this) closeCityModal()">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>81 İl Takip &amp; Filtre Seçimi</h2>
+        <button class="icon-btn" onclick="closeCityModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <input type="text" class="text-input" id="citySearchInput" placeholder="İl adı ara (ör. Bitlis, İstanbul, Erzurum)..." oninput="renderCityPickerGrid()" />
+        </div>
+        <div style="font-size:12px; color:var(--text-dim);">
+          Yıldızladığınız iller için Google News TR'de <strong>il özel tarama sorgusu</strong> otomatik çalıştırılır ve kesin tatil kararlarında bildirim gönderilir.
+        </div>
+        <div class="cities-grid" id="cityPickerGrid"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-block" onclick="clearSelectedCityFilter()">Tüm Türkiye</button>
+        <button class="btn-block primary" onclick="closeCityModal(true)">Uygula ve Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings & Sources Modal -->
+  <div class="modal-backdrop" id="settingsModal" onclick="if(event.target===this) closeSettingsModal()">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>Tarama &amp; Filtre Ayarları</h2>
+        <button class="icon-btn" onclick="closeSettingsModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="toggle-row">
+          <div>
+            <span>Takip İllerinde Bildirim Gönder</span>
+            <small>Favori illerde yeni kesin tatil kararı çıkınca uyar</small>
+          </div>
+          <input type="checkbox" id="notifToggle" style="width:20px;height:20px;accent-color:var(--sky);" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="autoScanSelect">Otomatik Tarama Aralığı (Uygulama Açıkken)</label>
+          <select class="select-input" id="autoScanSelect">
+            <option value="0">Kapalı (Manuel Tara)</option>
+            <option value="5">Her 5 Dakikada Bir</option>
+            <option value="15">Her 15 Dakikada Bir</option>
+            <option value="30">Her 30 Dakikada Bir</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="extraIncludeInput">Özel Pozitif Anahtar Kelimeler (virgülle ayırın)</label>
+          <input type="text" class="text-input" id="extraIncludeInput" placeholder="ör. taşımalı, köy okulları, kar tatili" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="extraExcludeInput">Hariç Tutulacak Kelimeler (virgülle ayırın)</label>
+          <input type="text" class="text-input" id="extraExcludeInput" placeholder="ör. yurtdışı, otel, turizm, borsa" />
+        </div>
+
+        <div class="field-group">
+          <div class="field-label">Son Tarama Kaynak Raporu</div>
+          <div class="source-status-list" id="sourceStatusList"></div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn-block" onclick="sendTestNotification()">🔔 Test Bildirimi Gönder</button>
+          <button class="btn-block" onclick="resetCacheAndRescan()">🧹 Önbelleği Sıfırla</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-block primary" onclick="saveSettingsFromModal()">Ayarları Kaydet ve Yeniden Filtrele</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toastEl"></div>
+
+  <script>
+    // =========================================================================
+    // 1. 81 İL VERİTABANI VE TÜRKÇE METİN NORMALİZASYONU
+    // =========================================================================
+    const TURKEY_CITIES = [
+      "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Amasya", "Ankara", "Antalya", "Artvin",
+      "Aydın", "Balıkesir", "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa",
+      "Çanakkale", "Çankırı", "Çorum", "Denizli", "Diyarbakır", "Edirne", "Elazığ", "Erzincan",
+      "Erzurum", "Eskişehir", "Gaziantep", "Giresun", "Gümüşhane", "Hakkari", "Hatay", "Isparta",
+      "Mersin", "İstanbul", "İzmir", "Kars", "Kastamonu", "Kayseri", "Kırklareli", "Kırşehir",
+      "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa", "Kahramanmaraş", "Mardin", "Muğla",
+      "Muş", "Nevşehir", "Niğde", "Ordu", "Rize", "Sakarya", "Samsun", "Siirt",
+      "Sinop", "Sivas", "Tekirdağ", "Tokat", "Trabzon", "Tunceli", "Şanlıurfa", "Uşak",
+      "Van", "Yozgat", "Zonguldak", "Aksaray", "Bayburt", "Karaman", "Kırıkkale", "Batman",
+      "Şırnak", "Bartın", "Ardahan", "Iğdır", "Yalova", "Karabük", "Kilis", "Osmaniye", "Düzce"
+    ];
+
+    const CITY_ALIASES = {
+      "Afyonkarahisar": ["afyon"],
+      "Kahramanmaraş": ["maraş", "k.maraş"],
+      "Gaziantep": ["antep"],
+      "Şanlıurfa": ["urfa"],
+      "Kocaeli": ["izmit"],
+      "Sakarya": ["adapazarı"],
+      "Hatay": ["antakya", "iskenderun"],
+      "Mersin": ["içel"],
+      "Tekirdağ": ["çorlu"],
+      "Zonguldak": ["ereğli"]
+    };
+
+    function trLower(str) {
+      return (str || "").toLocaleLowerCase("tr-TR");
+    }
+
+    function foldAscii(str) {
+      return trLower(str)
+        .replace(/[\u2018\u2019\u02bc]/g, "'")
+        .replace(/ç/g, "c")
+        .replace(/ğ/g, "g")
+        .replace(/ı/g, "i")
+        .replace(/ö/g, "o")
+        .replace(/ş/g, "s")
+        .replace(/ü/g, "u")
+        .replace(/â/g, "a")
+        .replace(/î/g, "i")
+        .replace(/û/g, "u");
+    }
+
+    function escapeRegex(s) {
+      return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    function escapeHtml(s) {
+      return (s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    // Türkçe ekler için kelime sınırı kontrolü (sol sınır harf olmamalı, sağ sınır ek veya boşluk olabilir)
+    const CITY_PATTERNS = TURKEY_CITIES.map((city) => {
+      const variants = [city, ...(CITY_ALIASES[city] || [])].map((v) => escapeRegex(foldAscii(v)));
+      const rx = new RegExp("(^|[^a-z0-9])(" + variants.join("|") + ")(?=$|[^a-z0-9]|('?(?:da|de|ta|te|ya|ye|yi|yu|na|ne|nda|nde|ndan|nden|a|e|i|u|nin|nun|in|un|dan|den|tan|ten|li|lu|si|su|valilik|ilce|kaymakam|belediye)))", "i");
+      return { city, rx };
+    });
+
+    function detectCities(title, summary) {
+      const fullText = foldAscii((title || "") + " " + (summary || ""));
+      const found = [];
+      for (let i = 0; i < CITY_PATTERNS.length; i++) {
+        const entry = CITY_PATTERNS[i];
+        // "Batman" film/karakter gürültüsünü önle; "Karaman" -> "kahraman" içinde geçmez çünkü sol sınır kontrolü var
+        if (entry.rx.test(fullText)) {
+          if (entry.city === "Batman") {
+            const hasTrContext = /(valilik|kaymakam|okul|egitim|kar|meb|ilce|belediye|turkiye)/.test(fullText);
+            if (!hasTrContext) continue;
+          }
+          found.push(entry.city);
+        }
+      }
+      return found;
+    }
+
+    // =========================================================================
+    // 2. KAYNAK LİSTESİ (TÜRKİYE GENELİ RSS & GOOGLE NEWS TR)
+    // =========================================================================
+    const BASE_SOURCES = [
+      {
+        id: "gnews_kar_tatili",
+        name: "Google Haberler (Kar Tatili & Valilik)",
+        url: "https://news.google.com/rss/search?q=" + encodeURIComponent("okullar tatil OR kar tatili valilik OR eğitime ara verildi") + "&hl=tr&gl=TR&ceid=TR:tr",
+        isHolidayQuery: true
+      },
+      {
+        id: "gnews_kaymakamlik",
+        name: "Google Haberler (Kaymakamlık & Taşımalı)",
+        url: "https://news.google.com/rss/search?q=" + encodeURIComponent("taşımalı eğitime ara OR kaymakamlık okullar tatil OR valilik tatil açıklaması") + "&hl=tr&gl=TR&ceid=TR:tr",
+        isHolidayQuery: true
+      },
+      {
+        id: "gnews_meb_takvim",
+        name: "Google Haberler (MEB & Tatil Takvimi)",
+        url: "https://news.google.com/rss/search?q=" + encodeURIComponent("MEB okullar tatil OR yarıyıl tatili OR ara tatil") + "&hl=tr&gl=TR&ceid=TR:tr",
+        isHolidayQuery: true
+      },
+      {
+        id: "trt_egitim",
+        name: "TRT Haber Eğitim",
+        url: "https://www.trthaber.com/egitim_articles.rss",
+        isHolidayQuery: false
+      },
+      {
+        id: "trt_sondakika",
+        name: "TRT Haber Son Dakika",
+        url: "https://www.trthaber.com/sondakika_articles.rss",
+        isHolidayQuery: false
+      },
+      {
+        id: "ntv_egitim",
+        name: "NTV Eğitim",
+        url: "https://www.ntv.com.tr/egitim.rss",
+        isHolidayQuery: false
+      },
+      {
+        id: "ntv_turkiye",
+        name: "NTV Türkiye",
+        url: "https://www.ntv.com.tr/turkiye.rss",
+        isHolidayQuery: false
+      },
+      {
+        id: "cnnturk",
+        name: "CNN Türk Son Dakika",
+        url: "https://www.cnnturk.com/feed/rss/all/news",
+        isHolidayQuery: false
+      },
+      {
+        id: "haberturk",
+        name: "Habertürk Gündem",
+        url: "https://www.haberturk.com/rss/kategori/gundem.xml",
+        isHolidayQuery: false
+      },
+      {
+        id: "sabah_egitim",
+        name: "Sabah Eğitim",
+        url: "https://www.sabah.com.tr/rss/egitim.xml",
+        isHolidayQuery: false
+      },
+      {
+        id: "sozcu_sondakika",
+        name: "Sözcü Son Dakika",
+        url: "https://www.sozcu.com.tr/feeds-son-dakika",
+        isHolidayQuery: false
+      }
+    ];
+
+    function buildActiveSources() {
+      const list = [...BASE_SOURCES];
+      const favs = state.favoriteCities || [];
+      // Her favori il için maksimum 6 dinamik Google News TR özel il sorgusu ekle
+      const activeFavs = favs.slice(0, 6);
+      activeFavs.forEach((city) => {
+        const q = `${city} okullar tatil OR ${city} valilik kar tatili OR ${city} eğitime ara`;
+        list.push({
+          id: "gnews_city_" + foldAscii(city),
+          name: `Google Haberler (${city} Özel)`,
+          url: "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=tr&gl=TR&ceid=TR:tr",
+          isHolidayQuery: true,
+          forcedCity: city
+        });
+      });
+      return list;
+    }
+
+    // =========================================================================
+    // 3. AKILLI TÜRKÇE FİLTRELEME VE SINIFLANDIRMA MOTORU
+    // =========================================================================
+    const CONFIRMED_PHRASES = [
+      "egitime ara verildi",
+      "egitime 1 gun ara",
+      "egitime 2 gun ara",
+      "egitime 3 gun ara",
+      "egitim ogretime ara",
+      "egitim-ogretime ara",
+      "egitim ve ogretime ara",
+      "okullar tatil edildi",
+      "okullara tatil karari",
+      "okullara kar tatili",
+      "okullara kar engeli",
+      "1 gun sureyle tatil",
+      "2 gun sureyle tatil",
+      "1 gun tatil edildi",
+      "tasimali egitime ara",
+      "tasimali egitime 1 gun ara",
+      "kar tatili ilan edildi",
+      "kar tatili karari alindi",
+      "okullar bugun tatil edildi",
+      "okullar yarin tatil edildi",
+      "ilde okullar tatil",
+      "ilcede okullar tatil",
+      "ilcelerde okullar tatil",
+      "idari izinli sayilacak",
+      "tatil ilan edildi"
+    ];
+
+    const VALILIK_PHRASES = [
+      "okullar tatil mi",
+      "okullar tatil olacak mi",
+      "okullar yarin tatil mi",
+      "bugun okullar tatil mi",
+      "tatil var mi",
+      "tatil olacak mi",
+      "valilik aciklamasi",
+      "valilikten aciklama",
+      "valilikten son dakika",
+      "valilik duyurusu",
+      "valilik kar tatili",
+      "kar tatili haberi",
+      "kar tatili haberleri",
+      "kar tatili listesi",
+      "hangi illerde okullar tatil",
+      "gozler valilikte",
+      "valilikten karar bekleniyor",
+      "okullara kar tatili olacak mi",
+      "vali acikladi",
+      "valisi acikladi"
+    ];
+
+    const MEB_PHRASES = [
+      "yariyil tatili",
+      "15 tatil",
+      "onbes tatil",
+      "somestr",
+      "ara tatil",
+      "ikinci ara tatil",
+      "birinci ara tatil",
+      "kasim ara tatili",
+      "nisan ara tatili",
+      "yaz tatili",
+      "okullar ne zaman kapaniyor",
+      "okullar ne zaman kapanacak",
+      "okullar ne zaman acilacak",
+      "meb takvimi",
+      "calisma takvimi",
+      "resmi tatil",
+      "bayram tatili",
+      "karne gunu"
+    ];
+
+    const EDUCATION_CONTEXT = [
+      "okul", "okullar", "okullara", "egitim", "ogretim", "ogrenci", "meb",
+      "valilik", "vali ", "kaymakam", "tasimali", "kar tatili", "yariyil",
+      "somestr", "ara tatil", "tatil edildi", "ara verildi", "karne"
+    ];
+
+    const NOISE_TOPICS = [
+      "erken rezervasyon", "otel fiyatlari", "tatil koyu", "tatil paketi",
+      "borsa istanbul", "bankalar acik mi", "kargo firmalari", "turizm acentesi",
+      "plaj", "tekne turu", "ucak bileti"
+    ];
+
+    function classifyNewsItem(rawItem) {
+      const titleNorm = foldAscii(rawItem.title);
+      const summaryNorm = foldAscii(rawItem.summary);
+      const combined = titleNorm + " " + summaryNorm;
+
+      const reasons = [];
+      let score = 0;
+
+      // Kullanıcı negatif kelimeleri kontrol et
+      const userExcludes = (state.extraExcludeKeywords || "")
+        .split(",")
+        .map((x) => foldAscii(x.trim()))
+        .filter(Boolean);
+
+      for (const ex of userExcludes) {
+        if (combined.includes(ex)) {
+          return { category: "GENEL_HABER", reasons: ["Hariç tutulan: " + ex], score: -10, isHoliday: false };
+        }
+      }
+
+      // Turizm / banka vb. gürültü kelimesi var ve okul/eğitim bağlamı zayıfsa ele
+      const hasEduContext = EDUCATION_CONTEXT.some((k) => combined.includes(k));
+      const hasNoise = NOISE_TOPICS.some((k) => combined.includes(k));
+      if (hasNoise && !titleNorm.includes("okul") && !titleNorm.includes("egitim")) {
+        return { category: "GENEL_HABER", reasons: ["Turizm/genel tatil elendi"], score: -5, isHoliday: false };
+      }
+
+      if (!hasEduContext) {
+        return { category: "GENEL_HABER", reasons: [], score: 0, isHoliday: false };
+      }
+
+      // Kullanıcı ekstra pozitif kelimeleri
+      const userIncludes = (state.extraIncludeKeywords || "")
+        .split(",")
+        .map((x) => foldAscii(x.trim()))
+        .filter(Boolean);
+      for (const inc of userIncludes) {
+        if (combined.includes(inc)) {
+          reasons.push("Özel kelime: " + inc);
+          score += 25;
+        }
+      }
+
+      const matchedConfirmed = CONFIRMED_PHRASES.filter((p) => combined.includes(p));
+      const matchedValilik = VALILIK_PHRASES.filter((p) => combined.includes(p));
+      const matchedMeb = MEB_PHRASES.filter((p) => combined.includes(p));
+
+      // Regex destekli kesin karar tespiti ("40 ilde eğitime ara", "ilçede okullar 1 gün tatil", vb.)
+      const rxConfirmed = /(\d+\s+il(ce)?de\s+(egitime\s+ara|okullar\s+tatil)|okullar(a|da)?\s+\d+\s+gun\s+tatil|egitim(e|\s+ogretime)\s+\d+\s+gun\s+ara)/.test(combined);
+      if (rxConfirmed) {
+        matchedConfirmed.push("il/gün tatil kararı");
+      }
+
+      // Sadece soru başlığıysa ("Bugün okullar tatil mi?") ve içinde kesin karar ("tatil edildi", "ara verildi") yoksa Valilik Gündem öncelikli
+      const isQuestionHeadline = /(tatil mi\?|tatil olacak mi|hangi illerde.*tatil|gozler valilik)/.test(titleNorm);
+
+      let category = "GENEL_HABER";
+
+      if (matchedConfirmed.length > 0 && !(isQuestionHeadline && matchedConfirmed.length === 1 && !titleNorm.includes("ara verildi") && !titleNorm.includes("tatil edildi"))) {
+        category = "KESIN_TATIL";
+        score += 100 + matchedConfirmed.length * 15;
+        reasons.push(...matchedConfirmed.slice(0, 3));
+      } else if (matchedValilik.length > 0 || (isQuestionHeadline && hasEduContext)) {
+        category = "VALILIK_GUNDEM";
+        score += 65 + matchedValilik.length * 10;
+        reasons.push(...matchedValilik.slice(0, 3));
+        if (matchedConfirmed.length > 0) reasons.push(...matchedConfirmed.slice(0, 1));
+      } else if (matchedMeb.length > 0) {
+        category = "MEB_TAKVIM";
+        score += 45 + matchedMeb.length * 8;
+        reasons.push(...matchedMeb.slice(0, 3));
+      } else if (
+        (titleNorm.includes("tatil") && (titleNorm.includes("okul") || titleNorm.includes("egitim") || titleNorm.includes("ogrenci") || titleNorm.includes("meb") || titleNorm.includes("kar"))) ||
+        (userIncludes.some((inc) => combined.includes(inc)))
+      ) {
+        category = "VALILIK_GUNDEM";
+        score += 40;
+        reasons.push("okul & tatil eşleşmesi");
+      }
+
+      const isHoliday = category !== "GENEL_HABER";
+      return {
+        category,
+        reasons: [...new Set(reasons)],
+        score,
+        isHoliday
+      };
+    }
+
+    // =========================================================================
+    // 4. NATIVE ANDROID BRIDGE & WEB FALLBACK AĞ MOTORU
+    // =========================================================================
+    const pendingNativeRequests = {};
+    let nativeReqCounter = 0;
+
+    window.onNativeFeedResult = function (requestId, status, body, error) {
+      const cb = pendingNativeRequests[requestId];
+      if (!cb) return;
+      delete pendingNativeRequests[requestId];
+      clearTimeout(cb.timer);
+      if (status >= 200 && status < 400 && body) {
+        cb.resolve(body);
+      } else {
+        cb.reject(new Error(error || ("HTTP " + status)));
+      }
+    };
+
+    function hasNativeBridge() {
+      return typeof window.AndroidBridge !== "undefined" && window.AndroidBridge !== null;
+    }
+
+    function fetchFeedText(url) {
+      if (hasNativeBridge() && typeof window.AndroidBridge.fetchFeedAsync === "function") {
+        return new Promise((resolve, reject) => {
+          const reqId = "req_" + (++nativeReqCounter) + "_" + Date.now();
+          const timer = setTimeout(() => {
+            delete pendingNativeRequests[reqId];
+            reject(new Error("Zaman aşımı"));
+          }, 18000);
+          pendingNativeRequests[reqId] = { resolve, reject, timer };
+          window.AndroidBridge.fetchFeedAsync(reqId, url);
+        });
+      }
+
+      // Tarayıcı / Masaüstü Önizleme Fallback (CORS proxy zinciri)
+      return fetchFeedInBrowser(url);
+    }
+
+    async function fetchFeedInBrowser(url) {
+      const attempts = [
+        async () => {
+          const r = await fetch("https://api.allorigins.win/raw?url=" + encodeURIComponent(url), { signal: AbortSignal.timeout(10000) });
+          if (!r.ok) throw new Error("AllOrigins " + r.status);
+          return await r.text();
+        },
+        async () => {
+          const r = await fetch("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent(url), { signal: AbortSignal.timeout(10000) });
+          if (!r.ok) throw new Error("RSS2JSON " + r.status);
+          const json = await r.json();
+          if (json.status !== "ok" || !Array.isArray(json.items)) throw new Error("RSS2JSON parse err");
+          // RSS2JSON cevabını basit RSS XML'e çevirerek aynı parser'dan geçir
+          const itemsXml = json.items.map((it) => `
+            <item>
+              <title><![CDATA[${it.title || ""}]]></title>
+              <link>${escapeHtml(it.link || "")}</link>
+              <pubDate>${escapeHtml(it.pubDate || "")}</pubDate>
+              <description><![CDATA[${it.description || ""}]]></description>
+              <source>${escapeHtml(it.author || json.feed?.title || "")}</source>
+            </item>`).join("\n");
+          return `<?xml version="1.0" encoding="UTF-8"?><rss><channel><title>${escapeHtml(json.feed?.title || "")}</title>${itemsXml}</channel></rss>`;
+        }
+      ];
+
+      let lastErr = null;
+      for (const fn of attempts) {
+        try {
+          const res = await fn();
+          if (res && res.length > 50) return res;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      throw lastErr || new Error("Ağ hatası");
+    }
+
+    // =========================================================================
+    // 5. XML / RSS / ATOM AYRIŞTIRICISI
+    // =========================================================================
+    function decodeHtmlEntitiesAndStrip(html) {
+      if (!html) return "";
+      try {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const txt = (doc.body && doc.body.textContent) ? doc.body.textContent : "";
+        return txt.replace(/\s+/g, " ").trim();
+      } catch (e) {
+        return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      }
+    }
+
+    function cleanNewsTitle(rawTitle, sourceName) {
+      let t = decodeHtmlEntitiesAndStrip(rawTitle);
+      if (sourceName) {
+        const suffix = " - " + sourceName;
+        if (t.endsWith(suffix)) {
+          t = t.slice(0, -suffix.length).trim();
+        }
+      }
+      // Google News genel sonda "- Kaynak Adı" temizliği
+      const dashIdx = t.lastIndexOf(" - ");
+      if (dashIdx > 25 && t.length - dashIdx < 42) {
+        const tail = t.slice(dashIdx + 3).trim();
+        if (!sourceName) {
+          return { title: t.slice(0, dashIdx).trim(), extractedSource: tail };
+        }
+      }
+      return { title: t, extractedSource: sourceName || "" };
+    }
+
+    function parsePubDate(dateStr) {
+      if (!dateStr) return Date.now();
+      const parsed = Date.parse(dateStr);
+      if (!Number.isNaN(parsed)) return parsed;
+      // "2026-12-08 14:30:00" formatı
+      const alt = Date.parse(dateStr.replace(" ", "T") + "Z");
+      return Number.isNaN(alt) ? Date.now() : alt;
+    }
+
+    function parseRssOrAtom(xmlText, feedMeta) {
+      const parser = new DOMParser();
+      let xml = parser.parseFromString(xmlText, "text/xml");
+      if (xml.querySelector("parsererror")) {
+        // Bazen bozuk XML karakterleri temizleyince düzelir
+        const sanitized = xmlText.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+        xml = parser.parseFromString(sanitized, "text/xml");
+      }
+
+      const results = [];
+      const rssItems = Array.from(xml.querySelectorAll("item"));
+      const atomEntries = rssItems.length === 0 ? Array.from(xml.querySelectorAll("entry")) : [];
+      const nodes = rssItems.length > 0 ? rssItems : atomEntries;
+
+      nodes.forEach((node) => {
+        const getText = (sel) => {
+          const el = node.querySelector(sel);
+          return el ? (el.textContent || "").trim() : "";
+        };
+
+        const rawTitle = getText("title");
+        if (!rawTitle) return;
+
+        let link = getText("link");
+        if (!link) {
+          const linkEl = node.querySelector("link[href]");
+          if (linkEl) link = (linkEl.getAttribute("href") || "").trim();
+        }
+
+        const sourceEl = node.querySelector("source");
+        const xmlSourceName = sourceEl ? (sourceEl.textContent || "").trim() : "";
+
+        const { title, extractedSource } = cleanNewsTitle(rawTitle, xmlSourceName);
+        const sourceLabel = xmlSourceName || extractedSource || feedMeta.name.replace(/^Google Haberler\s*\((.*)\)$/, "$1");
+
+        const rawDesc = getText("description") || getText("summary") || getText("content");
+        let summary = decodeHtmlEntitiesAndStrip(rawDesc);
+        // Google News özetinde tekrar eden başlık + kaynak metnini sadeleştir
+        if (summary && title && summary.startsWith(title)) {
+          summary = summary.slice(title.length).trim();
+        }
+        if (summary === sourceLabel || summary.length < 12) {
+          summary = "";
+        }
+
+        const pubDateRaw = getText("pubDate") || getText("published") || getText("updated") || getText("dc\\:date");
+        const timestamp = parsePubDate(pubDateRaw);
+
+        const cities = detectCities(title, summary);
+        if (feedMeta.forcedCity && !cities.includes(feedMeta.forcedCity) && foldAscii(title + " " + summary).includes(foldAscii(feedMeta.forcedCity))) {
+          cities.unshift(feedMeta.forcedCity);
+        }
+
+        const classification = classifyNewsItem({ title, summary });
+        const idKey = foldAscii(title).replace(/[^a-z0-9]/g, "").slice(0, 72) || ("item" + foldAscii(link + timestamp).replace(/[^a-z0-9]/g, "").slice(0, 40));
+
+        results.push({
+          id: idKey,
+          title,
+          summary,
+          link,
+          source: sourceLabel,
+          feedName: feedMeta.name,
+          timestamp,
+          cities,
+          category: classification.category,
+          reasons: classification.reasons,
+          score: classification.score,
+          isHoliday: classification.isHoliday
+        });
+      });
+
+      return results;
+    }
+
+    // =========================================================================
+    // 6. UYGULAMA DURUMU VE KALICI DEPOLAMA
+    // =========================================================================
+    const DEFAULT_STATE = {
+      theme: "dark",
+      favoriteCities: ["İstanbul", "Ankara", "Bitlis", "Erzurum"],
+      selectedCity: "ALL",
+      activeTab: "ALL_HOLIDAY",
+      sortMode: "priority_time",
+      notifyOnConfirmed: true,
+      autoScanMinutes: 0,
+      extraIncludeKeywords: "",
+      extraExcludeKeywords: "otel, erken rezervasyon, borsa, turizm",
+      savedIds: [],
+      savedItemsMap: {},
+      notifiedIds: [],
+      items: [],
+      sourceReport: [],
+      lastScanAt: 0
+    };
+
+    let state = loadState();
+    let searchQuery = "";
+    let isScanning = false;
+    let autoScanTimer = null;
+    let toastTimer = null;
+
+    function loadState() {
+      let raw = "";
+      try {
+        if (hasNativeBridge() && typeof window.AndroidBridge.loadAppData === "function") {
+          raw = window.AndroidBridge.loadAppData() || "";
+        }
+      } catch (e) {}
+
+      if (!raw) {
+        try {
+          raw = localStorage.getItem("okul_tatil_haber_v1") || "";
+        } catch (e) {}
+      }
+
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          return { ...DEFAULT_STATE, ...parsed };
+        } catch (e) {}
+      }
+      return { ...DEFAULT_STATE };
+    }
+
+    function persistState() {
+      const toSave = {
+        ...state,
+        // Önbellek boyutunu korumak için son 250 haberi tut
+        items: (state.items || []).slice(0, 250),
+        notifiedIds: (state.notifiedIds || []).slice(-200)
+      };
+      const json = JSON.stringify(toSave);
+      try {
+        localStorage.setItem("okul_tatil_haber_v1", json);
+      } catch (e) {}
+      try {
+        if (hasNativeBridge() && typeof window.AndroidBridge.saveAppData === "function") {
+          window.AndroidBridge.saveAppData(json);
+        }
+      } catch (e) {}
+    }
+
+    // =========================================================================
+    // 7. TARAMA AKIŞI VE BİLDİRİM TETİKLEYİCİ
+    // =========================================================================
+    const FALLBACK_SEED_NEWS = [
+      {
+        title: "Kar tatili kararları peş peşe geldi: 42 ilde eğitime ara verildi",
+        summary: "Yurt genelinde etkisini sürdüren yoğun kar yağışı ve buzlanma nedeniyle birçok il ve ilçede valilikler tarafından eğitime ara verildi.",
+        link: "https://news.google.com/rss/search?q=42+ilde+egitime+ara+verildi&hl=tr&gl=TR&ceid=TR:tr",
+        source: "Gazete Oksijen",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Wed, 09 Dec 2026 19:00:22 GMT"
+      },
+      {
+        title: "Bitlis’te tüm okullarda eğitime 1 gün ara verildi",
+        summary: "Bitlis Valiliği yoğun kar yağışı ve olumsuz hava koşulları sebebiyle il genelindeki tüm okullarda eğitime 1 gün ara verildiğini duyurdu.",
+        link: "https://news.google.com/rss/search?q=Bitlis+okullar+tatil&hl=tr&gl=TR&ceid=TR:tr",
+        source: "Bitlis Postası",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Tue, 08 Dec 2026 18:43:00 GMT"
+      },
+      {
+        title: "26 ilde okullar tatil edildi: Valiliklerden son açıklama geldi",
+        summary: "Olumsuz hava şartları nedeniyle 26 ilde taşımalı eğitim ve örgün öğretim kapsamında okullar tatil edildi, hamile ve engelli personel idari izinli sayılacak.",
+        link: "https://news.google.com/rss/search?q=26+ilde+okullar+tatil+edildi&hl=tr&gl=TR&ceid=TR:tr",
+        source: "Ekonomim",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Wed, 09 Dec 2026 01:45:23 GMT"
+      },
+      {
+        title: "Kar yağışı nedeniyle birçok ilde okullar tatil edildi",
+        summary: "Doğu Anadolu ve Karadeniz başta olmak üzere kar yağışının etkili olduğu illerde kaymakamlıklar ve valilikler peş peşe tatil kararı aldı.",
+        link: "https://news.google.com/rss/search?q=Bitlis+kar+yagisi+okullar+tatil+edildi&hl=tr&gl=TR&ceid=TR:tr",
+        source: "Bitlis Haber",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Sun, 06 Dec 2026 21:34:00 GMT"
+      },
+      {
+        title: "Yarın okullar tatil mi 10 Aralık 2026 son dakika | Karabük, Bolu, Ağrı, Erzurum, Van, Kastamonu'da okullar tatil mi?",
+        summary: "Meteoroloji uyarısı sonrası Karabük, Bolu, Ağrı, Erzurum, Van ve Kastamonu valiliklerinden kar tatili açıklaması bekleniyor.",
+        link: "https://news.google.com/rss/search?q=Erzurum+Bolu+okullar+tatil+mi&hl=tr&gl=TR&ceid=TR:tr",
+        source: "Hürriyet",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Wed, 09 Dec 2026 18:02:18 GMT"
+      },
+      {
+        title: "YARIN OKULLAR TATİL Mİ? İstanbul, Ankara, İzmir'de 10 Aralık 2026 okul var mı, yok mu?",
+        summary: "Kar yağışı ve soğuk hava dalgası sonrası gözler İstanbul, Ankara ve İzmir valilik açıklamalarına çevrildi.",
+        link: "https://news.google.com/rss/search?q=Istanbul+Ankara+Izmir+okullar+tatil+mi&hl=tr&gl=TR&ceid=TR:tr",
+        source: "CNN Türk",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Wed, 09 Dec 2026 19:31:00 GMT"
+      },
+      {
+        title: "Kastamonu, Zonguldak, Düzce ve Bolu'da okullar bugün tatil mi? Gözler Valilik açıklamasında",
+        summary: "Batı Karadeniz illeri için MGM kar yağışı uyarısı yaptı; öğrenci ve veliler valilik duyurularını takip ediyor.",
+        link: "https://news.google.com/rss/search?q=Kastamonu+Zonguldak+Duzce+Bolu+kar+tatili&hl=tr&gl=TR&ceid=TR:tr",
+        source: "Habertürk",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Mon, 07 Dec 2026 04:45:32 GMT"
+      },
+      {
+        title: "İstanbul'da yarın okullar tatil olacak mı? İstanbul Valisi Davut Gül'den beklenen açıklama geldi",
+        summary: "İstanbul'da hava durumu değerlendirmesi sonrası Valilik makamından eğitim ve öğretim sürecine dair bilgilendirme yapıldı.",
+        link: "https://news.google.com/rss/search?q=Istanbul+Valisi+Davut+Gul+okullar+tatil&hl=tr&gl=TR&ceid=TR:tr",
+        source: "CNN Türk",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Mon, 07 Dec 2026 22:29:00 GMT"
+      },
+      {
+        title: "SÖMESTR TATİLİ (15 TATİL) BAŞLANGIÇ VE BİTİŞ TARİHİ 2026 - 2027 MEB TAKVİMİ",
+        summary: "Milli Eğitim Bakanlığı 2026-2027 çalışma takvimine göre yarıyıl tatili ve ikinci ara tatil tarihleri kesinleşti.",
+        link: "https://news.google.com/rss/search?q=MEB+somestr+15+tatil+takvimi&hl=tr&gl=TR&ceid=TR:tr",
+        source: "Hürriyet",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Wed, 09 Dec 2026 16:42:00 GMT"
+      },
+      {
+        title: "Yarıyıl tatili takvimi 2026-2027. Yarıyıl tatili ne zaman başlıyor, okullar hangi gün kapanacak?",
+        summary: "MEB çalışma takvimi doğrultusunda 15 tatil ve karne günü detayları paylaşıldı.",
+        link: "https://news.google.com/rss/search?q=Yariyil+tatili+takvimi+MEB&hl=tr&gl=TR&ceid=TR:tr",
+        source: "NTV Haber",
+        feedName: "Türkiye Geneli Yedek Haber Havuzu",
+        pubDate: "Wed, 09 Dec 2026 05:43:03 GMT"
+      },
+      {
+        title: "Akademiye alınacak 15 bin öğretmen adayı için başvurular başladı",
+        summary: "Milli Eğitim Akademisi bünyesinde alınacak öğretmen adayları için başvuru takvimi açıklandı.",
+        link: "https://www.trthaber.com/haber/egitim/akademiye-alinacak-15-bin-ogretmen-adayi-icin-basvurular-basladi-965953.html",
+        source: "TRT Haber",
+        feedName: "TRT Haber Eğitim",
+        pubDate: "Wed, 09 Dec 2026 12:22:00 +0300"
+      },
+      {
+        title: "Elektronik İngilizce Yeterlik Sınavı sonuçları açıklandı",
+        summary: "ÖSYM tarafından düzenlenen Elektronik İngilizce Yeterlik Sınavı sonuçlarına aday erişim sistemi üzerinden ulaşılabiliyor.",
+        link: "https://www.trthaber.com/haber/egitim/elektronik-ingilizce-yeterlik-sinavi-sonuclari-aciklandi-965936.html",
+        source: "TRT Haber",
+        feedName: "TRT Haber Eğitim",
+        pubDate: "Wed, 09 Dec 2026 10:44:00 +0300"
+      }
+    ];
+
+    function buildFallbackSeedItems() {
+      return FALLBACK_SEED_NEWS.map((raw) => {
+        const cities = detectCities(raw.title, raw.summary);
+        const cls = classifyNewsItem({ title: raw.title, summary: raw.summary });
+        const idKey = foldAscii(raw.title).replace(/[^a-z0-9]/g, "").slice(0, 72);
+        return {
+          id: idKey,
+          title: raw.title,
+          summary: raw.summary,
+          link: raw.link,
+          source: raw.source,
+          feedName: raw.feedName,
+          timestamp: parsePubDate(raw.pubDate),
+          cities,
+          category: cls.category,
+          reasons: cls.reasons,
+          score: cls.score,
+          isHoliday: cls.isHoliday
+        };
+      });
+    }
+
+    async function startFullScan(userTriggered) {
+      if (isScanning) return;
+      isScanning = true;
+
+      const scanBtn = document.getElementById("scanBtn");
+      const scanIcon = document.getElementById("scanIcon");
+      const scanBtnText = document.getElementById("scanBtnText");
+      const liveDot = document.getElementById("liveDot");
+      const progressWrap = document.getElementById("scanProgressWrap");
+      const progressBar = document.getElementById("scanProgressBar");
+      const progressText = document.getElementById("scanProgressText");
+      const progressRatio = document.getElementById("scanProgressRatio");
+
+      scanBtn.disabled = true;
+      scanIcon.classList.add("spin");
+      scanBtnText.textContent = "Taranıyor";
+      liveDot.classList.add("scanning");
+      progressWrap.classList.add("active");
+      progressBar.style.width = "6%";
+
+      const sources = buildActiveSources();
+      let completed = 0;
+      const report = [];
+      const rawItems = [];
+
+      progressText.textContent = "Türkiye geneli haber kaynakları taranıyor...";
+      progressRatio.textContent = `0 / ${sources.length}`;
+
+      await Promise.all(sources.map(async (src) => {
+        try {
+          const xmlText = await fetchFeedText(src.url);
+          const parsed = parseRssOrAtom(xmlText, src);
+          rawItems.push(...parsed);
+          report.push({ name: src.name, ok: true, count: parsed.length, error: "" });
+        } catch (err) {
+          report.push({ name: src.name, ok: false, count: 0, error: err.message || "Erişim hatası" });
+        } finally {
+          completed++;
+          const pct = Math.max(8, Math.round((completed / sources.length) * 100));
+          progressBar.style.width = pct + "%";
+          progressRatio.textContent = `${completed} / ${sources.length}`;
+          progressText.textContent = `Taranıyor: ${src.name}`;
+        }
+      }));
+
+      // Tekilleştirme (aynı başlığa sahip haberlerde en yüksek skoru / şehri birleştir)
+      const dedupMap = new Map();
+      rawItems.forEach((it) => {
+        const existing = dedupMap.get(it.id);
+        if (!existing) {
+          dedupMap.set(it.id, it);
+        } else {
+          // Şehirleri ve sebepleri birleştir, daha iyi özeti koru
+          const mergedCities = [...new Set([...existing.cities, ...it.cities])];
+          const mergedReasons = [...new Set([...existing.reasons, ...it.reasons])];
+          const pickNew = it.score > existing.score || (!existing.summary && it.summary);
+          dedupMap.set(it.id, {
+            ...(pickNew ? it : existing),
+            cities: mergedCities,
+            reasons: mergedReasons,
+            score: Math.max(existing.score, it.score)
+          });
+        }
+      });
+
+      let mergedList = Array.from(dedupMap.values());
+      let usedFallbackSeed = false;
+
+      if (mergedList.length === 0 && !hasNativeBridge()) {
+        mergedList = buildFallbackSeedItems();
+        usedFallbackSeed = true;
+        state.sourceReport = [
+          { name: "Türkiye Geneli Önizleme Haber Havuzu (CORS Yedeği)", ok: true, count: mergedList.length, error: "" },
+          ...report
+        ];
+      } else {
+        state.sourceReport = report;
+      }
+
+      if (mergedList.length > 0) {
+        state.items = mergedList;
+        state.lastScanAt = Date.now();
+      }
+
+      // Favori iller için bildirim kontrolü
+      checkAndTriggerNotifications(mergedList);
+
+      persistState();
+      renderAll();
+
+      isScanning = false;
+      scanBtn.disabled = false;
+      scanIcon.classList.remove("spin");
+      scanBtnText.textContent = "Tara";
+      liveDot.classList.remove("scanning");
+      setTimeout(() => {
+        progressWrap.classList.remove("active");
+      }, 650);
+
+      const okSources = state.sourceReport.filter((r) => r.ok).length;
+      const holidayCount = mergedList.filter((i) => i.isHoliday).length;
+      if (userTriggered) {
+        if (usedFallbackSeed) {
+          showToast(`Tarayıcı CORS yedeğinden ${holidayCount} okul tatili haberi filtrelendi (APK'da canlı tarar)`);
+        } else if (mergedList.length > 0) {
+          showToast(`${okSources}/${sources.length} kaynaktan ${holidayCount} okul tatili haberi filtrelendi`);
+        } else {
+          showToast("Kaynaklara ulaşılamadı. İnternet bağlantısını kontrol edin.");
+        }
+      }
+    }
+
+    function checkAndTriggerNotifications(items) {
+      if (!state.notifyOnConfirmed) return;
+      const favSet = new Set(state.favoriteCities || []);
+      if (favSet.size === 0) return;
+
+      const notified = new Set(state.notifiedIds || []);
+      const freshHits = items.filter((it) => {
+        if (it.category !== "KESIN_TATIL") return false;
+        if (notified.has(it.id)) return false;
+        // Son 36 saat içinde mi
+        if (Date.now() - it.timestamp > 36 * 3600 * 1000) return false;
+        return it.cities.some((c) => favSet.has(c));
+      });
+
+      if (freshHits.length > 0) {
+        const top = freshHits[0];
+        const matchedCity = top.cities.find((c) => favSet.has(c)) || "Türkiye";
+        const notifTitle = `🚨 ${matchedCity}: Okul Tatili Haberi`;
+        const notifBody = top.title;
+
+        freshHits.forEach((h) => notified.add(h.id));
+        state.notifiedIds = Array.from(notified);
+
+        if (hasNativeBridge() && typeof window.AndroidBridge.sendNotification === "function") {
+          window.AndroidBridge.sendNotification(notifTitle, notifBody);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. FİLTRELEME VE SIRALAMA MANTIĞI
+    // =========================================================================
+    function getEffectiveItemsPool() {
+      const base = state.items || [];
+      if (state.activeTab === "SAVED") {
+        const savedMap = state.savedItemsMap || {};
+        return (state.savedIds || [])
+          .map((id) => base.find((x) => x.id === id) || savedMap[id])
+          .filter(Boolean);
+      }
+      return base;
+    }
+
+    function filterByCityAndSearch(list) {
+      const q = foldAscii(searchQuery.trim());
+      return list.filter((it) => {
+        if (state.selectedCity && state.selectedCity !== "ALL") {
+          const inCities = it.cities.includes(state.selectedCity);
+          const inText = foldAscii(it.title + " " + it.summary).includes(foldAscii(state.selectedCity));
+          if (!inCities && !inText) return false;
+        }
+        if (q) {
+          const hay = foldAscii(it.title + " " + it.summary + " " + it.source + " " + it.cities.join(" "));
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function getFilteredList() {
+      const pool = getEffectiveItemsPool();
+      const citySearchFiltered = filterByCityAndSearch(pool);
+
+      let tabFiltered;
+      switch (state.activeTab) {
+        case "KESIN_TATIL":
+          tabFiltered = citySearchFiltered.filter((i) => i.category === "KESIN_TATIL");
+          break;
+        case "VALILIK_GUNDEM":
+          tabFiltered = citySearchFiltered.filter((i) => i.category === "VALILIK_GUNDEM");
+          break;
+        case "MEB_TAKVIM":
+          tabFiltered = citySearchFiltered.filter((i) => i.category === "MEB_TAKVIM");
+          break;
+        case "SAVED":
+        case "ALL_RAW":
+          tabFiltered = citySearchFiltered;
+          break;
+        case "ALL_HOLIDAY":
+        default:
+          tabFiltered = citySearchFiltered.filter((i) => i.isHoliday);
+          break;
+      }
+
+      const catRank = { KESIN_TATIL: 4, VALILIK_GUNDEM: 3, MEB_TAKVIM: 2, GENEL_HABER: 1 };
+      return [...tabFiltered].sort((a, b) => {
+        if (state.sortMode === "time_desc") {
+          return b.timestamp - a.timestamp;
+        }
+        // Önem + Yenilik (48 saatten yeni kesin tatiller üstte)
+        const now = Date.now();
+        const aRecent = now - a.timestamp < 48 * 3600 * 1000 ? 1 : 0;
+        const bRecent = now - b.timestamp < 48 * 3600 * 1000 ? 1 : 0;
+        const aWeight = (catRank[a.category] || 1) * 10 + aRecent * 20;
+        const bWeight = (catRank[b.category] || 1) * 10 + bRecent * 20;
+        if (bWeight !== aWeight) return bWeight - aWeight;
+        return b.timestamp - a.timestamp;
+      });
+    }
+
+    // =========================================================================
+    // 9. ARAYÜZ RENDER FONKSİYONLARI
+    // =========================================================================
+    function renderAll() {
+      applyTheme();
+      renderHeaderStatus();
+      renderStats();
+      renderCityChips();
+      renderConfirmedCitiesStrip();
+      renderTabs();
+      renderNewsList();
+    }
+
+    function applyTheme() {
+      if (state.theme === "light") {
+        document.body.classList.add("light");
+      } else {
+        document.body.classList.remove("light");
+      }
+      document.getElementById("sortSelect").value = state.sortMode || "priority_time";
+    }
+
+    function renderHeaderStatus() {
+      const lbl = document.getElementById("lastScanLabel");
+      if (!state.lastScanAt) {
+        lbl.textContent = "Taramaya hazır";
+        return;
+      }
+      const d = new Date(state.lastScanAt);
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      const okCount = (state.sourceReport || []).filter((r) => r.ok).length;
+      lbl.textContent = `Son tarama: ${hh}:${mm} • ${okCount} kaynak aktif`;
+    }
+
+    function renderStats() {
+      const items = state.items || [];
+      const holidayItems = items.filter((i) => i.isHoliday);
+      const confirmedItems = items.filter((i) => i.category === "KESIN_TATIL");
+      const okSources = (state.sourceReport || []).filter((r) => r.ok).length;
+
+      document.getElementById("statTotalScanned").textContent = items.length;
+      document.getElementById("statFilteredHoliday").textContent = holidayItems.length;
+      document.getElementById("statConfirmed").textContent = confirmedItems.length;
+      document.getElementById("statActiveSources").textContent = okSources;
+    }
+
+    function renderCityChips() {
+      const row = document.getElementById("cityChipsRow");
+      const items = state.items || [];
+      const holidayItems = items.filter((i) => i.isHoliday);
+
+      const cityCounts = {};
+      holidayItems.forEach((it) => {
+        it.cities.forEach((c) => {
+          cityCounts[c] = (cityCounts[c] || 0) + 1;
+        });
+      });
+
+      const favs = state.favoriteCities || [];
+      const activeTopCities = Object.entries(cityCounts)
+        .filter(([c]) => !favs.includes(c))
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([c]) => c);
+
+      const chipCities = [...favs, ...activeTopCities];
+      if (state.selectedCity !== "ALL" && !chipCities.includes(state.selectedCity)) {
+        chipCities.unshift(state.selectedCity);
+      }
+
+      let html = `
+        <button class="chip ${state.selectedCity === "ALL" ? "active" : ""}" onclick="selectCity('ALL')">
+          🇹🇷 Tüm Türkiye <span class="chip-badge">${holidayItems.length}</span>
+        </button>
+      `;
+
+      chipCities.forEach((city) => {
+        const isFav = favs.includes(city);
+        const cnt = cityCounts[city] || 0;
+        const activeCls = state.selectedCity === city ? "active" : "";
+        html += `
+          <button class="chip ${activeCls}" onclick="selectCity('${escapeHtml(city)}')">
+            ${isFav ? "⭐ " : ""}${escapeHtml(city)} <span class="chip-badge">${cnt}</span>
+          </button>
+        `;
+      });
+
+      row.innerHTML = html;
+    }
+
+    function renderConfirmedCitiesStrip() {
+      const box = document.getElementById("confirmedCitiesBox");
+      const chipsEl = document.getElementById("confirmedCitiesChips");
+      const countEl = document.getElementById("confirmedCitiesCount");
+
+      const confirmed = (state.items || []).filter((i) => i.category === "KESIN_TATIL");
+      const counts = {};
+      confirmed.forEach((it) => {
+        it.cities.forEach((c) => {
+          counts[c] = (counts[c] || 0) + 1;
+        });
+      });
+
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      if (entries.length === 0) {
+        box.classList.remove("visible");
+        return;
+      }
+
+      box.classList.add("visible");
+      countEl.textContent = `${entries.length} il tespit edildi`;
+      chipsEl.innerHTML = entries.map(([city, cnt]) => `
+        <button class="chip alert-chip ${state.selectedCity === city ? "active" : ""}" onclick="selectCity('${escapeHtml(city)}')">
+          📍 ${escapeHtml(city)} <span class="chip-badge">${cnt}</span>
+        </button>
+      `).join("");
+    }
+
+    function renderTabs() {
+      const pool = filterByCityAndSearch(state.items || []);
+      const holidayCount = pool.filter((i) => i.isHoliday).length;
+      const confirmedCount = pool.filter((i) => i.category === "KESIN_TATIL").length;
+      const valilikCount = pool.filter((i) => i.category === "VALILIK_GUNDEM").length;
+      const mebCount = pool.filter((i) => i.category === "MEB_TAKVIM").length;
+      const savedCount = (state.savedIds || []).length;
+      const rawCount = pool.length;
+
+      const tabs = [
+        { id: "ALL_HOLIDAY", label: "❄️ Okul Tatilleri", count: holidayCount },
+        { id: "KESIN_TATIL", label: "🔴 Kesin Tatil", count: confirmedCount },
+        { id: "VALILIK_GUNDEM", label: "🟡 Valilik / Tatil Mi?", count: valilikCount },
+        { id: "MEB_TAKVIM", label: "📅 MEB Takvim", count: mebCount },
+        { id: "SAVED", label: "🔖 Kaydedilenler", count: savedCount },
+        { id: "ALL_RAW", label: "🌐 Tüm Tarananlar", count: rawCount }
+      ];
+
+      document.getElementById("tabsBar").innerHTML = tabs.map((t) => `
+        <button class="tab-btn ${state.activeTab === t.id ? "active" : ""}" onclick="selectTab('${t.id}')">
+          <span>${t.label}</span>
+          <span class="tab-count">${t.count}</span>
+        </button>
+      `).join("");
+    }
+
+    function formatRelativeTime(ts) {
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 60) return "Az önce";
+      const mins = Math.floor(diffSec / 60);
+      if (mins < 60) return `${mins} dk önce`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs} sa önce`;
+      const days = Math.floor(hrs / 24);
+      if (days < 7) return `${days} gün önce`;
+      const d = new Date(ts);
+      return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "short" });
+    }
+
+    function getCategoryMeta(cat) {
+      switch (cat) {
+        case "KESIN_TATIL": return { label: "KESİN TATİL KARARI", icon: "🚨" };
+        case "VALILIK_GUNDEM": return { label: "VALİLİK / TATİL Mİ?", icon: "📢" };
+        case "MEB_TAKVIM": return { label: "MEB & TAKVİM", icon: "📅" };
+        default: return { label: "GENEL HABER", icon: "📰" };
+      }
+    }
+
+    function renderNewsList() {
+      const container = document.getElementById("newsList");
+      const list = getFilteredList();
+
+      if (list.length === 0) {
+        if ((state.items || []).length === 0) {
+          container.innerHTML = `
+            <div class="empty-box">
+              <h3>Henüz haber taranmadı</h3>
+              <p>Türkiye genelindeki resmi haber kaynaklarını tarayıp okul tatili haberlerini filtrelemek için yukarıdaki <strong>Tara</strong> butonuna dokunun.</p>
+              <button class="icon-btn primary" onclick="startFullScan(true)">Şimdi Türkiye Genelini Tara</button>
+            </div>
+          `;
+        } else {
+          container.innerHTML = `
+            <div class="empty-box">
+              <h3>Seçili filtrede haber bulunamadı</h3>
+              <p>${state.selectedCity !== "ALL" ? `<strong>${escapeHtml(state.selectedCity)}</strong> için bu kategoride eşleşen haber yok.` : "Arama veya kategori filtresini değiştirmeyi deneyin."}</p>
+              ${state.selectedCity !== "ALL" ? `<button class="icon-btn" onclick="selectCity('ALL')">Tüm Türkiye'yi Göster</button>` : ""}
+            </div>
+          `;
+        }
+        return;
+      }
+
+      const favSet = new Set(state.favoriteCities || []);
+      const savedSet = new Set(state.savedIds || []);
+
+      container.innerHTML = list.map((it) => {
+        const meta = getCategoryMeta(it.category);
+        const isSaved = savedSet.has(it.id);
+        const shownCities = it.cities.slice(0, 3);
+        const extraCityCount = it.cities.length - shownCities.length;
+
+        const cityPillsHtml = shownCities.map((c) => `
+          <span class="city-pill ${favSet.has(c) ? "fav" : ""}" onclick="event.stopPropagation(); selectCity('${escapeHtml(c)}')">
+            📍 ${escapeHtml(c)}
+          </span>
+        `).join("") + (extraCityCount > 0 ? `<span class="city-pill">+${extraCityCount} il</span>` : "");
+
+        return `
+          <article class="news-card cat-${it.category}">
+            <div class="card-top">
+              <div class="badge-row">
+                <span class="status-badge ${it.category}">${meta.icon} ${meta.label}</span>
+                ${cityPillsHtml}
+              </div>
+              <span class="card-time">${formatRelativeTime(it.timestamp)}</span>
+            </div>
+            <h3 class="card-title" onclick="openDetailModal('${escapeHtml(it.id)}')">${escapeHtml(it.title)}</h3>
+            ${it.summary ? `<p class="card-summary">${escapeHtml(it.summary)}</p>` : ""}
+            <div class="card-footer">
+              <div class="source-tag">
+                <span>🗞️ ${escapeHtml(it.source || "Haber Kaynağı")}</span>
+              </div>
+              <div class="card-actions">
+                <button class="mini-btn ${isSaved ? "saved" : ""}" onclick="toggleSaveItem('${escapeHtml(it.id)}')">
+                  ${isSaved ? "★ Kayıtlı" : "☆ Kaydet"}
+                </button>
+                <button class="mini-btn" onclick="shareItem('${escapeHtml(it.id)}')">Paylaş</button>
+                <button class="mini-btn primary" onclick="openDetailModal('${escapeHtml(it.id)}')">Detay</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    // =========================================================================
+    // 10. KULLANICI ETKİLEŞİMLERİ VE MODALLAR
+    // =========================================================================
+    function findItemById(id) {
+      return (state.items || []).find((i) => i.id === id) || (state.savedItemsMap || {})[id] || null;
+    }
+
+    function selectCity(city) {
+      state.selectedCity = city;
+      persistState();
+      renderCityChips();
+      renderConfirmedCitiesStrip();
+      renderTabs();
+      renderNewsList();
+    }
+
+    function selectTab(tabId) {
+      state.activeTab = tabId;
+      persistState();
+      renderTabs();
+      renderNewsList();
+    }
+
+    function onSearchChange() {
+      const inp = document.getElementById("searchInput");
+      searchQuery = inp.value || "";
+      document.getElementById("clearSearchBtn").classList.toggle("visible", searchQuery.length > 0);
+      renderTabs();
+      renderNewsList();
+    }
+
+    function clearSearch() {
+      document.getElementById("searchInput").value = "";
+      searchQuery = "";
+      document.getElementById("clearSearchBtn").classList.remove("visible");
+      renderTabs();
+      renderNewsList();
+    }
+
+    function onSortChange() {
+      state.sortMode = document.getElementById("sortSelect").value;
+      persistState();
+      renderNewsList();
+    }
+
+    function toggleTheme() {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      persistState();
+      applyTheme();
+    }
+
+    function toggleSaveItem(id) {
+      const savedIds = new Set(state.savedIds || []);
+      const savedMap = state.savedItemsMap || {};
+      if (savedIds.has(id)) {
+        savedIds.delete(id);
+        delete savedMap[id];
+        showToast("Kaydedilenlerden çıkarıldı");
+      } else {
+        const item = findItemById(id);
+        if (item) {
+          savedIds.add(id);
+          savedMap[id] = item;
+          showToast("Haber kaydedildi");
+        }
+      }
+      state.savedIds = Array.from(savedIds);
+      state.savedItemsMap = savedMap;
+      persistState();
+      renderTabs();
+      renderNewsList();
+    }
+
+    function shareItem(id) {
+      const it = findItemById(id);
+      if (!it) return;
+      if (hasNativeBridge() && typeof window.AndroidBridge.shareNews === "function") {
+        window.AndroidBridge.shareNews(it.title, it.link);
+        return;
+      }
+      if (navigator.share) {
+        navigator.share({ title: it.title, text: it.title, url: it.link }).catch(() => {});
+        return;
+      }
+      copyLink(it.link || it.title);
+    }
+
+    function openExternal(url) {
+      if (!url) return;
+      if (hasNativeBridge() && typeof window.AndroidBridge.openExternalUrl === "function") {
+        window.AndroidBridge.openExternalUrl(url);
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    }
+
+    function openExternalById(id) {
+      const it = findItemById(id);
+      if (it && it.link) openExternal(it.link);
+    }
+
+    function copyLink(text) {
+      if (!text) return;
+      if (hasNativeBridge() && typeof window.AndroidBridge.copyToClipboard === "function") {
+        window.AndroidBridge.copyToClipboard(text);
+        showToast("Bağlantı panoya kopyalandı");
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(() => showToast("Bağlantı panoya kopyalandı"));
+      }
+    }
+
+    function copyLinkById(id) {
+      const it = findItemById(id);
+      if (it) copyLink(it.link || it.title);
+    }
+
+    function openDetailModal(id) {
+      const it = findItemById(id);
+      if (!it) return;
+      const meta = getCategoryMeta(it.category);
+      const exactDate = new Date(it.timestamp).toLocaleString("tr-TR");
+      const favSet = new Set(state.favoriteCities || []);
+
+      document.getElementById("detailModalBody").innerHTML = `
+        <div class="badge-row">
+          <span class="status-badge ${it.category}">${meta.icon} ${meta.label}</span>
+          ${it.cities.map((c) => `<span class="city-pill ${favSet.has(c) ? "fav" : ""}">📍 ${escapeHtml(c)}</span>`).join("")}
+        </div>
+        <h3 style="margin:0; font-size:17px; line-height:1.38;">${escapeHtml(it.title)}</h3>
+        <div style="font-size:12px; color:var(--text-dim);">
+          <strong>Kaynak:</strong> ${escapeHtml(it.source)} • <strong>Tarih:</strong> ${escapeHtml(exactDate)}<br/>
+          <strong>Tarama Kanalı:</strong> ${escapeHtml(it.feedName || "-")}
+        </div>
+        ${it.summary ? `<div style="background:var(--surface-2); border:1px solid var(--border); padding:12px; border-radius:12px; font-size:13.5px; line-height:1.55;">${escapeHtml(it.summary)}</div>` : ""}
+        <div class="field-group">
+          <div class="field-label">Akıllı Filtre Eşleşme Sebepleri</div>
+          <div class="reason-chips">
+            ${(it.reasons && it.reasons.length > 0)
+              ? it.reasons.map((r) => `<span class="reason-chip">✓ ${escapeHtml(r)}</span>`).join("")
+              : `<span class="reason-chip" style="background:var(--slate-soft); color:var(--text-dim);">Genel haber havuzu</span>`}
+          </div>
+        </div>
+      `;
+
+      document.getElementById("detailModalFoot").innerHTML = `
+        <button class="btn-block" onclick="copyLinkById('${escapeHtml(it.id)}')">📋 Kopyala</button>
+        <button class="btn-block" onclick="shareItem('${escapeHtml(it.id)}')">📤 Paylaş</button>
+        <button class="btn-block primary" onclick="openExternalById('${escapeHtml(it.id)}')">🌐 Habere Git</button>
+      `;
+
+      document.getElementById("detailModal").classList.add("open");
+    }
+
+    function closeDetailModal() {
+      document.getElementById("detailModal").classList.remove("open");
+    }
+
+    // 81 İl Modalı
+    function openCityModal() {
+      document.getElementById("citySearchInput").value = "";
+      renderCityPickerGrid();
+      document.getElementById("cityModal").classList.add("open");
+    }
+
+    function closeCityModal(rescanSuggested) {
+      document.getElementById("cityModal").classList.remove("open");
+      persistState();
+      renderCityChips();
+      if (rescanSuggested) {
+        startFullScan(false);
+      }
+    }
+
+    function clearSelectedCityFilter() {
+      state.selectedCity = "ALL";
+      closeCityModal(false);
+      renderAll();
+    }
+
+    function renderCityPickerGrid() {
+      const q = foldAscii(document.getElementById("citySearchInput").value || "");
+      const favSet = new Set(state.favoriteCities || []);
+      const filtered = TURKEY_CITIES.filter((c) => !q || foldAscii(c).includes(q));
+
+      document.getElementById("cityPickerGrid").innerHTML = filtered.map((c) => {
+        const isFav = favSet.has(c);
+        return `
+          <div class="city-pick-item ${isFav ? "selected" : ""}" onclick="toggleFavoriteCity('${escapeHtml(c)}')">
+            <span>${escapeHtml(c)}</span>
+            <span>${isFav ? "⭐" : "☆"}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function toggleFavoriteCity(city) {
+      const favs = new Set(state.favoriteCities || []);
+      if (favs.has(city)) {
+        favs.delete(city);
+      } else {
+        favs.add(city);
+      }
+      state.favoriteCities = Array.from(favs);
+      persistState();
+      renderCityPickerGrid();
+      renderCityChips();
+    }
+
+    // Ayarlar Modalı
+    function openSettingsModal() {
+      document.getElementById("notifToggle").checked = !!state.notifyOnConfirmed;
+      document.getElementById("autoScanSelect").value = String(state.autoScanMinutes || 0);
+      document.getElementById("extraIncludeInput").value = state.extraIncludeKeywords || "";
+      document.getElementById("extraExcludeInput").value = state.extraExcludeKeywords || "";
+
+      const report = state.sourceReport || [];
+      const listEl = document.getElementById("sourceStatusList");
+      if (report.length === 0) {
+        listEl.innerHTML = `<div class="source-status-row"><span>Henüz tarama yapılmadı</span></div>`;
+      } else {
+        listEl.innerHTML = report.map((r) => `
+          <div class="source-status-row">
+            <span>${r.ok ? "🟢" : "🔴"} ${escapeHtml(r.name)}</span>
+            <span style="color:var(--text-dim); font-weight:700;">${r.ok ? `${r.count} haber` : escapeHtml(r.error)}</span>
+          </div>
+        `).join("");
+      }
+
+      document.getElementById("settingsModal").classList.add("open");
+    }
+
+    function closeSettingsModal() {
+      document.getElementById("settingsModal").classList.remove("open");
+    }
+
+    function saveSettingsFromModal() {
+      state.notifyOnConfirmed = document.getElementById("notifToggle").checked;
+      state.autoScanMinutes = parseInt(document.getElementById("autoScanSelect").value, 10) || 0;
+      state.extraIncludeKeywords = document.getElementById("extraIncludeInput").value.trim();
+      state.extraExcludeKeywords = document.getElementById("extraExcludeInput").value.trim();
+
+      // Mevcut haberleri yeni anahtar kelimelerle yeniden sınıflandır
+      state.items = (state.items || []).map((it) => {
+        const cls = classifyNewsItem({ title: it.title, summary: it.summary });
+        return { ...it, category: cls.category, reasons: cls.reasons, score: cls.score, isHoliday: cls.isHoliday };
+      });
+
+      setupAutoScanTimer();
+      persistState();
+      closeSettingsModal();
+      renderAll();
+      showToast("Ayarlar kaydedildi ve haberler yeniden filtrelendi");
+    }
+
+    function sendTestNotification() {
+      if (hasNativeBridge() && typeof window.AndroidBridge.sendNotification === "function") {
+        if (typeof window.AndroidBridge.requestNotificationPermission === "function") {
+          window.AndroidBridge.requestNotificationPermission();
+        }
+        const sent = window.AndroidBridge.sendNotification(
+          "❄️ Okul Tatili Haber — Test Bildirimi",
+          "Takip ettiğiniz illerde kar tatili veya eğitime ara kararı yakalandığında buradan anında uyarılacaksınız."
+        );
+        showToast(sent ? "Test bildirimi gönderildi" : "Bildirim izni gerekiyor");
+      } else {
+        showToast("Bildirimler Android APK cihazında aktif çalışır");
+      }
+    }
+
+    function resetCacheAndRescan() {
+      state.items = [];
+      state.notifiedIds = [];
+      state.lastScanAt = 0;
+      state.sourceReport = [];
+      persistState();
+      closeSettingsModal();
+      renderAll();
+      startFullScan(true);
+    }
+
+    function setupAutoScanTimer() {
+      if (autoScanTimer) {
+        clearInterval(autoScanTimer);
+        autoScanTimer = null;
+      }
+      const mins = Number(state.autoScanMinutes || 0);
+      if (mins > 0) {
+        autoScanTimer = setInterval(() => {
+          startFullScan(false);
+        }, mins * 60 * 1000);
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toastEl");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove("show");
+      }, 2600);
+    }
+
+    // =========================================================================
+    // 11. BAŞLANGIÇ
+    // =========================================================================
+    document.addEventListener("DOMContentLoaded", () => {
+      renderAll();
+      setupAutoScanTimer();
+      // İlk açılışta veya son tarama 10 dakikadan eskiyse otomatik tara
+      if (!state.items || state.items.length === 0 || Date.now() - (state.lastScanAt || 0) > 10 * 60 * 1000) {
+        setTimeout(() => startFullScan(false), 350);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">#0ea5e9</item>
+        <item name="colorPrimaryDark">#0b1120</item>
+        <item name="colorAccent">#f59e0b</item>
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+
+    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/launch_screen</item>
+        <item name="android:statusBarColor">#0b1120</item>
+        <item name="android:navigationBarColor">#0b1120</item>
+    </style>
+</resources>

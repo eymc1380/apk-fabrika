@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#0b1120</color>
+    <color name="tatil_primary">#0ea5e9</color>
+    <color name="tatil_primary_dark">#0b1120</color>
+    <color name="tatil_accent">#f59e0b</color>
+    <color name="tatil_alert">#ef4444</color>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.okultatilhaber",
+  "appName": "Okul Tatili Haber",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
