@@ -606,14 +606,20 @@
     }
 
     .tab-btn {
-      height: 34px;
+      min-height: 36px;
+      padding: 6px 4px;
+      line-height: 1.2;
       border: none;
       border-radius: 9px;
       background: transparent;
       color: var(--text-dim);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
     }
 
     .tab-btn.active {
@@ -872,12 +878,11 @@
     .history-list {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      max-height: 430px;
-      overflow-y: auto;
+      gap: 9px;
     }
 
     .history-item {
+      flex-shrink: 0;
       border-radius: 12px;
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -888,41 +893,37 @@
     }
 
     .history-item.open {
-      border-color: rgba(148, 163, 184, 0.38);
+      border-color: rgba(148, 163, 184, 0.42);
       background: #18233c;
     }
 
     .hi-head {
       width: 100%;
-      background: transparent;
-      border: none;
-      color: inherit;
-      font-family: inherit;
       padding: 9px 10px;
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      flex-direction: column;
+      gap: 6px;
       cursor: pointer;
-      text-align: left;
     }
 
     .hi-head:active {
       background: rgba(255, 255, 255, 0.04);
     }
 
-    .hi-left {
+    .hi-row-1, .hi-row-2 {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 0;
-      flex: 1;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
     }
 
     .hi-top-row {
       display: flex;
       align-items: center;
       gap: 6px;
+      min-width: 0;
+      flex: 1;
       flex-wrap: wrap;
     }
 
@@ -960,7 +961,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      font-size: 10.5px;
+      font-size: 11px;
       color: var(--text-muted);
       font-weight: 600;
     }
@@ -986,7 +987,7 @@
       white-space: nowrap;
       padding: 4px 8px;
       border-radius: 8px;
-      font-size: 12px;
+      font-size: 12.5px;
     }
 
     .hi-delta.add { color: #34d399; background: var(--emerald-soft); }
@@ -995,7 +996,7 @@
     .hi-delta.eod { color: #c4b5fd; background: rgba(139, 92, 246, 0.2); }
 
     .hi-chevron {
-      font-size: 11px;
+      font-size: 12px;
       color: var(--text-muted);
       transition: transform 0.15s ease;
     }
@@ -1005,11 +1006,47 @@
       color: var(--text);
     }
 
+    .hi-head-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .hi-icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .hi-icon-btn.edit {
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      background: rgba(59, 130, 246, 0.18);
+      color: #93c5fd;
+    }
+
+    .hi-icon-btn.del {
+      border: 1px solid rgba(244, 63, 94, 0.42);
+      background: rgba(244, 63, 94, 0.16);
+      color: #fda4af;
+    }
+
+    .hi-icon-btn:active {
+      transform: scale(0.92);
+    }
+
     .hi-detail {
       display: none;
-      padding: 8px 10px 10px;
-      border-top: 1px dashed rgba(148, 163, 184, 0.22);
-      background: rgba(11, 18, 34, 0.55);
+      padding: 10px 11px 12px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.24);
+      background: rgba(11, 18, 34, 0.6);
     }
 
     .history-item.open .hi-detail {
@@ -1020,16 +1057,16 @@
       width: 100%;
       border-collapse: collapse;
       font-variant-numeric: tabular-nums;
-      font-size: 12px;
-      margin-bottom: 8px;
+      font-size: 13px;
+      margin-bottom: 9px;
     }
 
     .hi-detail-table th {
-      font-size: 10px;
+      font-size: 10.5px;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: var(--text-muted);
-      padding: 4px 6px;
+      padding: 5px 6px;
       border-bottom: 1px solid var(--border);
       text-align: left;
     }
@@ -1038,8 +1075,8 @@
     .hi-detail-table th:nth-child(3) { text-align: right; }
 
     .hi-detail-table td {
-      padding: 5px 6px;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      padding: 6px 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
       color: var(--text);
       font-weight: 700;
     }
@@ -1050,53 +1087,19 @@
     .hi-dp-ap {
       display: flex;
       justify-content: space-between;
-      gap: 8px;
-      padding: 6px 8px;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(148, 163, 184, 0.14);
-      font-size: 11px;
-      margin-bottom: 8px;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      font-size: 11.5px;
     }
 
     .hi-dp-ap span { color: var(--text-dim); font-weight: 600; }
     .hi-dp-ap b.dp { color: #60a5fa; }
     .hi-dp-ap b.ap { color: #fb7185; }
     .hi-dp-ap b.tot { color: #34d399; }
-
-    .hi-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 7px;
-    }
-
-    .btn-hi-edit, .btn-hi-del {
-      height: 33px;
-      border-radius: 9px;
-      font-size: 11.5px;
-      font-weight: 800;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-    }
-
-    .btn-hi-edit {
-      border: 1px solid rgba(59, 130, 246, 0.42);
-      background: rgba(59, 130, 246, 0.16);
-      color: #93c5fd;
-    }
-
-    .btn-hi-del {
-      border: 1px solid rgba(244, 63, 94, 0.38);
-      background: rgba(244, 63, 94, 0.14);
-      color: #fda4af;
-    }
-
-    .btn-hi-edit:active, .btn-hi-del:active {
-      transform: scale(0.96);
-    }
 
     /* Transfer Edit Modal */
     .modal-box.modal-wide {
@@ -2534,49 +2537,52 @@
             `
             : `<div style="font-size:11.5px;color:var(--text-muted);padding:4px 2px 8px;">Küpür ayrıntısı yok (Sıfır Kasa)</div>`;
 
-          const actionsHtml = canEdit
+          const headIconsHtml = canEdit
             ? `
-              <div class="hi-actions">
-                <button type="button" class="btn-hi-edit" data-edit-id="${item.id}">✏️ Güncelle</button>
-                <button type="button" class="btn-hi-del" data-del-id="${item.id}">🗑️ Sil</button>
+              <div class="hi-head-icons">
+                <button type="button" class="hi-icon-btn edit" data-edit-id="${item.id}" title="Güncelle" aria-label="Güncelle">✏️</button>
+                <button type="button" class="hi-icon-btn del" data-del-id="${item.id}" title="Sil" aria-label="Sil">🗑️</button>
               </div>
             `
             : "";
 
           return `
             <div class="history-item ${isOpen ? "open" : ""}" data-hid="${item.id}">
-              <button type="button" class="hi-head" data-toggle-id="${item.id}" aria-expanded="${isOpen ? "true" : "false"}">
-                <div class="hi-left">
+              <div class="hi-head" role="button" tabindex="0" data-toggle-id="${item.id}" aria-expanded="${isOpen ? "true" : "false"}">
+                <div class="hi-row-1">
                   <div class="hi-top-row">
                     <span class="hi-type-badge ${typeCls}">${typeLabel}</span>
                     ${person ? `<span class="hi-person">👤 ${escapeHtml(person)}</span>` : ""}
                   </div>
+                  <div class="hi-right">
+                    <span class="hi-delta ${typeCls}">${amtText}</span>
+                    <span class="hi-chevron">▾</span>
+                  </div>
+                </div>
+                <div class="hi-row-2">
                   <div class="hi-time-row">
                     <span>${escapeHtml(item.date || "")} ${escapeHtml(item.time || "")}</span>
                     ${item.editedAt ? `<span class="hi-edited-tag">Güncellendi</span>` : ""}
                   </div>
+                  ${headIconsHtml}
                 </div>
-                <div class="hi-right">
-                  <span class="hi-delta ${typeCls}">${amtText}</span>
-                  <span class="hi-chevron">▾</span>
-                </div>
-              </button>
+              </div>
               <div class="hi-detail">
                 ${detailTableHtml}
-                ${actionsHtml}
               </div>
             </div>
           `;
         }).join("");
 
-        list.querySelectorAll("[data-toggle-id]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            const hid = Number(btn.dataset.toggleId);
-            const card = btn.closest(".history-item");
+        list.querySelectorAll("[data-toggle-id]").forEach((head) => {
+          head.addEventListener("click", (e) => {
+            if (e.target && e.target.closest(".hi-icon-btn")) return;
+            const hid = Number(head.dataset.toggleId);
+            const card = head.closest(".history-item");
             if (!card) return;
             const willOpen = !card.classList.contains("open");
             card.classList.toggle("open", willOpen);
-            btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+            head.setAttribute("aria-expanded", willOpen ? "true" : "false");
             if (willOpen) expandedHistoryIds.add(hid);
             else expandedHistoryIds.delete(hid);
           });
