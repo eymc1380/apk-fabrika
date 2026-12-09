@@ -132,8 +132,8 @@ body{font-family:Tahoma,Arial,sans-serif;background:#f5f7fa;color:#333333;min-he
     body { background: white !important; color: black !important; font-size: 10px; zoom: 85%; }
     body.print-ap-mode { zoom: 100% !important; font-size: 9pt !important; margin: 0 !important; padding: 0 !important; }
     #divSetup, #divMain, #divModal, #divTT, #divAPSticky { display: none !important; }
-    #divPrint { display: block !important; }
-    .ap-slip { display: block !important; font-family: Consolas, "Courier New", monospace !important; font-size: 9pt !important; line-height: 1.4 !important; color: #000000 !important; padding: 1mm 2mm !important; margin: 0 !important; text-align: left !important; }
+    #divPrint { display: block !important; margin: 0 !important; padding: 0 !important; }
+    .ap-slip { display: block !important; font-family: Consolas, "Courier New", monospace !important; font-size: 9pt !important; line-height: 1.4 !important; color: #000000 !important; padding: 0 !important; margin: 0 !important; text-align: left !important; }
     .ap-line { display: block !important; white-space: nowrap !important; margin: 0 !important; padding: 0 !important; }
     .ap-gap { display: block !important; height: 7pt !important; line-height: 7pt !important; margin: 0 !important; padding: 0 !important; }
     .pcard { border: 1px solid #ccc; padding: 6px; border-radius: 8px; width: 31%; min-width: 230px; break-inside: avoid; margin-bottom:10px; box-shadow:none !important; }
@@ -150,7 +150,7 @@ body{font-family:Tahoma,Arial,sans-serif;background:#f5f7fa;color:#333333;min-he
     #divPrint { display: none !important; }
 }
 </style>
-<style id="styPrintPage">@media print { @page { size: A4 landscape; margin: 5mm; } }</style>
+<style id="styPrintPage">@page { size: A4 landscape; margin: 5mm; }</style>
 </head>
 <body>
 <div id="divSetup" class="hidden">
@@ -230,7 +230,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "1.6";
+var G_APP_VERSION = "1.7";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -3024,7 +3024,7 @@ function SetPrintPageRule(cssText) {
 }
 
 function PrintAll() {
-    SetPrintPageRule("@media print { @page { size: A4 landscape; margin: 5mm; } }");
+    SetPrintPageRule("@page { size: A4 landscape; margin: 5mm; }");
     document.body.className = (document.body.className || "").replace(/\bprint-ap-mode\b/g, "").replace(/^\s+|\s+$/g, "");
     alert("YAZDIRMA UYARISI:\n\nKagit yatay (landscape) degilse, lutfen yazdirma ayarlarindan 'Yatay' secin.\n\nEkrana tam sigmasi icin yazdirma ayarlarindaki 'Ust ve Alt Bilgileri Yazdir' secenegini KAPATIN.");
     var pDiv = document.getElementById("divPrint");
@@ -3301,6 +3301,46 @@ function ToggleAP(pfx) {
     document.getElementById("apStickyBody").innerHTML = html;
 }
 
+function SetIEPageSetupForAP() {
+    var base = "HKCU\\Software\\Microsoft\\Internet Explorer\\PageSetup\\";
+    var keys = ["margin_left", "margin_top", "margin_right", "margin_bottom", "header", "footer"];
+    var saved = {};
+    try {
+        var sh = new ActiveXObject("WScript.Shell");
+        var useComma = false;
+        for (var i = 0; i < keys.length; i++) {
+            try {
+                var val = sh.RegRead(base + keys[i]);
+                saved[keys[i]] = val;
+                if (keys[i] === "margin_left" && String(val).indexOf(",") >= 0) useComma = true;
+            } catch(e1) {}
+        }
+        var fmtIn = function(s) { return useComma ? s.replace(".", ",") : s; };
+        // Sol: 0.50 cm (0.197 inc), Ust: 1.50 cm (0.591 inc)
+        sh.RegWrite(base + "margin_left", fmtIn("0.197"), "REG_SZ");
+        sh.RegWrite(base + "margin_top", fmtIn("0.591"), "REG_SZ");
+        sh.RegWrite(base + "margin_right", fmtIn("0.197"), "REG_SZ");
+        sh.RegWrite(base + "margin_bottom", fmtIn("0.197"), "REG_SZ");
+        sh.RegWrite(base + "header", "", "REG_SZ");
+        sh.RegWrite(base + "footer", "", "REG_SZ");
+        return { sh: sh, base: base, saved: saved, ok: true };
+    } catch(e) {
+        return { ok: false };
+    }
+}
+
+function RestoreIEPageSetup(ctx) {
+    if (!ctx || !ctx.ok) return;
+    try {
+        for (var k in ctx.saved) {
+            if (ctx.saved.hasOwnProperty(k)) {
+                ctx.sh.RegWrite(ctx.base + k, ctx.saved[k], "REG_SZ");
+            }
+        }
+    } catch(e) {}
+    ctx.ok = false;
+}
+
 function PrintAP() {
     var data = g_lastAPPfx ? CollectAPData(g_lastAPPfx) : g_lastAPData;
     if (!data || data.rows.length === 0 || data.total === 0) {
@@ -3323,16 +3363,18 @@ function PrintAP() {
     var pDiv = document.getElementById("divPrint");
     pDiv.innerHTML = html;
 
-    SetPrintPageRule("@media print { @page { size: portrait; margin: 2mm; } }");
+    SetPrintPageRule("@page { size: portrait; margin: 15mm 5mm 5mm 5mm; }");
+    var psCtx = SetIEPageSetupForAP();
     var origCls = (document.body.className || "").replace(/\bprint-ap-mode\b/g, "").replace(/^\s+|\s+$/g, "");
     document.body.className = (origCls ? origCls + " " : "") + "print-ap-mode";
     var restoreCls = function() {
         document.body.className = origCls;
-        SetPrintPageRule("@media print { @page { size: A4 landscape; margin: 5mm; } }");
+        SetPrintPageRule("@page { size: A4 landscape; margin: 5mm; }");
+        RestoreIEPageSetup(psCtx);
     };
     window.onafterprint = restoreCls;
     window.print();
-    setTimeout(restoreCls, 500);
+    setTimeout(restoreCls, 1500);
 }
 
 function AddOthersToVIT(pfx) {
