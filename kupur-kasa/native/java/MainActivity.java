@@ -1,6 +1,7 @@
 package com.erhan.kupurkasa;
 
 import android.Manifest;
+import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -8,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
@@ -15,10 +17,17 @@ import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private static final int REQ_STORAGE_PERM = 2001;
+    private static final int REQ_IMPORT_FILE = 2002;
+    private static final int REQ_EXPORT_FILE = 2003;
     private int pendingDenom = 0;
+    private String pendingExportJson = "";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -91,6 +100,45 @@ public class MainActivity extends BridgeActivity {
             }
 
             @JavascriptInterface
+            public void openImportFilePicker() {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("*/*");
+                            startActivityForResult(intent, REQ_IMPORT_FILE);
+                        } catch (Exception e) {
+                            notifyWebToast("Dosya seçici açılamadı");
+                        }
+                    }
+                });
+            }
+
+            @JavascriptInterface
+            public void openExportFilePicker(String json) {
+                pendingExportJson = (json != null && !json.trim().isEmpty())
+                    ? json
+                    : KasaStorage.loadData(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            String ts = new SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.getDefault()).format(new Date());
+                            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("application/json");
+                            intent.putExtra(Intent.EXTRA_TITLE, "kasa_yedek_" + ts + ".json");
+                            startActivityForResult(intent, REQ_EXPORT_FILE);
+                        } catch (Exception e) {
+                            notifyWebToast("Yedek kaydetme penceresi açılamadı");
+                        }
+                    }
+                });
+            }
+
+            @JavascriptInterface
             public void copyToClipboard(String text) {
                 try {
                     ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -111,6 +159,64 @@ public class MainActivity extends BridgeActivity {
             }
 
         }, "AndroidBridge");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        if (requestCode == REQ_IMPORT_FILE) {
+            String content = KasaStorage.readTextFromUri(this, uri);
+            if (content != null && !content.trim().isEmpty()) {
+                try {
+                    JSONObject parsed = new JSONObject(content);
+                    if (parsed.has("counts")) {
+                        KasaStorage.saveData(this, content);
+                        notifyWebImported(content);
+                        return;
+                    }
+                } catch (Exception e) {
+                    // Geçersiz JSON
+                }
+            }
+            notifyWebToast("Geçerli bir Kasa Küpür yedek dosyası seçin (.json)");
+        } else if (requestCode == REQ_EXPORT_FILE) {
+            boolean ok = KasaStorage.writeTextToUri(this, uri, pendingExportJson);
+            notifyWebToast(ok ? "Yedek dosyası telefon deposuna kaydedildi" : "Yedek kaydedilemedi");
+        }
+    }
+
+    private void notifyWebImported(final String json) {
+        if (this.getBridge() == null || this.getBridge().getWebView() == null) return;
+        final WebView webView = this.getBridge().getWebView();
+        final String quoted = JSONObject.quote(json);
+        webView.post(new Runnable() {
+            @Override
+            public void run() {
+                webView.evaluateJavascript(
+                    "window.onNativeDataImported && window.onNativeDataImported(" + quoted + ");",
+                    null
+                );
+            }
+        });
+    }
+
+    private void notifyWebToast(final String message) {
+        if (this.getBridge() == null || this.getBridge().getWebView() == null) return;
+        final WebView webView = this.getBridge().getWebView();
+        final String quoted = JSONObject.quote(message);
+        webView.post(new Runnable() {
+            @Override
+            public void run() {
+                webView.evaluateJavascript(
+                    "window.onNativeToast && window.onNativeToast(" + quoted + ");",
+                    null
+                );
+            }
+        });
     }
 
     @Override

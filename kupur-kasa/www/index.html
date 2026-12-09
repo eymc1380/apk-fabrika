@@ -1180,12 +1180,14 @@
       <!-- Telefon Deposu & Yedekleme -->
       <div class="tab-panel" id="panel-storage">
         <div class="field-label">
-          <span>Kalıcı Depolama Konumu</span>
+          <span>Kalıcı Depolama Konumu (Documents)</span>
         </div>
-        <div class="path-box" id="storagePathBox">Telefon Deposu / Documents/KupurKasa/kasa_verisi.json</div>
+        <div class="path-box" id="storagePathBox">Dahili Depolama / Documents/KupurKasa/kasa_verisi.json</div>
 
         <div class="backup-actions">
-          <button type="button" class="btn-subtle" id="btnCreateBackup">💾 Manuel Yedek Al</button>
+          <button type="button" class="btn-subtle" id="btnCreateBackup">💾 Hızlı Yedek Al</button>
+          <button type="button" class="btn-subtle" id="btnImportFile">📂 Dosyadan Yükle</button>
+          <button type="button" class="btn-subtle" id="btnExportFile">📤 Farklı Kaydet</button>
           <button type="button" class="btn-subtle" id="btnRefreshBackups">🔄 Yedekleri Yenile</button>
         </div>
 
@@ -1832,12 +1834,45 @@
         showToast("Yedek listesi yenilendi");
       });
 
+      document.getElementById("btnImportFile").addEventListener("click", () => {
+        if (!hasBridge() || !window.AndroidBridge.openImportFilePicker) {
+          showToast("Dosyadan yükleme Android APK içinde çalışır");
+          return;
+        }
+        window.AndroidBridge.openImportFilePicker();
+      });
+
+      document.getElementById("btnExportFile").addEventListener("click", () => {
+        if (!hasBridge() || !window.AndroidBridge.openExportFilePicker) {
+          showToast("Farklı kaydetme Android APK içinde çalışır");
+          return;
+        }
+        window.AndroidBridge.openExportFilePicker(JSON.stringify(state));
+      });
+
       // Native widget satırından tıklama callback'i
       window.onNativeDenomSelect = function (denom) {
         const d = parseInt(denom, 10);
         if (DENOMS.includes(d)) {
           focusEntryDenom(d);
         }
+      };
+
+      // Native dosya seçiciden veri geri yükleme callback'i
+      window.onNativeDataImported = function (jsonStr) {
+        try {
+          state = normalizeState(JSON.parse(jsonStr));
+          localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+          renderAll();
+          renderStorageInfo();
+          showToast("Yedek dosyası başarıyla geri yüklendi!");
+        } catch (e) {
+          showToast("Yedek dosyası okunamadı");
+        }
+      };
+
+      window.onNativeToast = function (msg) {
+        if (msg) showToast(msg);
       };
 
       // Başlat
