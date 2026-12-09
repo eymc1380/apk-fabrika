@@ -66,11 +66,16 @@ jobs:
           printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/splash_bg"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
           cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
 
-      - name: 5. Sabit Keystore Kopyala ve Gradle İmzalama Ekle
+      - name: 5. Sabit Keystore Kopyala ve Gradle İmzalama + QR Kütüphanesi Ekle
         run: |
           cp native/release.keystore android/app/release.keystore
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
 
           cat << 'EOF' >> android/app/build.gradle
+
+          dependencies {
+              implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+          }
 
           android {
               defaultConfig {

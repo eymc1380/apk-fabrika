@@ -17,6 +17,8 @@ import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import com.google.zxing.integration.android.IntentIntegrator;
+import com.google.zxing.integration.android.IntentResult;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -100,6 +102,25 @@ public class MainActivity extends BridgeActivity {
             }
 
             @JavascriptInterface
+            public void openQrScanner() {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            IntentIntegrator integrator = new IntentIntegrator(MainActivity.this);
+                            integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
+                            integrator.setPrompt("PC ekranındaki Kasa QR kodunu okutun");
+                            integrator.setBeepEnabled(true);
+                            integrator.setOrientationLocked(false);
+                            integrator.initiateScan();
+                        } catch (Exception e) {
+                            notifyWebToast("QR tarayıcı açılamadı");
+                        }
+                    }
+                });
+            }
+
+            @JavascriptInterface
             public void openImportFilePicker() {
                 runOnUiThread(new Runnable() {
                     @Override
@@ -163,6 +184,14 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        IntentResult scanResult = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
+        if (scanResult != null) {
+            if (scanResult.getContents() != null) {
+                notifyWebQrScanned(scanResult.getContents());
+            }
+            return;
+        }
+
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             return;
@@ -187,6 +216,21 @@ public class MainActivity extends BridgeActivity {
             boolean ok = KasaStorage.writeTextToUri(this, uri, pendingExportJson);
             notifyWebToast(ok ? "Yedek dosyası telefon deposuna kaydedildi" : "Yedek kaydedilemedi");
         }
+    }
+
+    private void notifyWebQrScanned(final String rawPayload) {
+        if (this.getBridge() == null || this.getBridge().getWebView() == null) return;
+        final WebView webView = this.getBridge().getWebView();
+        final String quoted = JSONObject.quote(rawPayload);
+        webView.post(new Runnable() {
+            @Override
+            public void run() {
+                webView.evaluateJavascript(
+                    "window.onNativeQrScanned && window.onNativeQrScanned(" + quoted + ");",
+                    null
+                );
+            }
+        });
     }
 
     private void notifyWebImported(final String json) {

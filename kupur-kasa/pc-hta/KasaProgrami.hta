@@ -1,0 +1,3219 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>Kasa Programi</title>
+<HTA:APPLICATION ID="KasaHTA" APPLICATIONNAME="Kasa Programi" SCROLL="auto" SINGLEINSTANCE="no" WINDOWSTATE="normal" SHOWINTASKBAR="yes" CAPTION="yes" MINIMIZEBUTTON="yes" MAXIMIZEBUTTON="yes"/>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:Tahoma,Arial,sans-serif;background:#f5f7fa;color:#333333;min-height:100vh}
+.hidden{display:none!important}
+#divSetup{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:30px;overflow-y:auto}
+.sbox{background:#ffffff;border:1px solid #d1d5db;border-top:4px solid #004080;border-radius:8px;padding:36px 42px;max-width:600px;width:100%;margin:20px 0;box-shadow:0 4px 6px rgba(0,0,0,0.1)}
+.stitle{font-size:22px;font-weight:700;color:#004080;text-align:center;margin-bottom:4px}
+.ssub{font-size:13px;color:#666666;text-align:center;margin-bottom:24px}
+.flbl{display:block;font-size:11px;text-transform:uppercase;color:#555555;margin-bottom:5px;margin-top:14px;font-weight:bold}
+.finp{width:100%;padding:9px 12px;background:#ffffff;border:1px solid #cccccc;border-radius:4px;color:#000000;font-size:14px;font-family:inherit;outline:none}
+.finp:focus{border-color:#004080}
+.frow{display:flex}
+.frow .finp{flex:1;margin-right:8px}
+.frow .finp:last-child{margin-right:0}
+.bbr{padding:9px 14px;background:#e2e8f0;border:1px solid #cccccc;color:#333333;border-radius:4px;cursor:pointer;font-size:14px;font-weight:bold}
+.bbr:hover{background:#d1d5db}
+.chip-area{background:#f5f7fa;border:1px solid #cccccc;border-radius:4px;padding:10px;min-height:54px;margin-top:6px}
+.chip{display:inline-flex;align-items:center;background:#004080;color:#ffffff;padding:4px 10px;border-radius:16px;font-size:13px;margin:2px}
+.chip span{margin-right:5px}
+.chip.ec{background:#cc0000}
+.crm{cursor:pointer;color:#ffffff;font-size:14px;margin-left:5px;opacity:0.7}
+.crm:hover{opacity:1;color:#ffcccc}
+.addrow{display:flex;margin-top:8px}
+.addrow > *{margin-right:8px}
+.addrow > *:last-child{margin-right:0}
+.addrow .finp{flex:1}
+.badd{padding:8px 14px;background:#e2e8f0;border:1px solid #cccccc;color:#004080;border-radius:4px;cursor:pointer;font-size:13px;font-weight:bold}
+.badd:hover{background:#d1d5db}
+.bprimary{display:block;width:100%;padding:12px;background:#004080;color:#ffffff;border:none;border-radius:4px;font-size:15px;font-weight:700;cursor:pointer;margin-top:14px;box-shadow:0 2px 4px rgba(0,0,0,0.1)}
+.bprimary:hover{background:#002244}
+.infonote{background:#f8f9fa;border-left:3px solid #cc0000;border-radius:4px;padding:9px 12px;font-size:12px;color:#333333;margin-bottom:14px}
+#divMain{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.hdr{background:#004080;border-bottom:3px solid #cc0000;padding:10px 18px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;box-shadow:0 2px 5px rgba(0,0,0,0.2);position:relative;}
+.hleft{display:flex;align-items:center;}
+.hbrand{position:absolute;left:50%;transform:translateX(-50%);font-size:22px;font-weight:700;color:#ffffff;letter-spacing:0.5px;}
+.hright{display:flex;align-items:center;}
+.hright > *{margin-left:20px}
+.huser{font-size:14px;color:#e0e0e0;display:flex;align-items:center;font-weight:bold;}
+.bhdr{padding:7px 16px;background:#ffffff;border:1px solid #ffffff;color:#004080;border-radius:4px;cursor:pointer;font-size:13px;font-weight:700;font-family:inherit}
+.bhdr:hover{background:#e6f0fa}
+.tabs{background:#ffffff;border-bottom:2px solid #004080;padding:6px 18px;display:flex;overflow-x:auto;flex-shrink:0;align-items:center}
+.tbn{padding:10px 22px;font-size:14px;color:#004080;background:none;border:none;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap;font-family:inherit;margin-right:12px;font-weight:600}
+.tbn:hover{color:#002244;background:#f0f4f8}
+.tbn.active{color:#cc0000;border-bottom-color:#cc0000}
+.tbn.te{color:#004080!important}
+.tbn.te.active{color:#cc0000!important;border-bottom-color:#cc0000!important}
+.tbo{color:#cc0000!important;font-weight:bold}
+.content{flex:1;overflow-y:auto;padding:18px;display:flex;flex-wrap:wrap;align-items:flex-start}
+.card{background:#ffffff;border:1px solid #cccccc;border-top:4px solid #004080;border-radius:6px;padding:18px;min-width:320px;max-width:490px;flex:1;box-shadow:0 2px 4px rgba(0,0,0,0.05);margin-right:14px;margin-bottom:14px}
+.card.ec{border-top:4px solid #cc0000}
+.ctitle{font-size:15px;font-weight:700;color:#004080;margin-bottom:14px;padding-bottom:10px;border-bottom:2px solid #004080;display:flex;justify-content:space-between;align-items:center}
+.ec .ctitle{color:#cc0000;border-bottom-color:#cc0000}
+.dt{width:100%;border-collapse:collapse;font-family:Consolas,"Courier New",monospace;font-size:14px}
+.dt td{padding:4px 4px;vertical-align:middle;color:#000000}
+.tdc{text-align:right;width:72px}
+.tdx{text-align:center;color:#004080;font-weight:bold;width:20px}
+.tdd{text-align:right;color:#666666;width:38px}
+.tdeq{text-align:center;color:#004080;font-weight:bold;width:18px}
+.tda{text-align:right;color:#000000;font-weight:600;width:128px}
+.dt input{width:68px;background:#ffffff;border:1px solid #999999;border-radius:2px;color:#000000;font-family:Consolas,"Courier New",monospace;font-size:14px;padding:2px 6px;text-align:right;outline:none}
+.dt input:focus{border:1px solid #004080;background:#f0f8ff}
+.dtdiv{border:none;border-top:1px solid #cccccc;margin:6px 0}
+.totals{margin-top:2px}
+.trow{display:flex;justify-content:space-between;padding:5px 5px;font-family:Consolas,"Courier New",monospace;font-size:13px}
+.tmain{background:#004080;font-size:14px;font-weight:700;border-radius:2px}
+.tmain td, .tmain .tlbl, .tmain .tval{color:#ffffff!important}
+.tbun .tval{color:#004080;font-weight:bold}
+.tnob .tval{color:#cc0000;font-weight:bold}
+.arow{display:flex;margin-top:14px;flex-wrap:wrap}
+.arow > *{margin-right:8px;margin-bottom:8px}
+.bact{flex:1;padding:10px 8px;border-radius:4px;cursor:pointer;font-size:12px;text-align:center;font-family:inherit;font-weight:bold;border:none;color:#ffffff}
+.bact:hover{filter:brightness(0.9)}
+.bsave{background:#004080}
+.btfr{background:#0066cc}
+.bgs{background:#cc0000}
+.bgb{background:#e67300}
+.bqr{background:#059669}
+.sp{display:flex;justify-content:space-between;padding:7px 5px;border-bottom:1px solid #eeeeee;font-size:13px;cursor:help}
+.sp:hover{background:#f5f7fa}
+.spnm{color:#333333;font-weight:600}
+.spam{color:#004080;font-family:Consolas,"Courier New",monospace;font-weight:bold}
+.sptot{display:flex;justify-content:space-between;padding:8px 5px;background:#004080;border-radius:3px;margin-top:8px;font-weight:700;font-size:14px;font-family:Consolas,"Courier New",monospace;cursor:help}
+.sptot span{color:#ffffff!important}
+.loga{max-height:150px;overflow-y:auto;margin-top:4px}
+.loge{font-size:11px;padding:4px 2px;border-bottom:1px solid #eeeeee;display:flex;flex-wrap:wrap}
+.loge > *{margin-right:5px}
+.logt{color:#004080;font-weight:bold;white-space:nowrap}
+.loga2{white-space:nowrap}
+.logd{color:#000000}
+.logempty{font-size:12px;color:#666666;padding:8px 2px}
+.sbar{background:#f8f9fa;border-top:1px solid #cccccc;padding:4px 18px;display:flex;justify-content:space-between;font-size:11px;color:#666666;flex-shrink:0}
+#divModal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.6);z-index:1000;display:flex;align-items:center;justify-content:center}
+.mbox{background:#ffffff;border:1px solid #cccccc;border-top:4px solid #004080;border-radius:6px;padding:28px;max-width:520px;width:92%;max-height:92vh;overflow-y:auto;box-shadow:0 10px 15px rgba(0,0,0,0.2)}
+.mtitle{font-size:17px;font-weight:700;color:#004080;margin-bottom:16px}
+.mlbl{font-size:11px;text-transform:uppercase;color:#555555;margin-bottom:5px;display:block;margin-top:12px;font-weight:bold}
+.msel{width:100%;padding:8px 10px;background:#ffffff;border:1px solid #cccccc;border-radius:4px;color:#000000;font-size:13px;font-family:inherit;outline:none}
+.msel:focus{border-color:#004080}
+.trtbl{width:100%;border-collapse:collapse;font-family:Consolas,"Courier New",monospace;font-size:13px;margin-top:4px}
+.trtbl th{color:#004080;font-size:11px;text-transform:uppercase;padding:4px 6px;text-align:right;border-bottom:1px solid #cccccc}
+.trtbl th:first-child{text-align:left}
+.trtbl td{padding:3px 6px;text-align:right;border-bottom:1px solid #eeeeee;color:#333333}
+.trtbl td:first-child{text-align:left;color:#000000;font-weight:600}
+.trinp{width:65px;background:#ffffff;border:1px solid #999999;border-radius:2px;color:#000000;font-size:13px;padding:2px 6px;text-align:right;outline:none;font-family:Consolas,"Courier New",monospace}
+.trinp:focus{border-color:#004080;background:#f0f8ff}
+.trtotr td{border-top:2px solid #004080;padding-top:6px;font-weight:700;color:#004080}
+.mbtns{display:flex;margin-top:18px}
+.mbtns button{flex:1;padding:10px;border-radius:4px;cursor:pointer;font-size:13px;font-family:inherit;font-weight:600;border:none;margin-right:10px}
+.mbtns button:last-child{margin-right:0}
+.mbok{background:#004080;color:#ffffff}
+.mbok:hover{background:#003366}
+.mbcancel{background:#e2e8f0;color:#333333}
+.mbcancel:hover{background:#d1d5db}
+.vitbox{margin-top:10px;background:#f8f9fa;border:1px solid #cccccc;border-radius:4px;padding:8px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#333333;font-weight:600}
+.vitbox input{width:110px;background:#ffffff;border:1px solid #cccccc;border-radius:2px;color:#000000;padding:3px 6px;text-align:right;outline:none;font-family:Consolas,"Courier New",monospace}
+.vitbox input:focus{border-color:#004080}
+.vitdiff{margin-top:4px;font-size:12px;text-align:right;padding-right:8px;min-height:16px;font-weight:bold}
+.qrbadge{display:inline-block;padding:4px 12px;border-radius:14px;font-size:12px;font-weight:bold;color:#ffffff;margin-bottom:8px}
+.qrbadge.al{background:#059669}
+.qrbadge.ver{background:#cc0000}
+.qrbadge.set{background:#004080}
+#divTT{background:#ffffff!important;border:2px solid #004080!important;color:#333333!important;box-shadow:0 4px 6px rgba(0,0,0,0.1)!important}
+@media print {
+    @page { size: A4 landscape; margin: 5mm; }
+    body { background: white !important; color: black !important; font-size: 10px; zoom: 85%; }
+    #divSetup, #divMain, #divModal, #divTT { display: none !important; }
+    #divPrint { display: block !important; }
+    .pcard { border: 1px solid #ccc; padding: 6px; border-radius: 8px; width: 31%; min-width: 230px; break-inside: avoid; margin-bottom:10px; box-shadow:none !important; }
+    .pctitle { font-size: 12px; font-weight: bold; border-bottom: 1px solid #ccc; padding-bottom: 4px; margin-bottom: 6px; }
+    .dt { font-size: 10px; }
+    .dt td { color: black !important; padding: 1px 2px; }
+    .tmain, .tnob, .tbun { font-size: 10px; }
+    .tmain .tlbl, .tmain .tval, .tbun .tval, .tnob .tval, .vitdiff { color: black !important; font-weight: bold !important; }
+    .dtdiv { border-top: 1px solid #ccc !important; margin: 3px 0; }
+    .vitbox { border-color: #ccc !important; color: black !important; background: transparent !important; font-size: 10px; padding: 2px; margin-top: 4px; }
+    .vitbox input { display:none !important; }
+}
+@media screen {
+    #divPrint { display: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="divSetup" class="hidden">
+<div class="sbox">
+<div style="font-size:38px;text-align:center;margin-bottom:4px">&#128176;</div>
+<div class="stitle">Kasa Programi</div>
+<div class="ssub">Kurulum & Gizli Veri Yolu Ayari</div>
+<div class="infonote">Listede <b>Erhan</b> mutlaka bulunmalidir (Ana Kasa).<br>Girdiginiz veri yolu bu bilgisayara ve merkezi TXT dosyasina kaydedilecektir.</div>
+<label class="flbl">Ortak Klasor Yolu</label>
+<div class="frow">
+<input class="finp" type="text" id="txtSF" placeholder="Orn: \\sunucu\Kasa_Gizli_Veri">
+<button class="bbr" onclick="BrowseFolder()">Gozat</button>
+<button class="bbr" style="margin-left:8px;background:#004080;color:#ffffff" onclick="SaveCentralPathBtn()">Yolu Kaydet</button>
+</div>
+<label class="flbl">Kisiler</label>
+<div class="chip-area" id="divChips"></div>
+<div class="addrow">
+<input class="finp" type="text" id="txtNP" placeholder="Kisi adi..." onkeydown="if(event.keyCode==13)AddPerson()">
+<button class="badd" onclick="AddPerson()">+ Ekle</button>
+</div>
+<div id="divPwdChange" class="hidden" style="margin-top:30px;border-top:1px solid #1c3352;padding-top:20px">
+<div class="ctitle">Sifre Degistir (Istege Bagli)</div>
+<label class="flbl">Yeni Sifre</label><input type="password" class="finp" id="txtP2">
+<label class="flbl">Yeni Sifre (Tekrar)</label><input type="password" class="finp" id="txtP3">
+</div>
+<div style="margin-top:20px">
+<label class="flbl" style="color:#b7791f">Ayarlari Kaydetmek Icin Mevcut Sifre</label>
+<input type="password" class="finp" id="txtPwd" style="border-color:#ecc94b">
+</div>
+<div style="display:flex;margin-top:25px">
+<button class="bprimary" style="margin-top:0;margin-right:15px" onclick="CheckAdminSave()">Kaydet ve Kapat</button>
+<button class="bbr" style="padding:12px 24px;font-weight:bold" onclick="CancelSetup()">Geri</button>
+</div>
+</div></div>
+<div id="divMain" class="hidden">
+<div class="hdr">
+<div class="hleft">
+    <span class="huser">Kullanici: <span id="lblUser"></span></span>
+</div>
+<div class="hbrand">&#9632; Kasa Programi</div>
+<div class="hright" style="position:relative;">
+<button id="btnIslemler" class="bhdr" onclick="ToggleMenu()" style="font-weight:bold;">&#9776; İŞLEMLER</button>
+<div id="topMenuBtns" style="display:none; position:absolute; top:36px; right:0; background:#ffffff; border:1px solid #004080; border-radius:4px; box-shadow:0 4px 12px rgba(0,0,0,0.25); z-index:99999; flex-direction:column; padding:6px; min-width:140px;">
+    <button class="bhdr" style="width:100%; margin:2px 0; text-align:left;" onclick="ToggleMenu(); RefreshAll();">Yenile</button>
+    <button class="bhdr" style="width:100%; margin:2px 0; text-align:left; background:#45c4a0; color:#ffffff; border-color:#45c4a0;" onclick="ToggleMenu(); SendMail();">Mail At</button>
+    <button class="bhdr" style="width:100%; margin:2px 0; text-align:left;" onclick="ToggleMenu(); PrintAll();">Yazdir</button>
+    <button class="bhdr" style="width:100%; margin:2px 0; text-align:left;" onclick="ToggleMenu(); ManualBackup();">Yedek Al</button>
+    <button class="bhdr" style="width:100%; margin:2px 0; text-align:left; color:#b7791f;" onclick="ToggleMenu(); RestoreLatestBackup();">Yedekten Don</button>
+    <button class="bhdr" style="width:100%; margin:2px 0; text-align:left; color:#cc0000;" onclick="ToggleMenu(); ShowResetModal();">Sifirla</button>
+    <button class="bhdr" style="width:100%; margin:2px 0; text-align:left;" onclick="ToggleMenu(); ShowSettings();">Ayarlar</button>
+</div>
+</div></div>
+<div class="tabs" id="divTabs"></div>
+<div class="content" id="divContent"></div>
+<div class="sbar"><span id="lblStatus">Hazir</span><span id="lblTime"></span></div>
+</div>
+<div id="divModal" class="hidden"><div class="mbox" id="divMI"></div></div>
+<div id="divTT" class="hidden" style="position:absolute;background:#0e1d30;border:1px solid #45c4a0;padding:10px;border-radius:6px;z-index:9999;box-shadow:0 4px 10px rgba(0,0,0,0.5);font-size:12px;color:#c5d4ee"></div>
+<div id="divPrint"></div>
+
+<div id="divAPSticky" class="hidden" style="position:fixed; top:60px; left:20px; width:260px; background:#fff9c4; border:2px solid #fbc02d; box-shadow:0 6px 16px rgba(0,0,0,0.4); z-index:999999; padding:12px; border-radius:6px;">
+   <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #fbc02d; padding-bottom:6px; margin-bottom:10px; font-weight:bold; color:#f57f17; font-size:15px;">
+      <span id="apStickyTitle">AP Detay</span>
+      <span style="cursor:pointer; color:#d32f2f; font-weight:bold;" onclick="document.getElementById('divAPSticky').className='hidden'">[X] KAPAT</span>
+   </div>
+   <div id="apStickyBody" style="font-size:14px; font-family:Consolas,monospace; line-height:1.6; color:#333333;"></div>
+</div>
+
+<script language="javascript">
+var fso, g_cfgPath, g_shared;
+var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\kasa_dosya_yolu.txt";
+var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
+
+// ================= GUNCELLEME AYARLARI =================
+var G_APP_VERSION = "1.2";
+var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
+// =======================================================
+
+// ================= CEVRIMDISI QR KOD URETICI (ES5 / HTA) =================
+var KasaQR = (function() {
+    var EC_M = [
+        null,
+        { cap: 14, total: 26, ecPerBlock: 10, blocks: [[1, 16]] },
+        { cap: 26, total: 44, ecPerBlock: 16, blocks: [[1, 28]] },
+        { cap: 42, total: 70, ecPerBlock: 26, blocks: [[1, 44]] },
+        { cap: 62, total: 100, ecPerBlock: 18, blocks: [[2, 32]] },
+        { cap: 84, total: 134, ecPerBlock: 24, blocks: [[2, 43]] },
+        { cap: 106, total: 172, ecPerBlock: 16, blocks: [[4, 27]] }
+    ];
+    var ALIGN_POS = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34]];
+
+    var GF_EXP = new Array(512);
+    var GF_LOG = new Array(256);
+    (function() {
+        var x = 1;
+        for (var i = 0; i < 255; i++) {
+            GF_EXP[i] = x;
+            GF_LOG[x] = i;
+            x <<= 1;
+            if (x & 0x100) x ^= 0x11D;
+        }
+        for (var j = 255; j < 512; j++) GF_EXP[j] = GF_EXP[j - 255];
+    })();
+
+    function gfMul(a, b) {
+        if (a === 0 || b === 0) return 0;
+        return GF_EXP[GF_LOG[a] + GF_LOG[b]];
+    }
+
+    function rsGenPoly(deg) {
+        var poly = [1];
+        for (var i = 0; i < deg; i++) {
+            var next = new Array(poly.length + 1);
+            for (var k = 0; k < next.length; k++) next[k] = 0;
+            for (var j = 0; j < poly.length; j++) {
+                next[j] ^= poly[j];
+                next[j + 1] ^= gfMul(poly[j], GF_EXP[i]);
+            }
+            poly = next;
+        }
+        return poly;
+    }
+
+    function rsEncode(data, ecLen) {
+        var gen = rsGenPoly(ecLen);
+        var res = new Array(ecLen);
+        for (var i = 0; i < ecLen; i++) res[i] = 0;
+        for (var j = 0; j < data.length; j++) {
+            var factor = data[j] ^ res[0];
+            res.shift();
+            res.push(0);
+            if (factor !== 0) {
+                for (var k = 0; k < ecLen; k++) {
+                    res[k] ^= gfMul(gen[k + 1], factor);
+                }
+            }
+        }
+        return res;
+    }
+
+    function toUtf8Bytes(str) {
+        var out = [];
+        for (var i = 0; i < str.length; i++) {
+            var c = str.charCodeAt(i);
+            if (c < 0x80) out.push(c);
+            else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
+            else out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
+        }
+        return out;
+    }
+
+    function pushBits(arr, val, len) {
+        for (var i = len - 1; i >= 0; i--) arr.push((val >> i) & 1);
+    }
+
+    function encodeData(bytes, ver) {
+        var spec = EC_M[ver];
+        var totalDataCw = 0;
+        for (var b = 0; b < spec.blocks.length; b++) totalDataCw += spec.blocks[b][0] * spec.blocks[b][1];
+
+        var bits = [];
+        pushBits(bits, 4, 4);
+        pushBits(bits, bytes.length, 8);
+        for (var i = 0; i < bytes.length; i++) pushBits(bits, bytes[i], 8);
+
+        var maxBits = totalDataCw * 8;
+        var term = Math.min(4, maxBits - bits.length);
+        for (var t = 0; t < term; t++) bits.push(0);
+        while (bits.length % 8 !== 0) bits.push(0);
+
+        var padBytes = [0xEC, 0x11], pi = 0;
+        while (bits.length < maxBits) {
+            pushBits(bits, padBytes[pi % 2], 8);
+            pi++;
+        }
+
+        var cw = [];
+        for (var j = 0; j < bits.length; j += 8) {
+            var byteVal = 0;
+            for (var k = 0; k < 8; k++) byteVal = (byteVal << 1) | bits[j + k];
+            cw.push(byteVal);
+        }
+
+        var dataBlocks = [], ecBlocks = [], offset = 0;
+        for (var g = 0; g < spec.blocks.length; g++) {
+            var count = spec.blocks[g][0], dLen = spec.blocks[g][1];
+            for (var n = 0; n < count; n++) {
+                var blk = cw.slice(offset, offset + dLen);
+                offset += dLen;
+                dataBlocks.push(blk);
+                ecBlocks.push(rsEncode(blk, spec.ecPerBlock));
+            }
+        }
+
+        var finalBytes = [], maxDataLen = 0;
+        for (var x = 0; x < dataBlocks.length; x++) if (dataBlocks[x].length > maxDataLen) maxDataLen = dataBlocks[x].length;
+        for (var cIdx = 0; cIdx < maxDataLen; cIdx++) {
+            for (var bIdx = 0; bIdx < dataBlocks.length; bIdx++) {
+                if (cIdx < dataBlocks[bIdx].length) finalBytes.push(dataBlocks[bIdx][cIdx]);
+            }
+        }
+        for (var eIdx = 0; eIdx < spec.ecPerBlock; eIdx++) {
+            for (var ebIdx = 0; ebIdx < ecBlocks.length; ebIdx++) {
+                finalBytes.push(ecBlocks[ebIdx][eIdx]);
+            }
+        }
+        return finalBytes;
+    }
+
+    function formatBits(mask) {
+        var data = (0 << 3) | mask;
+        var rem = data;
+        for (var i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+        return ((data << 10) | rem) ^ 0x5412;
+    }
+
+    function buildMatrix(text) {
+        var bytes = toUtf8Bytes(text);
+        var ver = 0;
+        for (var v = 1; v <= 6; v++) {
+            if (bytes.length <= EC_M[v].cap) { ver = v; break; }
+        }
+        if (ver === 0) return null;
+
+        var size = ver * 4 + 17;
+        var mat = [], isFunc = [];
+        for (var r = 0; r < size; r++) {
+            mat[r] = new Array(size);
+            isFunc[r] = new Array(size);
+            for (var c = 0; c < size; c++) { mat[r][c] = 0; isFunc[r][c] = false; }
+        }
+
+        function setFunc(r, c, val) {
+            if (r >= 0 && r < size && c >= 0 && c < size) {
+                mat[r][c] = val ? 1 : 0;
+                isFunc[r][c] = true;
+            }
+        }
+
+        function drawFinder(r0, c0) {
+            for (var dr = -1; dr <= 7; dr++) {
+                for (var dc = -1; dc <= 7; dc++) {
+                    var r = r0 + dr, c = c0 + dc;
+                    if (r < 0 || r >= size || c < 0 || c >= size) continue;
+                    var on = (dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6) &&
+                             (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+                    setFunc(r, c, on);
+                }
+            }
+        }
+
+        drawFinder(0, 0);
+        drawFinder(0, size - 7);
+        drawFinder(size - 7, 0);
+
+        var ap = ALIGN_POS[ver];
+        for (var i = 0; i < ap.length; i++) {
+            for (var j = 0; j < ap.length; j++) {
+                var ar = ap[i], ac = ap[j];
+                if ((i === 0 && j === 0) || (i === 0 && j === ap.length - 1) || (i === ap.length - 1 && j === 0)) continue;
+                for (var dr = -2; dr <= 2; dr++) {
+                    for (var dc = -2; dc <= 2; dc++) {
+                        setFunc(ar + dr, ac + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+                    }
+                }
+            }
+        }
+
+        for (var t = 8; t < size - 8; t++) {
+            if (!isFunc[6][t]) setFunc(6, t, t % 2 === 0);
+            if (!isFunc[t][6]) setFunc(t, 6, t % 2 === 0);
+        }
+
+        setFunc(size - 8, 8, true);
+        for (var f = 0; f < 9; f++) {
+            if (f !== 6) { setFunc(8, f, false); setFunc(f, 8, false); }
+        }
+        for (var f2 = 0; f2 < 8; f2++) {
+            setFunc(8, size - 1 - f2, false);
+            if (f2 < 7) setFunc(size - 1 - f2, 8, false);
+        }
+
+        var codewords = encodeData(bytes, ver);
+        var bitIdx = 0, totalBits = codewords.length * 8;
+        var up = true;
+        for (var col = size - 1; col >= 1; col -= 2) {
+            if (col === 6) col--;
+            for (var step = 0; step < size; step++) {
+                var row = up ? (size - 1 - step) : step;
+                for (var dx = 0; dx < 2; dx++) {
+                    var cc = col - dx;
+                    if (!isFunc[row][cc]) {
+                        var bit = 0;
+                        if (bitIdx < totalBits) {
+                            bit = (codewords[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+                            bitIdx++;
+                        }
+                        mat[row][cc] = bit;
+                    }
+                }
+            }
+            up = !up;
+        }
+
+        var bestScore = 1e9, bestMat = null;
+        for (var m = 0; m < 8; m++) {
+            var test = [];
+            for (var rr = 0; rr < size; rr++) {
+                test[rr] = mat[rr].slice();
+                for (var cc2 = 0; cc2 < size; cc2++) {
+                    if (!isFunc[rr][cc2]) {
+                        var inv = false;
+                        if (m === 0) inv = ((rr + cc2) % 2 === 0);
+                        else if (m === 1) inv = (rr % 2 === 0);
+                        else if (m === 2) inv = (cc2 % 3 === 0);
+                        else if (m === 3) inv = ((rr + cc2) % 3 === 0);
+                        else if (m === 4) inv = ((Math.floor(rr / 2) + Math.floor(cc2 / 3)) % 2 === 0);
+                        else if (m === 5) inv = (((rr * cc2) % 2) + ((rr * cc2) % 3) === 0);
+                        else if (m === 6) inv = ((((rr * cc2) % 2) + ((rr * cc2) % 3)) % 2 === 0);
+                        else inv = ((((rr + cc2) % 2) + ((rr * cc2) % 3)) % 2 === 0);
+                        if (inv) test[rr][cc2] ^= 1;
+                    }
+                }
+            }
+            var fb = formatBits(m);
+            for (var k = 0; k < 6; k++) test[k][8] = (fb >> k) & 1;
+            test[7][8] = (fb >> 6) & 1;
+            test[8][8] = (fb >> 7) & 1;
+            test[8][7] = (fb >> 8) & 1;
+            for (var k2 = 9; k2 < 15; k2++) test[8][14 - k2] = (fb >> k2) & 1;
+            for (var k3 = 0; k3 < 8; k3++) test[8][size - 1 - k3] = (fb >> k3) & 1;
+            for (var k4 = 8; k4 < 15; k4++) test[size - 15 + k4][8] = (fb >> k4) & 1;
+
+            var dark = 0, runs = 0;
+            for (var pr = 0; pr < size; pr++) {
+                var rRun = 1, cRun = 1;
+                for (var pc = 0; pc < size; pc++) {
+                    if (test[pr][pc]) dark++;
+                    if (pc > 0) {
+                        if (test[pr][pc] === test[pr][pc - 1]) rRun++;
+                        else { if (rRun >= 5) runs += rRun - 2; rRun = 1; }
+                        if (test[pc][pr] === test[pc - 1][pr]) cRun++;
+                        else { if (cRun >= 5) runs += cRun - 2; cRun = 1; }
+                    }
+                }
+                if (rRun >= 5) runs += rRun - 2;
+                if (cRun >= 5) runs += cRun - 2;
+            }
+            var ratio = Math.abs(Math.floor((dark * 100) / (size * size)) - 50) * 2;
+            var score = runs + ratio;
+            if (score < bestScore) { bestScore = score; bestMat = test; }
+        }
+        return bestMat;
+    }
+
+    function toHtmlTable(text, cellPx) {
+        var mat = buildMatrix(text);
+        if (!mat) return "<div style='color:#cc0000;font-size:12px;'>QR kod olusturulamadi.</div>";
+        var size = mat.length;
+        var px = cellPx || 6;
+        var pad = 4 * px;
+        var html = "<div style='display:inline-block;background:#ffffff;padding:" + pad + "px;border:1px solid #cccccc;border-radius:6px;line-height:0;'>";
+        html += "<table style='border-collapse:collapse;border-spacing:0;margin:0 auto;'>";
+        for (var r = 0; r < size; r++) {
+            html += "<tr>";
+            for (var c = 0; c < size; c++) {
+                html += "<td style='width:" + px + "px;height:" + px + "px;padding:0;margin:0;background:" + (mat[r][c] ? "#000000" : "#ffffff") + ";'></td>";
+            }
+            html += "</tr>";
+        }
+        html += "</table></div>";
+        return html;
+    }
+
+    return { buildMatrix: buildMatrix, toHtmlTable: toHtmlTable };
+})();
+
+function BuildKasaQrPayload(op, trArr) {
+    // Mobil uygulama 6 kagit banknot kupurunu (200,100,50,20,10,5) kullanir (1 TL madeni haric)
+    var pairs = [];
+    for (var i = 0; i < 6; i++) {
+        var c = Math.floor(parseFloat(trArr[i]) || 0);
+        if (op === "SET" || c > 0) {
+            pairs.push(g_DENOMS[i] + ":" + (c > 0 ? c : 0));
+        }
+    }
+    if (pairs.length === 0) return "";
+    return "KP1|" + op + "|" + pairs.join(",");
+}
+
+function ShowTransferQrModal(op, trArr, subtitle) {
+    var payload = BuildKasaQrPayload(op, trArr);
+    if (payload === "") return;
+
+    var badgeCls = (op === "AL") ? "al" : ((op === "VER") ? "ver" : "set");
+    var badgeTxt = (op === "AL") ? "AL (MOBIL KASAYA EKLE)" : ((op === "VER") ? "VER (MOBIL KASADAN DUS)" : "ANA KASA ESITLEME (SABITLE)");
+
+    var html = "<div class='mtitle' style='text-align:center;margin-bottom:8px'>Mobil Kasa Kupur - QR Kod</div>";
+    html += "<div style='text-align:center;margin-bottom:10px'>";
+    html += "<span class='qrbadge " + badgeCls + "'>" + badgeTxt + "</span>";
+    if (subtitle) html += "<div style='font-size:12px;color:#555555;margin-top:4px'>" + subtitle + "</div>";
+    html += "</div>";
+
+    html += "<div style='text-align:center;margin:10px 0 14px 0'>" + KasaQR.toHtmlTable(payload, 7) + "</div>";
+
+    html += "<table class='trtbl' style='margin-bottom:10px'><tr><th style='text-align:left'>Kupur</th><th>Adet</th><th>Tutar</th></tr>";
+    var tot = 0;
+    for (var i = 0; i < 6; i++) {
+        var c = Math.floor(parseFloat(trArr[i]) || 0);
+        if (c > 0 || op === "SET") {
+            var amt = c * g_DENOMS[i];
+            tot += amt;
+            html += "<tr><td>" + g_DENOMS[i] + " TL</td><td>" + fmtCnt(c) + "</td><td>" + fmtTR(amt) + "</td></tr>";
+        }
+    }
+    html += "<tr class='trtotr'><td colspan='2' style='text-align:right;padding-right:8px'>Kagit Kupur Toplami</td><td>" + fmtTR(tot) + " TL</td></tr></table>";
+
+    html += "<div style='font-size:11px;color:#666666;text-align:center;margin-bottom:10px'>Telefonda <b>Kasa Kupur</b> uygulamasini acip sag ustteki <b>QR</b> simgesine dokunarak bu kodu okutun.</div>";
+    html += "<div class='mbtns'><button class='mbok' onclick='CloseModal()'>Tamam / Kapat</button></div>";
+
+    document.getElementById("divMI").innerHTML = html;
+    document.getElementById("divModal").className = "";
+}
+
+function UpdateLiveTransferQr() {
+    var box = document.getElementById("tfrLiveQr");
+    if (!box) return;
+    var isSend = false;
+    var rads = document.getElementsByName("tfrType");
+    for (var i = 0; i < rads.length; i++) {
+        if (rads[i].checked && rads[i].value === "SEND") isSend = true;
+    }
+    var tr = [0,0,0,0,0,0,0];
+    for (var k = 0; k < 6; k++) {
+        var ci = document.getElementById("tr_" + k);
+        if (ci) {
+            var v = parseFloat(ci.value.replace(/\./g, "").replace(/,/g, ".")) || 0;
+            tr[k] = v > 0 ? Math.floor(v) : 0;
+        }
+    }
+    var op = isSend ? "VER" : "AL";
+    var payload = BuildKasaQrPayload(op, tr);
+    if (payload === "") {
+        box.innerHTML = "<div style='font-size:11px;color:#666666;padding:6px;background:#f8f9fa;border:1px dashed #cccccc;border-radius:4px'>Kupur adedi girdiginizde mobil aktarim QR kodu burada canli olusur.</div>";
+        return;
+    }
+    var bCls = isSend ? "ver" : "al";
+    var bTxt = isSend ? "CANLI QR: VER (Kasadan Dus)" : "CANLI QR: AL (Kasaya Ekle)";
+    box.innerHTML = "<div style='margin-bottom:4px'><span class='qrbadge " + bCls + "' style='margin-bottom:4px;font-size:11px'>" + bTxt + "</span></div>" + KasaQR.toHtmlTable(payload, 5);
+}
+
+function ShowLogQr(idx) {
+    var tf = TF();
+    if (!fso.FileExists(tf)) return;
+    try {
+        var f = fso.OpenTextFile(tf, 1, false, -2);
+        var txt = f.ReadAll(); f.Close();
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, "");
+        var lines = txt.split("\n");
+        if (idx < 0 || idx >= lines.length) return;
+        var ln = lines[idx].trim();
+        if (ln === "") return;
+        var pts = ln.split("|");
+        if (pts.length < 4) return;
+        var frm = pts[1], too = pts[2];
+        var isSend = (frm.toLowerCase() === g_ERHAN.toLowerCase());
+        var tr = [0,0,0,0,0,0,0];
+        for (var j = 3; j < pts.length; j++) {
+            var dp = pts[j].split(":");
+            if (dp.length >= 2) {
+                var den = parseInt(dp[0], 10);
+                var cnt = parseFloat(dp[1].replace(/,/g, ".")) || 0;
+                for (var k = 0; k < 7; k++) if (g_DENOMS[k] === den) { tr[k] = cnt; break; }
+            }
+        }
+        var payload = BuildKasaQrPayload(isSend ? "VER" : "AL", tr);
+        if (payload === "") {
+            alert("Bu transferde kagit kupur (200-5 TL) bulunmuyor.");
+            return;
+        }
+        ShowTransferQrModal(isSend ? "VER" : "AL", tr, "Saat " + pts[0] + " transferi (" + (isSend ? "Mobilde Kasadan Dus" : "Mobilde Kasaya Ekle") + ")");
+    } catch(e) {}
+}
+
+function ShowAnaKasaQr() {
+    var eC = [0,0,0,0,0,0,0];
+    LoadCounts(g_ERHAN, eC, null);
+    ShowTransferQrModal("SET", eC, "PC Ana Kasa bakiyesini mobil uygulamaya birebir esitler");
+}
+// =========================================================================
+
+var g_persons = [], g_pCnt = 0, g_curUser = "", g_activeTab = "";
+var g_timer = null, g_timerOn = false, g_adminPwd = "4321", g_showOthers = false;
+var g_spArr = [], g_spCnt = 0;
+var g_DENOMS = [200, 100, 50, 20, 10, 5, 1];
+var g_B = 100, g_ERHAN = "Erhan";
+var g_lastAutoMailDate = "";
+var g_subeTab = "TL", g_subeDovizVisible = false;
+var g_sicils = {};
+var g_mySicil = "";
+
+function LoadSicils() {
+    g_sicils = {};
+    if (g_shared === "") return;
+    try {
+        var fp = g_shared + "\\kasa_sicil.txt";
+        if (fso.FileExists(fp)) {
+            var f = fso.OpenTextFile(fp, 1, false, -2);
+            var txt = f.ReadAll(); f.Close();
+            txt = txt.replace(/^\uFEFF/, "").trim();
+            if (txt !== "") g_sicils = JSON.parse(txt);
+        }
+    } catch(e) {}
+}
+
+function SaveSicils() {
+    if (g_shared === "") return;
+    try {
+        EnsureDF();
+        var fp = g_shared + "\\kasa_sicil.txt";
+        var f = fso.CreateTextFile(fp, true, false);
+        f.WriteLine(JSON.stringify(g_sicils));
+        f.Close();
+    } catch(e) {}
+}
+
+function GetSicilOf(nm) {
+    for (var k in g_sicils) {
+        if (g_sicils[k].toLowerCase() === nm.toLowerCase()) return k;
+    }
+    return "";
+}
+
+function GetNameOfSicil(sic) {
+    if (!sic) return "";
+    for (var k in g_sicils) {
+        if (k.toLowerCase() === sic.toLowerCase()) return g_sicils[k];
+    }
+    return sic;
+}
+
+function InitMySicil() {
+    try {
+        var wsh = new ActiveXObject("WScript.Shell");
+        g_mySicil = wsh.ExpandEnvironmentStrings("%USERNAME%");
+    } catch(e) {}
+}
+
+function R(n) { return Math.round(n * 100) / 100; }
+function EncodePwd(p) { try { return "B64:" + btoa(p); } catch(e){ return p; } }
+function DecodePwd(p) { try { if (p.indexOf("B64:") === 0) return atob(p.substring(4)); } catch(e){} return p; }
+window.onload = function() { Init(); };
+
+function CheckForUpdates() {
+    try {
+        if (!fso) return false;
+        var localHta = unescape(window.location.pathname);
+        if (localHta.charAt(0) === "/") localHta = localHta.substring(1);
+        localHta = localHta.replace(/\//g, "\\");
+        var oldHta = localHta + ".eski";
+        if (fso.FileExists(oldHta)) { try { fso.DeleteFile(oldHta); } catch(ex) {} }
+
+        if (!fso.FolderExists(G_UPDATE_DIR)) return false;
+        var vFile = G_UPDATE_DIR + "\\version.txt";
+        if (!fso.FileExists(vFile)) return false;
+        
+        var f = fso.OpenTextFile(vFile, 1, false, -2);
+        var netVer = f.ReadAll().replace(/[^a-zA-Z0-9.\-_]/g, "");
+        f.Close();
+        var curVer = G_APP_VERSION.replace(/[^a-zA-Z0-9.\-_]/g, "");
+        
+        if (netVer !== "" && netVer !== curVer) {
+            var fileName = fso.GetFileName(localHta); 
+            var newHta = G_UPDATE_DIR + "\\" + fileName;
+            if (!fso.FileExists(newHta)) { newHta = G_UPDATE_DIR + "\\KasaProgrami.hta"; }
+            if (!fso.FileExists(newHta)) return false; 
+            
+            var fNew = fso.OpenTextFile(newHta, 1, false, -2);
+            var newContent = fNew.ReadAll();
+            fNew.Close();
+            var match = newContent.match(/G_APP_VERSION\s*=\s*["']([^"']+)["']/);
+            var newInternalVer = match ? match[1].replace(/[^a-zA-Z0-9.\-_]/g, "") : "";
+            
+            if (newInternalVer !== netVer) {
+                alert("GÜNCELLEME İPTAL EDİLDİ! (Döngü Koruması)\n\nAğdaki version.txt: " + netVer + "\nAğdaki HTA Dosyasının İçi: " + newInternalVer + "\n\nLütfen ağdaki HTA kodunun içindeki sürümü de " + netVer + " yapın.");
+                return false;
+            }
+            
+            alert("YENİ SÜRÜM BULUNDU!\n\nMevcut Sürüm: " + curVer + "\nYeni Sürüm: " + netVer + "\n\nProgram güncellenip otomatik olarak YENİDEN BAŞLATILACAKTIR.");
+            fso.MoveFile(localHta, oldHta);
+            fso.CopyFile(newHta, localHta);
+            var sh = new ActiveXObject("WScript.Shell");
+            sh.Run('"' + localHta + '"', 1, false);
+            window.close();
+            return true;
+        }
+    } catch(e) {}
+    return false;
+}
+
+function _syncVitDOM(eV) {
+    var el = document.getElementById("vit_sube");
+    if (el) {
+        var txt = el.value.trim().replace(/\./g, "").replace(/,/g, ".");
+        if (txt === "") eV.val = 0;
+        else {
+            var v = parseFloat(txt);
+            if (!isNaN(v) && v > 0) eV.val = v;
+        }
+    }
+}
+
+function CleanPath(p) {
+    if (!p) return "";
+    var s = p.replace(/^\s+|\s+$/g, "");
+    s = s.replace(/^["']+|["']+$/g, "").replace(/^\s+|\s+$/g, "");
+    s = s.replace(/[\\\/]+$/, "");
+    return s;
+}
+
+function ReadCentralPath() {
+    try {
+        if (fso && fso.FileExists(G_CENTRAL_TXT)) {
+            var f = fso.OpenTextFile(G_CENTRAL_TXT, 1, false, -2);
+            var txt = f.ReadAll();
+            f.Close();
+            txt = txt.replace(/^\uFEFF/, "");
+            var lines = txt.replace(/\r/g, "").split("\n");
+            for (var i = 0; i < lines.length; i++) {
+                var l = CleanPath(lines[i]);
+                if (l !== "") return l;
+            }
+        }
+    } catch(e) {}
+    return "";
+}
+
+function WriteCentralPath(p) {
+    try {
+        var clean = CleanPath(p);
+        var f = fso.CreateTextFile(G_CENTRAL_TXT, true, false);
+        f.WriteLine(clean);
+        f.Close();
+        return true;
+    } catch(e) { return false; }
+}
+
+function SaveCentralPathBtn() {
+    var p = document.getElementById("txtSF").value;
+    p = CleanPath(p);
+    if (p === "") { alert("Lutfen bir klasor yolu girin!"); return; }
+    try { if (!fso.FolderExists(p)) fso.CreateFolder(p); } catch(e) {}
+    WriteCentralPath(p);
+    g_shared = p;
+    SaveLocalCfg();
+    alert("Dosya yolu basariyla kaydedildi:\n" + p);
+}
+
+function GetLocalCfgPath() {
+    var sh = new ActiveXObject("WScript.Shell");
+    var ad = sh.ExpandEnvironmentStrings("%APPDATA%");
+    if (!fso.FolderExists(ad + "\\KasaProgrami")) fso.CreateFolder(ad + "\\KasaProgrami");
+    return ad + "\\KasaProgrami\\kasa_local.txt";
+}
+
+function LoadLocalCfg() {
+    g_curUser = ""; g_showOthers = false; g_shared = ""; g_subeTab = "TL"; g_subeDovizVisible = false;
+    var p = GetLocalCfgPath();
+    if (!fso.FileExists(p)) return;
+    try {
+        var f = fso.OpenTextFile(p, 1, false, -2); var txt = f.ReadAll(); f.Close();
+        txt = txt.replace(/^\uFEFF/, "");
+        var lines = txt.replace(/\r/g, "").split("\n");
+        if(lines.length >= 1) g_shared = CleanPath(lines[0]);
+        if(lines.length >= 2) g_curUser = lines[1].trim();
+        if(lines.length >= 3) g_showOthers = (lines[2].trim() === "true");
+        if(lines.length >= 4 && lines[3].trim() !== "") g_subeTab = lines[3].trim();
+        if(lines.length >= 5) g_subeDovizVisible = (lines[4].trim() === "true");
+    } catch(e) {}
+}
+
+function SaveLocalCfg() {
+    try {
+        var f = fso.CreateTextFile(GetLocalCfgPath(), true, false);
+        f.WriteLine(g_shared); f.WriteLine(g_curUser); f.WriteLine(g_showOthers ? "true" : "false");
+        f.WriteLine(g_subeTab); f.WriteLine(g_subeDovizVisible ? "true" : "false");
+        f.Close();
+    } catch(e) {}
+}
+
+function DiscoverPersonsFromFolder() {
+    var found = [];
+    try {
+        if (!fso.FolderExists(g_shared)) return found;
+        var fld = fso.GetFolder(g_shared);
+        var fc = new Enumerator(fld.Files);
+        for (; !fc.atEnd(); fc.moveNext()) {
+            var fn = fc.item().Name;
+            var m = fn.match(/^kasa_(.+)\.txt$/i);
+            if (m) {
+                var nm = m[1];
+                var low = nm.toLowerCase();
+                if (low !== "config" && low !== "lock" && low !== "lock_pwd" && low !== "day_state" && low !== "active" && low !== "doviz" && low !== "dosya_yolu" && low !== "local" && low !== "sicil" && low !== "mailler" && low !== "notlar") {
+                    found.push(nm);
+                }
+            }
+        }
+    } catch(e) {}
+    return found;
+}
+
+function AutoDetectOrSetUser() {
+    if (g_curUser !== "") {
+        for (var i = 0; i < g_pCnt; i++) if (g_persons[i].toLowerCase() === g_curUser.toLowerCase()) return;
+    }
+
+    var winUser = "";
+    try {
+        var wnet = new ActiveXObject("WScript.Network");
+        winUser = (wnet.UserName || "").toLowerCase();
+    } catch(e) {}
+    
+    var matched = false;
+    if (winUser !== "") {
+        for (var i = 0; i < g_pCnt; i++) {
+            var p = g_persons[i].toLowerCase();
+            if (winUser === p || winUser.indexOf(p) !== -1 || p.indexOf(winUser) !== -1) {
+                g_curUser = g_persons[i];
+                matched = true;
+                break;
+            }
+        }
+    }
+    
+    if (!matched && g_pCnt > 0) {
+        var promptMsg = "Bu bilgisayari kullanan personeli secin:\n(" + g_persons.join(", ") + ")";
+        var secim = prompt(promptMsg, g_persons.length > 1 ? g_persons[1] : g_persons[0]);
+        if (secim) {
+            for (var j = 0; j < g_pCnt; j++) {
+                if (g_persons[j].toLowerCase() === secim.trim().toLowerCase()) {
+                    g_curUser = g_persons[j];
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if (!matched) g_curUser = g_persons[0];
+    }
+    
+    g_showOthers = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    SaveLocalCfg();
+}
+
+function EnsurePersonFilesExist() {
+    for (var i = 0; i < g_pCnt; i++) {
+        var nm = g_persons[i];
+        var fp = KF(nm);
+        if (!fso.FileExists(fp)) {
+            try { SaveCounts(nm, [0,0,0,0,0,0,0], {val:0}); } catch(e) {}
+        }
+    }
+}
+
+function ResolveSharedFolder() {
+    var cPath = ReadCentralPath();
+    if (cPath !== "") {
+        if (cPath.toLowerCase().indexOf(".txt") > 0 && fso.FileExists(cPath)) cPath = fso.GetParentFolderName(cPath);
+        if (fso.FolderExists(cPath)) return cPath;
+    }
+    if (g_shared !== "") {
+        var lPath = g_shared;
+        if (lPath.toLowerCase().indexOf(".txt") > 0 && fso.FileExists(lPath)) lPath = fso.GetParentFolderName(lPath);
+        if (fso.FolderExists(lPath)) return lPath;
+    }
+    if (fso.FolderExists(G_DEFAULT_DIR)) return G_DEFAULT_DIR;
+    return "";
+}
+
+function Init() {
+    try { fso = new ActiveXObject("Scripting.FileSystemObject"); } catch(e) { alert("ActiveX izin verilmedi!"); return; }
+    g_shared = ""; g_pCnt = 0; g_timerOn = false;
+    if (CheckForUpdates()) return;
+    
+    LoadLocalCfg();
+    var resolved = ResolveSharedFolder();
+    
+    if (resolved !== "") {
+        g_shared = resolved;
+        g_cfgPath = g_shared + "\\kasa_config.txt";
+        SaveLocalCfg();
+        if (fso.FileExists(g_cfgPath)) {
+            if (LoadConfig()) {
+                InitMySicil();
+                LoadSicils();
+                EnsurePersonFilesExist();
+                ShowMain();
+                StartTimer();
+                return;
+            }
+        }
+        var disc = DiscoverPersonsFromFolder();
+        if (disc.length > 0) {
+            var hasE = false;
+            for (var d = 0; d < disc.length; d++) {
+                if (disc[d].toLowerCase() === "erhan") {
+                    hasE = true;
+                    var tmp = disc[0]; disc[0] = disc[d]; disc[d] = tmp;
+                    break;
+                }
+            }
+            if (!hasE) disc.unshift("Erhan");
+            g_persons = disc; g_pCnt = g_persons.length; g_ERHAN = g_persons[0];
+            SaveConfig(); AutoDetectOrSetUser(); EnsurePersonFilesExist(); ShowMain(); StartTimer();
+            return;
+        }
+        if (!fso.FileExists(g_cfgPath)) {
+            g_persons = ["Erhan"]; g_pCnt = 1; g_ERHAN = "Erhan";
+            SaveConfig(); AutoDetectOrSetUser(); EnsurePersonFilesExist(); ShowMain(); StartTimer();
+            return;
+        } else {
+            alert("Ağdaki kasa_config.txt okunamadı. Veri kaybını önlemek için config sıfırlanmadı. Ağ bağlantısını kontrol edin.");
+            return;
+        }
+    }
+    StartSetup();
+}
+
+function LoadConfig() {
+    try {
+        var f = fso.OpenTextFile(g_cfgPath, 1, false, -2);
+        var txt = f.ReadAll(); f.Close();
+        txt = txt.replace(/^\uFEFF/, "");
+        var lines = txt.replace(/\r/g, "").split("\n");
+        if (lines.length < 1) return false;
+        
+        var pLine = lines[0].trim();
+        var rawPersons = [];
+        if (pLine.indexOf("\\") >= 0 || pLine.indexOf(":") === 1) {
+            if (lines.length >= 2) rawPersons = lines[1].split(",");
+            g_adminPwd = "4321";
+            for(var k=2; k<lines.length; k++) {
+                var tk = lines[k].trim();
+                if(tk !== "true" && tk !== "false" && tk !== "") { g_adminPwd = DecodePwd(tk); break; }
+            }
+        } else {
+            rawPersons = lines[0].split(",");
+            g_adminPwd = (lines.length >= 2 && lines[1].trim() !== "") ? DecodePwd(lines[1].trim()) : "4321";
+        }
+        
+        g_persons = [];
+        for (var i = 0; i < rawPersons.length; i++) {
+            var nm = rawPersons[i].trim();
+            if (nm !== "") g_persons.push(nm);
+        }
+        g_pCnt = g_persons.length;
+        if (g_pCnt === 0) return false;
+        
+        g_ERHAN = g_persons[0];
+        AutoDetectOrSetUser();
+        return true;
+    } catch(e) { return false; }
+}
+
+function SaveConfig() {
+    try { EnsureDF(); var f = fso.CreateTextFile(g_cfgPath, true, false); f.WriteLine(g_persons.join(",")); f.WriteLine(EncodePwd(g_adminPwd)); f.Close(); } catch(e) { alert("Ayar dosyasi kaydedilemedi: " + e.message); }
+}
+
+function GetLockPwd() {
+    try {
+        var fp = DF() + "\\kasa_lock_pwd.txt";
+        if (fso.FileExists(fp)) {
+            var f = fso.OpenTextFile(fp, 1, false, -2); var txt = f.ReadAll(); f.Close();
+            txt = txt.replace(/^\uFEFF/, "").trim();
+            if(txt !== "") return DecodePwd(txt);
+        }
+    } catch(e) {}
+    return "4321";
+}
+
+function SetLockPwd(pwd) {
+    try { var fp = DF() + "\\kasa_lock_pwd.txt"; var f = fso.CreateTextFile(fp, true, false); f.WriteLine(EncodePwd(pwd)); f.Close(); } catch(e) {}
+}
+
+function StartSetup() { g_spArr = [g_ERHAN]; g_spCnt = 1; document.getElementById("divPwdChange").className="hidden"; ShowSetup(true); }
+function ShowSetup(isInit) {
+    if (g_timerOn) { window.clearInterval(g_timer); g_timerOn = false; }
+    if (isInit) { g_spCnt = 1; g_spArr = [g_ERHAN]; document.getElementById("divPwdChange").className="hidden"; }
+    else { document.getElementById("divPwdChange").className=""; }
+    document.getElementById("divSetup").className = "";
+    document.getElementById("divMain").className = "hidden";
+    document.getElementById("divModal").className = "hidden";
+    document.getElementById("txtP2").value = ""; document.getElementById("txtP3").value = ""; document.getElementById("txtPwd").value = "";
+    if (g_shared !== "") document.getElementById("txtSF").value = g_shared;
+    RenderChips();
+}
+function CancelSetup() {
+    if (g_shared === "") { alert("Ilk kurulumda ayarlari iptal edemezsiniz, lutfen bir veri klasoru secin."); return; }
+    document.getElementById("divSetup").className = "hidden";
+    document.getElementById("divMain").className = "";
+}
+function RenderChips() {
+    var html = "";
+    for (var i = 0; i < g_spCnt; i++) {
+        var nm = g_spArr[i];
+        var isEC = (i === 0);
+        var cls = isEC ? "chip ec" : "chip";
+        html += "<span class='" + cls + "'>" + nm + (isEC ? " (Ana Kasa)" : "");
+        html += " <input type='text' value='" + GetSicilOf(nm) + "' placeholder='Sicil no...' style='width:60px;margin-left:8px;padding:2px 4px;border:none;border-bottom:1px solid rgba(0,0,0,0.3);background:transparent;color:inherit;font-size:11px;' onblur='UpdateSicil(\"" + nm + "\", this.value)'>";
+        html += " <span class='crm' onclick='removePerson(" + i + ")'>x</span></span>";
+    }
+    document.getElementById("divChips").innerHTML = html;
+}
+
+function UpdateSicil(nm, sVal) {
+    sVal = sVal.trim();
+    for (var k in g_sicils) {
+        if (g_sicils[k].toLowerCase() === nm.toLowerCase()) {
+            delete g_sicils[k];
+        }
+    }
+    if (sVal !== "") g_sicils[sVal] = nm;
+    SaveSicils();
+}
+function AddPerson() {
+    var nm = document.getElementById("txtNP").value.trim();
+    if (nm === "") return;
+    if (!/^[a-zA-Z0-9 ğüşöçıİĞÜŞÖÇI]+$/.test(nm)) { alert("Lutfen kisi adinda ozel karakter kullanmayin (Sadece harf ve rakam)!"); return; }
+    for (var i = 0; i < g_spCnt; i++) if (g_spArr[i].toLowerCase() === nm.toLowerCase()) { alert("Zaten listede var!"); return; }
+    g_spArr.push(nm); g_spCnt++; document.getElementById("txtNP").value = ""; RenderChips();
+}
+function removePerson(idx) {
+    if (idx === 0) { 
+        var n = prompt("Ana Kasa ismini degistirin:", g_spArr[0]); 
+        if (n !== null && n.trim() !== "") { g_spArr[0] = n.trim(); RenderChips(); } 
+        return; 
+    }
+    g_spArr.splice(idx, 1); g_spCnt--; RenderChips();
+}
+function BrowseFolder() {
+    try {
+        var sh = new ActiveXObject("Shell.Application");
+        var fl = sh.BrowseForFolder(0, "Klasor secin:", 0);
+        if (fl && fl.Self) document.getElementById("txtSF").value = fl.Self.Path;
+    } catch(e) {}
+}
+function CheckAdminSave() {
+    var typed = document.getElementById("txtPwd").value;
+    var expected = (g_adminPwd === "") ? "4321" : g_adminPwd;
+    if (typed === expected || typed === GetLockPwd()) { 
+        var p2 = document.getElementById("txtP2").value;
+        var p3 = document.getElementById("txtP3").value;
+        if (p2 !== "") {
+            if(p2 !== p3) { alert("Yeni sifreler uyusmuyor!"); return; }
+            g_adminPwd = p2;
+            SetLockPwd(p2);
+        }
+        FinishSetup(); 
+    } else { alert("Hatali mevcut sifre!"); }
+}
+function FinishSetup() {
+    var sf = CleanPath(document.getElementById("txtSF").value);
+    if (sf === "") { alert("Klasor yolu girin!"); return; }
+    if (g_spCnt < 1) { alert("En az bir kisi ekleyin!"); return; }
+    try { if (!fso.FolderExists(sf)) fso.CreateFolder(sf); } catch(e) { alert("Klasor olusturulamadi: " + sf); return; }
+    
+    g_shared = sf; g_persons = g_spArr.slice(); g_pCnt = g_persons.length;
+    g_ERHAN = g_persons[0]; g_cfgPath = g_shared + "\\kasa_config.txt";
+    
+    AutoDetectOrSetUser(); WriteCentralPath(sf); SaveLocalCfg(); SaveConfig();
+    EnsurePersonFilesExist(); ShowMain(); if(!g_timerOn) StartTimer();
+}
+function ShowSettings() { g_spArr = g_persons.slice(); g_spCnt = g_spArr.length; ShowSetup(false); }
+
+function IsLocked() {
+    try {
+        var fp = DF() + "\\kasa_lock.txt";
+        if (fso.FileExists(fp)) {
+            var f = fso.OpenTextFile(fp, 1, false, -2); var txt = f.ReadAll(); f.Close();
+            return txt.replace(/^\uFEFF/, "").trim() === "true";
+        }
+    } catch(e) {}
+    return false;
+}
+
+function ToggleLock() {
+    var L = IsLocked();
+    var islem = L ? "ACMAK" : "KILITLEMEK";
+    var pwd = prompt("Tum sistemi " + islem + " icin sifreyi girin:", "");
+    if (pwd === null) return; 
+    var expected = (g_adminPwd === "") ? "4321" : g_adminPwd;
+    if (pwd !== expected && pwd !== GetLockPwd()) { alert("Hatali sifre!"); return; }
+
+    try {
+        var fp = DF() + "\\kasa_lock.txt";
+        var f = fso.CreateTextFile(fp, true, false); f.WriteLine(!L ? "true" : "false"); f.Close();
+    } catch(e) {}
+    ShowTab(g_activeTab, false); BuildTabs();
+    BuildHeaderUser();
+}
+
+function BuildHeaderUser() {
+    var html = "<select onchange='ChangeUser(this.value)' style='margin-left:10px; padding:4px 8px; border-radius:4px; font-weight:bold; color:#004080; border:1px solid #ccc; cursor:pointer;'>";
+    for(var i=0; i<g_pCnt; i++) {
+        var isSel = (g_persons[i].toLowerCase()===g_curUser.toLowerCase());
+        html += "<option value='" + g_persons[i] + "' " + (isSel?"selected":"") + ">" + g_persons[i] + "</option>";
+    }
+    html += "</select>";
+    if (g_curUser.toLowerCase() === g_ERHAN.toLowerCase()) {
+        var lck = IsLocked();
+        if (lck) html += "<button class='bhdr' style='color:#c53030;font-weight:bold;margin-left:20px;padding:4px 10px;' onclick='ToggleLock()'>&#128274; Kilitli</button>";
+        else html += "<button class='bhdr' style='color:#2c7a7b;font-weight:bold;margin-left:20px;padding:4px 10px;' onclick='ToggleLock()'>&#128275; Acik</button>";
+    }
+    var lbl = document.getElementById("lblUser");
+    lbl.innerHTML = html;
+    lbl.style.display = "flex";
+    lbl.style.alignItems = "center";
+    
+    var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    var btnM = document.getElementById("btnIslemler");
+    if (btnM) btnM.style.display = isE ? "inline-block" : "none";
+    if (!isE) {
+        var tm = document.getElementById("topMenuBtns");
+        if (tm) tm.style.display = "none";
+    }
+}
+
+function ChangeUser(nm) {
+    if(!nm) return;
+    if (g_curUser.toLowerCase() !== nm.toLowerCase()) {
+        if (nm.toLowerCase() === g_ERHAN.toLowerCase()) {
+            var p = prompt("Ana Kasa yetkisi için şifre giriniz:", "");
+            if (p === null) {
+                BuildHeaderUser();
+                return;
+            }
+            if (p !== g_adminPwd && p !== GetLockPwd()) {
+                alert("Hatalı şifre!");
+                BuildHeaderUser();
+                return;
+            }
+        }
+        g_curUser = nm;
+        g_showOthers = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+        SaveLocalCfg();
+    }
+    ShowMain();
+}
+
+function DF() { return g_shared; }
+function KF(nm) { return DF() + "\\kasa_" + nm + ".txt"; }
+function P2(n) { return n < 10 ? "0" + n : "" + n; }
+function TF() { var d = new Date(); return DF() + "\\transfers_" + d.getFullYear() + P2(d.getMonth()+1) + P2(d.getDate()) + ".txt"; }
+function TS() { var d = new Date(); return P2(d.getHours()) + ":" + P2(d.getMinutes()) + ":" + P2(d.getSeconds()); }
+function DS() { var d = new Date(); return d.getFullYear() + P2(d.getMonth()+1) + P2(d.getDate()); }
+function SID(nm) { return nm.replace(/ /g, "_").replace(/'/g, "_"); }
+function EnsureDF() { try { if (!fso.FolderExists(g_shared)) fso.CreateFolder(g_shared); } catch(e) {} }
+function GetDayState() { try { var fp = DF() + "\\kasa_day_state.txt"; if (fso.FileExists(fp)) { var f = fso.OpenTextFile(fp, 1, false, -2); var txt = f.ReadAll(); f.Close(); return txt.replace(/^\uFEFF/, "").trim(); } } catch(e) {} return "SONU"; }
+function SetDayState(st) { try { EnsureDF(); var fp = DF() + "\\kasa_day_state.txt"; var f = fso.CreateTextFile(fp, true, false); f.WriteLine(st); f.Close(); } catch(e) {} }
+function GetActiveUsers() { var arr = []; try { var fp = DF() + "\\kasa_active.txt"; if (fso.FileExists(fp)) { var f = fso.OpenTextFile(fp, 1, false, -2); var txt = f.ReadAll(); f.Close(); txt = txt.replace(/^\uFEFF/, ""); var pts = txt.split(","); for(var i=0; i<pts.length; i++) if(pts[i].trim()!=="") arr.push(pts[i].trim().toLowerCase()); } } catch(e) {} return arr; }
+function SetActiveUsers(arr) { try { EnsureDF(); var fp = DF() + "\\kasa_active.txt"; var f = fso.CreateTextFile(fp, true, false); f.WriteLine(arr.join(",")); f.Close(); } catch(e) {} }
+
+function ShowMain() {
+    document.getElementById("divSetup").className = "hidden";
+    document.getElementById("divMain").className = "";
+    BuildHeaderUser();
+    EnsureDF(); BuildTabs(); g_activeTab = g_curUser; ShowTab(g_curUser, false);
+}
+
+function BuildTabs() {
+    var html = "";
+    html += getTabHtml(g_curUser);
+    html += getTabHtml("Doviz");
+    html += getTabHtml("Arsiv");
+    
+    var btnText = g_showOthers ? "[ - ] Diger Kasalar" : "[ + ] Diger Kasalar";
+    html += "<button class='tbn tbo' onclick='ToggleOthers()'>" + btnText + "</button>";
+    
+    if (g_showOthers) {
+        var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+        if (!isE) {
+            html += getTabHtml(g_ERHAN);
+        }
+        
+        var actU = GetActiveUsers();
+        for (var i = 0; i < g_pCnt; i++) {
+            var nm = g_persons[i];
+            if (nm.toLowerCase() === g_ERHAN.toLowerCase() || nm.toLowerCase() === g_curUser.toLowerCase()) continue;
+            var ct = [0,0,0,0,0,0,0]; LoadCounts(nm, ct, null);
+            var pt = GetTotal(ct);
+            if (pt > 0 || (actU.indexOf(nm.toLowerCase()) !== -1)) html += getTabHtml(nm);
+        }
+    }
+    
+    html += "<div style='margin-left:auto; display:flex; align-items:center; padding-right:15px; font-size:12px; color:#888; font-weight:bold; font-family:Consolas,monospace;'>v" + G_APP_VERSION + "</div>";
+    document.getElementById("divTabs").innerHTML = html;
+}
+
+function getTabHtml(nm) {
+    var isE = (nm.toLowerCase() === g_ERHAN.toLowerCase());
+    var isD = (nm === "Doviz"); var isA = (nm === "Arsiv");
+    var cls = isE ? "tbn te" : (isD || isA ? "tbn" : "tbn");
+    var icn = isE ? "&#9632;" : (isD ? "&#9632;" : (isA ? "&#9632;" : "&#9632;"));
+    var act = (nm.toLowerCase() === g_activeTab.toLowerCase()) ? "active" : "";
+    return "<button class='" + cls + (act ? " " + act : "") + "' id='tb_" + SID(nm) + "' onclick='ShowTab(\"" + nm + "\", false)'>" + icn + " " + nm + "</button>";
+}
+
+function ToggleOthers() { g_showOthers = !g_showOthers; SaveLocalCfg(); BuildTabs(); SetActiveTab(g_activeTab); }
+function SetActiveTab(nm) {
+    var tabs = document.getElementById("divTabs").getElementsByTagName("button");
+    for (var i=0; i<tabs.length; i++) {
+        var tb = tabs[i]; tb.className = tb.className.replace(" active", "");
+        if (tb.id === "tb_" + SID(nm)) tb.className += " active";
+    }
+}
+
+function ShowTab(nm, isTick) {
+    g_activeTab = nm; SetActiveTab(nm);
+    
+    if (isTick) {
+        if (nm === "Doviz") {
+            var elLD = document.getElementById("d_doviz_log"); if (elLD) elLD.innerHTML = RenderDovizLog();
+        } else if (nm !== "Arsiv") {
+            var elL = document.getElementById("d_log"); 
+            if (elL) elL.innerHTML = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? RenderLog("") : RenderLog(nm);
+            
+            var elO = document.getElementById("d_others"); 
+            if (elO) elO.innerHTML = RenderOthers();
+            
+            var elN = document.getElementById("d_notes");
+            if (elN) {
+                var actN = document.activeElement;
+                if (!actN || actN.id !== "txtNewNote") elN.innerHTML = RenderNotesInner();
+            }
+            
+            var elS = document.getElementById("d_sube_content");
+            if (elS) {
+                var act = document.activeElement; var isFoc = (act && act.id === "vit_sube");
+                var oldV = document.getElementById("vit_sube") ? document.getElementById("vit_sube").value : "";
+                elS.innerHTML = RenderSubeContent();
+                var nV = document.getElementById("vit_sube");
+                if (nV) { nV.value = oldV; if(isFoc) nV.focus(); if (g_subeTab === "TL") calcLine("sube", -1); }
+            }
+        }
+    } else {
+        if (nm === "Doviz") {
+            document.getElementById("divContent").innerHTML = RenderDoviz();
+        } else if (nm === "Arsiv") {
+            document.getElementById("divContent").innerHTML = RenderArchive();
+        } else {
+            document.getElementById("divContent").innerHTML = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? RenderErhan() : RenderPerson(nm);
+        }
+    }
+    SetStatus("Son guncelleme: " + TS());
+}
+
+function RenderPerson(nm) {
+    var ct = [0,0,0,0,0,0,0], vit = {val:0}, meta = {editor:"", time:""}; LoadCounts(nm, ct, vit, meta);
+    var isMe = (nm.toLowerCase() === g_curUser.toLowerCase());
+    var isErhan = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    var lck = IsLocked();
+    var canEdit = (isMe || isErhan) && !lck;
+    var pfx = SID(nm);
+    
+    var editorDisplay = "";
+    if (meta.editor) {
+        var editorName = GetNameOfSicil(meta.editor);
+        editorDisplay = "<div style='text-align:center;font-size:11px;color:#666;margin-top:8px;'>Son Duzenleyen: <b>" + editorName + "</b>" + (meta.time ? " ("+meta.time+")" : "") + "</div>";
+    }
+    
+    var html = "<div style='margin-right:15px;'>";
+    html += "<div class='card' style='margin-right:0;'><div class='ctitle'>&#9632; " + nm + " - Kasa (TL)";
+    html += canEdit ? "<span style='font-size:11px;color:#cc0000'>Duzenlenebilir</span>" : "<span style='font-size:11px;color:#666666'>Salt Okunur" + (lck ? " (Kilitli)" : "") + "</span>";
+    html += "</div><div id='d_mykasa'>" + RenderDT(pfx, ct, canEdit, null, false) + editorDisplay + "</div>";
+    html += "</div>";
+    
+    html += "<div class='card' style='margin-right:0;min-width:280px;'><div class='ctitle' style='font-size:13px'>Gunluk Transferler (TL)</div><div id='d_log'>" + RenderLog(nm) + "</div></div>";
+    html += "</div>";
+    
+    html += "<div class='card' style='margin-right:0;min-width:320px;max-width:320px'><div class='ctitle'>&#9632; Toplam Sube Kasa Dokumu (" + g_subeTab + ")</div><div id='d_sube'>" + RenderLeftColumn() + "</div></div>";
+    return html;
+}
+
+function RenderErhan() {
+    var eC = [0,0,0,0,0,0,0], meta = {editor:"", time:""}; LoadCounts(g_ERHAN, eC, null, meta);
+    var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    var lck = IsLocked();
+    var canEditE = isE && !lck;
+    var pfx = SID(g_ERHAN);
+    var st = GetDayState();
+    var isGunSonu = (st === "SONU");
+    
+    var editorDisplay = "";
+    if (meta.editor) {
+        var editorName = GetNameOfSicil(meta.editor);
+        editorDisplay = "<div style='text-align:center;font-size:11px;color:#666;margin-top:8px;'>Son Duzenleyen: <b>" + editorName + "</b>" + (meta.time ? " ("+meta.time+")" : "") + "</div>";
+    }
+    
+    var html = "";
+    
+    // 1. Sütun (EN SOL): Toplam Şube Kasa Dökümü
+    html += "<div style='margin-right:15px;'>";
+    html += "<div class='card' style='margin-right:0;min-width:320px;max-width:320px'><div class='ctitle'>&#9632; Toplam Sube Kasa Dokumu (" + g_subeTab + ")</div><div id='d_sube'>" + RenderLeftColumn() + "</div>";
+    
+    // Gün sonu yapılmışsa Gün Başı butonunu buraya alıyoruz (Kilitlenmeyi önler)
+    if (isGunSonu && canEditE) {
+        html += "<div class='arow' style='margin-top:14px;'><button class='bact bgb' onclick='ShowGunBasi()' style='width:100%;padding:11px;font-size:13px;'>&#9654; Gun Basi Yap</button></div>";
+        html += "<div class='arow' style='margin-top:6px;'><button class='bact bqr' onclick='ShowAnaKasaQr()' style='width:100%;padding:9px;font-size:12px;'>QR (Ana Kasayi Mobille Esitle)</button></div>";
+    }
+    html += "</div></div>";
+
+    // 2. Sütun (ORTA): Erhan - Ana Kasa (SADECE Gün Sonu YAPILMAMIŞSA görünür)
+    if (!isGunSonu) {
+        html += "<div style='margin-right:15px;'>";
+        html += "<div class='card ec' style='margin-right:0;'><div class='ctitle'>&#9632; Erhan - Ana Kasa (TL)";
+        html += canEditE ? "<span style='font-size:11px;color:#cc0000'>Duzenlenebilir</span>" : "<span style='font-size:11px;color:#666666'>Salt Okunur" + (lck ? " (Kilitli)" : "") + " <button onclick='ChangeUser(\""+g_ERHAN+"\")' style='margin-left:10px;font-size:10px;padding:2px 6px;cursor:pointer;'>Kasa Sahibiyim (Giriş)</button></span>";
+        html += "</div>";
+        if (canEditE) html += "<div class='infonote' style='margin-bottom:10px'>Degerler onceki gun devredenidir. Duzenleyip kaydedebilirsiniz.</div>";
+        html += "<div id='d_mykasa'>" + RenderDT(pfx, eC, canEditE, null, false) + editorDisplay + "</div>";
+        if (canEditE) {
+            html += "<div class='arow'><button class='bact btfr' onclick='ShowTransfer(\"Erhan\")'>Transfer</button><button class='bact bqr' onclick='ShowAnaKasaQr()'>QR (Kasa)</button><button class='bact bgs' onclick='ConfirmGunSonu()'>Gun Sonu</button></div>";
+        }
+        html += "</div></div>";
+    }
+    
+    // 3. Sütun (SAĞ): Diğer Kasalar ve Günlük Transferler
+    html += "<div style='margin-right:15px;'>";
+    html += "<div class='card' style='margin-right:0;min-width:270px;max-width:340px'><div class='ctitle' style='font-size:13px'>Diger Kasalar (TL)</div><div id='d_others'>" + RenderOthers() + "</div></div>";
+    html += "<div class='card' style='margin-right:0;min-width:270px;max-width:340px'><div class='ctitle' style='font-size:13px'>Gunluk Transferler (TL)</div><div id='d_log'>" + RenderLog("") + "</div></div>";
+    html += "</div>";
+    
+    // 4. Sütun (EN SAĞ): Sadece Erhan'a Özel Not Alanı
+    if (isE) {
+        html += "<div>";
+        html += "<div class='card' style='margin-right:0;min-width:280px;max-width:340px;border-top:4px solid #e67300'>";
+        html += "<div class='ctitle' style='font-size:13px;color:#e67300;border-bottom-color:#e67300'>&#128221; Gunluk Notlar (Hatirlatici)</div>";
+        if (canEditE) {
+            html += "<div style='display:flex;margin-bottom:10px'>";
+            html += "<input type='text' id='txtNewNote' class='finp' style='padding:6px 8px;font-size:12px;margin-right:6px' placeholder='Not yazin...' onkeydown='if(event.keyCode==13)AddNote()'>";
+            html += "<button class='badd' style='padding:6px 10px;font-size:12px;background:#e67300;color:#fff;border-color:#e67300' onclick='AddNote()'>Ekle</button>";
+            html += "</div>";
+        }
+        html += "<div id='d_notes'>" + RenderNotesInner() + "</div>";
+        html += "</div></div>";
+    }
+    
+    return html;
+}
+
+function NF() { return DF() + "\\kasa_notlar.txt"; }
+
+function GetNowStamp() {
+    var d = new Date();
+    return P2(d.getDate()) + "." + P2(d.getMonth() + 1) + "." + d.getFullYear() + " " + TS();
+}
+
+function LoadNotes() {
+    var arr = [];
+    var fp = NF();
+    if (!fso.FileExists(fp)) return arr;
+    try {
+        var f = fso.OpenTextFile(fp, 1, false, -2);
+        var txt = f.ReadAll(); f.Close();
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, "");
+        var lines = txt.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i].trim();
+            if (ln !== "") {
+                var idx = ln.indexOf("|");
+                if (idx > 0) {
+                    arr.push({ dt: ln.substring(0, idx), text: ln.substring(idx + 1) });
+                }
+            }
+        }
+    } catch(e) {}
+    return arr;
+}
+
+function SaveNotes(arr) {
+    try {
+        EnsureDF();
+        var f = fso.CreateTextFile(NF(), true, false);
+        for (var i = 0; i < arr.length; i++) {
+            f.WriteLine(arr[i].dt + "|" + arr[i].text);
+        }
+        f.Close();
+    } catch(e) {}
+}
+
+function RenderNotesInner() {
+    var notes = LoadNotes();
+    if (notes.length === 0) return "<div class='logempty'>Kayitli not yok.</div>";
+    var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    var canEditE = isE && !IsLocked();
+    var html = "<div class='loga' style='max-height:320px'>";
+    for (var i = notes.length - 1; i >= 0; i--) {
+        var n = notes[i];
+        var safeTxt = n.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        html += "<div style='padding:6px 4px;border-bottom:1px dashed #cccccc;font-size:12px'>";
+        html += "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:3px'>";
+        html += "<span style='color:#004080;font-weight:bold;font-size:11px'>" + n.dt + "</span>";
+        if (canEditE) {
+            html += "<span>";
+            html += "<span style='cursor:pointer;color:#004080;font-size:11px;font-weight:bold;margin-right:6px' onclick='EditNote(" + i + ")'>[Duzelt]</span>";
+            html += "<span style='cursor:pointer;color:#cc0000;font-size:11px;font-weight:bold' onclick='DeleteNote(" + i + ")'>[Sil]</span>";
+            html += "</span>";
+        }
+        html += "</div>";
+        html += "<div style='color:#333333;word-break:break-word;line-height:1.4'>" + safeTxt + "</div>";
+        html += "</div>";
+    }
+    html += "</div>";
+    return html;
+}
+
+function AddNote() {
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    var el = document.getElementById("txtNewNote");
+    if (!el) return;
+    var val = el.value.trim().replace(/\|/g, "-");
+    if (val === "") return;
+    var notes = LoadNotes();
+    notes.push({ dt: GetNowStamp(), text: val });
+    SaveNotes(notes);
+    el.value = "";
+    var elN = document.getElementById("d_notes");
+    if (elN) elN.innerHTML = RenderNotesInner();
+    SetStatus("Not eklendi - " + TS());
+}
+
+function EditNote(idx) {
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    var notes = LoadNotes();
+    if (idx < 0 || idx >= notes.length) return;
+    var nVal = prompt("Notu duzenleyin:", notes[idx].text);
+    if (nVal === null) return;
+    nVal = nVal.trim().replace(/\|/g, "-");
+    if (nVal === "") return;
+    notes[idx].text = nVal;
+    notes[idx].dt = GetNowStamp();
+    SaveNotes(notes);
+    var elN = document.getElementById("d_notes");
+    if (elN) elN.innerHTML = RenderNotesInner();
+    SetStatus("Not guncellendi - " + TS());
+}
+
+function DeleteNote(idx) {
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    if (!confirm("Bu notu silmek istediginize emin misiniz?")) return;
+    var notes = LoadNotes();
+    if (idx < 0 || idx >= notes.length) return;
+    notes.splice(idx, 1);
+    SaveNotes(notes);
+    var elN = document.getElementById("d_notes");
+    if (elN) elN.innerHTML = RenderNotesInner();
+    SetStatus("Not silindi - " + TS());
+}
+
+function ToggleSubeDoviz() {
+    g_subeDovizVisible = !g_subeDovizVisible;
+    var el = document.getElementById("d_sube_doviz_btns");
+    if (el) el.style.display = g_subeDovizVisible ? "flex" : "none";
+    SaveLocalCfg();
+}
+
+function SetSubeTab(u) {
+    g_subeTab = u;
+    SaveLocalCfg();
+    ShowTab(g_activeTab, false);
+}
+
+function RenderLeftColumn() {
+    var html = "<div id='d_sube_content'>" + RenderSubeContent() + "</div>";
+    html += "<div style='margin-top:15px;text-align:center;'>";
+    html += "<button class='bhdr' onclick='ToggleSubeDoviz()' style='font-size:11px;padding:4px 8px;border:1px solid #ccc;'>&#9660; Döviz Kasaları (Göster/Gizle)</button>";
+    html += "</div>";
+    var dDisp = g_subeDovizVisible ? "flex" : "none";
+    html += "<div id='d_sube_doviz_btns' style='display:" + dDisp + "; justify-content:center; gap:8px; margin-top:10px; flex-wrap:wrap;'>";
+    
+    var tabs = ["TL", "USD", "EUR", "CHF"];
+    for(var i=0; i<tabs.length; i++) {
+        var t = tabs[i];
+        var bg = (g_subeTab === t) ? "background:#004080;color:#fff;" : "background:#fff;color:#004080;border:1px solid #004080;";
+        html += "<button class='bhdr' onclick='SetSubeTab(\"" + t + "\")' style='font-size:11px;padding:4px 12px;" + bg + "'>" + t + "</button>";
+    }
+    
+    html += "</div>";
+    return html;
+}
+
+function RenderSubeContent() {
+    if (g_subeTab === "TL") {
+        return RenderSubeInner();
+    } else {
+        var obj = LoadDoviz();
+        if (!obj || !obj[g_subeTab]) return "<div style='padding:20px;text-align:center;color:#666'>Bu döviz türünde şubede kasa bulunamadı.</div>";
+        
+        var u = g_subeTab;
+        var html = "<table class='dt'><tr><th style='text-align:left;width:35px'>Kupur</th><th style='width:15px'></th><th style='text-align:left;width:60px'>Adet</th><th style='width:15px'></th><th style='text-align:right'>Tutar ("+u+")</th></tr>";
+        
+        var denoms = []; for(var d in obj[u]) { if(obj[u].hasOwnProperty(d)) denoms.push(parseInt(d)); }
+        denoms.sort(function(a,b){return b-a;});
+        var tot = 0;
+        for (var j=0; j<denoms.length; j++) {
+            var d = denoms[j], c = obj[u][d];
+            var v = d * c;
+            tot += v;
+            html += "<tr><td style='text-align:right;font-weight:bold'>" + d + "</td><td>x</td><td><div style='text-align:center;font-weight:bold;color:#333;width:60px;display:inline-block;border:none;background:transparent;'>" + c + "</div></td><td>=</td><td style='text-align:right;font-weight:bold'>" + fmtTR(v) + "</td></tr>";
+        }
+        html += "<tr style='border-top:2px solid #004080;'><td colspan='4' style='font-weight:bold;padding-top:10px;'>TOPLAM ("+u+")</td><td style='text-align:right;font-weight:bold;padding-top:10px;'>" + fmtTR(tot) + "</td></tr>";
+        html += "</table>";
+        return html;
+    }
+}
+
+function RenderSubeInner() {
+    var grandC = [0,0,0,0,0,0,0];
+    for (var i = 0; i < g_pCnt; i++) {
+        var ct = [0,0,0,0,0,0,0]; LoadCounts(g_persons[i], ct, null);
+        for(var k=0; k<7; k++) grandC[k] += ct[k];
+    }
+    var eV = {val:0}; LoadCounts(g_ERHAN, [0,0,0,0,0,0,0], eV);
+    var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    var canEditE = isE && !IsLocked();
+    return RenderDT("sube", grandC, false, eV, canEditE);
+}
+
+function fmtTR(n) {
+    n = parseFloat(n) || 0; var ip = Math.floor(n), fc = Math.round((n-ip)*100);
+    if(fc>=100){ip++;fc=0;}
+    var s = ip.toString(), r = "", cnt = 0;
+    for(var i=s.length-1;i>=0;i--){ if(cnt>0&&cnt%3===0) r="."+r; r=s[i]+r; cnt++; }
+    return r + "," + (fc<10?"0"+fc:""+fc);
+}
+
+function fmtCnt(n) {
+    n = parseFloat(n) || 0;
+    if (n % 1 === 0) {
+        var s = n.toString(), r = "", cnt = 0;
+        for (var i = s.length - 1; i >= 0; i--) {
+            if (cnt > 0 && cnt % 3 === 0) r = "." + r;
+            r = s[i] + r; cnt++;
+        }
+        return r;
+    }
+    return fmtTR(n);
+}
+
+function RenderDT(pfx, ct, editableCounts, vitObj, editableVit) {
+    var tot = 0, bun = 0, nob = 0, html = "<table class='dt'>";
+    for (var i = 0; i < 7; i++) {
+        var c = ct[i], d = g_DENOMS[i], lt = c * d; tot += lt;
+        if (d !== 1) { var bu = Math.floor(c / g_B), rm = c % g_B; bun += bu * g_B * d; nob += rm * d; }
+        html += "<tr>";
+        if (editableCounts) html += "<td class='tdc'><input id='c_" + pfx + "_" + i + "' value='" + fmtCnt(c) + "' onfocus='this.value=this.value.replace(/\\./g,\"\");this.select();' oninput='calcLine(\"" + pfx + "\"," + i + ")' onblur='this.value=fmtCnt(parseFloat(this.value.replace(/\\./g,\"\").replace(/,/g,\".\"))||0); AutoSaveCurrent(\"" + pfx + "\");'></td>";
+        else html += "<td class='tdc' id='ro_c_" + pfx + "_" + i + "' data-raw='" + c + "' style='color:#333333;padding-right:8px'>" + fmtCnt(c) + "</td>";
+        html += "<td class='tdx'>x</td><td class='tdd'>" + d + "</td><td class='tdeq'>=</td><td class='tda' id='l_" + pfx + "_" + i + "' data-raw='" + lt + "'>" + fmtTR(lt) + "</td></tr>";
+    }
+    html += "</table><hr class='dtdiv'><div class='totals'><div class='trow tmain'><span class='tlbl'>Genel Toplam</span><span class='tval' id='tot_" + pfx + "' data-raw='" + tot + "'>" + fmtTR(tot) + "</span></div>";
+    html += "<div class='trow tnob'><span class='tlbl'>Deste Olmayan</span><span class='tval' id='nob_" + pfx + "' data-raw='" + nob + "' style='cursor:pointer' onclick='ToggleAP(\"" + pfx + "\")'>" + fmtTR(nob) + "</span></div>";
+    html += "<div class='trow tbun'><span class='tlbl'>Desteler</span><span class='tval' id='bun_" + pfx + "'>" + fmtTR(bun) + "</span></div></div>";
+    
+    if(vitObj) {
+        html += "<div class='vitbox' style='margin-bottom:0'><span>Sistem Kasa (VIT):";
+        if (editableVit) html += "&nbsp;&nbsp;<span id='vdisp_" + pfx + "' style='color:#004080;font-weight:bold;font-size:14px;'></span>";
+        else html += "&nbsp;&nbsp;<span style='color:#004080;font-weight:bold;font-size:14px;'>" + fmtTR(vitObj.val) + "</span>";
+        html += "</span><span id='vdiff_" + pfx + "'></span></div>";
+        
+        var vitDisp = "";
+        if (vitObj.val > 0) {
+            vitDisp = fmtTR(vitObj.val);
+        }
+        if (editableVit) {
+            html += "<div style='text-align:right; margin-top:4px;'>";
+            html += "<span style='cursor:pointer; font-weight:bold; color:#cc0000; font-size:16px; margin-right:4px; vertical-align:middle;' title='Eklenen gişe tutarlarını geri al' onclick='UndoOthersFromVIT(\"" + pfx + "\")'>[-]</span>";
+            html += "<span style='cursor:pointer; font-weight:bold; color:#008000; font-size:16px; margin-right:8px; vertical-align:middle;' title='Diger kasalarin toplamini ekle' onclick='AddOthersToVIT(\"" + pfx + "\")'>[+]</span>";
+            html += "<input id='vit_" + pfx + "' data-others='" + (vitObj.othersAdded || 0) + "' value='" + vitDisp + "' oninput='this.setAttribute(\"data-others\", \"0\"); calcLine(\"" + pfx + "\", -1)' onblur='this.value = fmtTR(parseFloat(this.value.replace(/\\./g,\"\").replace(/,/g,\".\"))||0); AutoSaveCurrent(\"" + pfx + "\")' style='width:120px;padding:4px 6px;text-align:right;border:1px solid #cccccc;border-radius:2px;font-family:Consolas,monospace;outline:none; vertical-align:middle;'></div>";
+        }
+        
+        if(editableVit || editableCounts) setTimeout(function(){ calcLine(pfx, -1); }, 10);
+        else {
+            var diff = tot - vitObj.val; var htmlD = ""; var col = "#333333", fw="normal";
+            if(vitObj.val > 0 || diff !== 0) {
+                if (diff > 0) { htmlD = "Fazla: +" + fmtTR(diff); col = "#008000"; fw = "bold"; }
+                else if (diff < 0) { htmlD = "Noksan: " + fmtTR(diff); col = "#cc0000"; fw = "bold"; }
+                else { htmlD = "TAM"; col = "#004080"; fw = "bold"; }
+            }
+            setTimeout(function(){ var ed=document.getElementById("vdiff_"+pfx); if(ed){ ed.innerHTML=htmlD; ed.style.color=col; ed.style.fontWeight=fw; } }, 10);
+        }
+    }
+    return html;
+}
+
+function calcLine(pfx, idx) {
+    if(idx >= 0 && document.getElementById("c_"+pfx+"_"+idx)) {
+        var ci = document.getElementById("c_"+pfx+"_"+idx), li = document.getElementById("l_"+pfx+"_"+idx);
+        if(ci && li){ var c=parseFloat(ci.value.replace(/\./g,"").replace(/,/g,"."))||0; li.innerHTML = fmtTR(c * g_DENOMS[idx]); }
+    }
+    var tot=0, bun=0, nob=0;
+    var hasInp = (document.getElementById("c_"+pfx+"_0") !== null);
+    if(hasInp) {
+        for(var i=0;i<7;i++){
+            var cx = document.getElementById("c_"+pfx+"_"+i); if(!cx) continue;
+            var c=parseFloat(cx.value.replace(/\./g,"").replace(/,/g,"."))||0, d=g_DENOMS[i]; tot += c*d;
+            if (d !== 1) { bun += Math.floor(c/g_B)*g_B*d; nob += (c%g_B)*d; }
+        }
+        var e = document.getElementById("tot_"+pfx); if(e) e.innerHTML = fmtTR(tot);
+        e = document.getElementById("bun_"+pfx); if(e) e.innerHTML = fmtTR(bun);
+        e = document.getElementById("nob_"+pfx); if(e) e.innerHTML = fmtTR(nob);
+    } else {
+        var eT = document.getElementById("tot_"+pfx);
+        if(eT) tot = parseFloat(eT.getAttribute("data-raw")) || 0;
+    }
+    
+    var elV = document.getElementById("vit_"+pfx);
+    var elD = document.getElementById("vdiff_"+pfx);
+    var elDisp = document.getElementById("vdisp_"+pfx);
+    if(elV && elD) {
+        var txtV = elV.value.trim().replace(/\./g,"").replace(/,/g,".");
+        var valV = parseFloat(txtV) || 0;
+        if(elDisp) { elDisp.innerHTML = (txtV === "") ? "" : fmtTR(valV); }
+        
+        var diff = tot - valV;
+        
+        if (!hasInp) {
+            var elCoinC = document.getElementById("ro_c_" + pfx + "_6");
+            var elCoinL = document.getElementById("l_" + pfx + "_6");
+            var eNob = document.getElementById("nob_" + pfx);
+            if (elCoinC && elCoinL && eNob && eT) {
+                var rawCoin = parseFloat(elCoinC.getAttribute("data-raw")) || 0;
+                var rawNob = parseFloat(eNob.getAttribute("data-raw")) || 0;
+                var rawTot = parseFloat(eT.getAttribute("data-raw")) || 0;
+                
+                if (txtV !== "") {
+                    var adjCoin = R(rawCoin - diff);
+                    elCoinC.innerHTML = "<span style='color:#004080;font-weight:bold' title='Banka sistemine girilecek deger'>" + fmtCnt(adjCoin) + "</span>";
+                    elCoinL.innerHTML = "<span style='color:#004080;font-weight:bold'>" + fmtTR(adjCoin) + "</span>";
+                    eNob.innerHTML = fmtTR(rawNob);
+                    eT.innerHTML = fmtTR(rawTot);
+                } else {
+                    elCoinC.innerHTML = fmtCnt(rawCoin);
+                    elCoinL.innerHTML = fmtTR(rawCoin);
+                    eNob.innerHTML = fmtTR(rawNob);
+                    eT.innerHTML = fmtTR(rawTot);
+                }
+            }
+        }
+        
+        if (txtV === "") { elD.innerHTML = ""; }
+        else {
+            var htmlD = ""; var col = "#333333", fw="normal";
+            if(valV > 0 || diff !== 0) {
+                if (diff > 0) { htmlD = "Fazla: +" + fmtTR(diff); col = "#008000"; fw = "bold"; }
+                else if (diff < 0) { htmlD = "Noksan: " + fmtTR(diff); col = "#cc0000"; fw = "bold"; }
+                else { htmlD = "TAM"; col = "#004080"; fw = "bold"; }
+            }
+            elD.innerHTML=htmlD; elD.style.color=col; elD.style.fontWeight=fw;
+        }
+    }
+}
+
+function RenderOthers() {
+    var grand = 0, html = "";
+    var gC = [0,0,0,0,0,0,0];
+    var actU = GetActiveUsers();
+    for (var i = 0; i < g_pCnt; i++) {
+        var nm = g_persons[i];
+        if (nm.toLowerCase() !== g_ERHAN.toLowerCase()) {
+            var ct = [0,0,0,0,0,0,0]; LoadCounts(nm, ct, null); 
+            var pt = R(GetTotal(ct) - (ct[6] || 0));
+            if (pt === 0 && actU.indexOf(nm.toLowerCase()) === -1 && (ct[6]||0) === 0) continue; 
+            grand = R(grand + pt);
+            
+            var tt = "<b style='color:#004080'>" + nm + " Kasasi</b><hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+            var hC = false;
+            var iBun = 0, iNob = 0;
+            for(var k=0; k<6; k++) {
+                if(ct[k]>0) { 
+                    gC[k] += ct[k];
+                    tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>"+g_DENOMS[k]+" TL:</span><b>"+fmtCnt(ct[k])+"</b></div>"; hC = true; 
+                    if(g_DENOMS[k] !== 1) { iBun += Math.floor(ct[k]/g_B)*g_B*g_DENOMS[k]; iNob += (ct[k]%g_B)*g_DENOMS[k]; }
+                    else { iNob += ct[k]*g_DENOMS[k]; }
+                }
+            }
+            if(!hC) tt += "<div style='color:#666666'>Kagit Bakiye Yok</div>";
+            tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+            tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>DP:</span><b style='color:#004080'>"+fmtTR(iBun)+"</b></div>";
+            tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>AP:</span><b style='color:#cc0000'>"+fmtTR(iNob)+"</b></div>";
+            tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'><div style='display:flex;justify-content:space-between;width:120px'><span>TOPLAM:</span><b style='color:#000000'>" + fmtTR(pt) + "</b></div>";
+            tt = tt.replace(/'/g, "&apos;");
+            
+            html += "<div class='sp' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()'><span class='spnm'>&#128188; " + nm + "</span><span class='spam'>" + fmtTR(pt) + "</span></div>";
+        }
+    }
+    
+    var grandBun = 0, grandNob = 0;
+    var tt_g = "<b style='color:#cc0000'>Tum Kasalarin Birlesimi</b><hr style='margin:4px 0;border:1px solid #cccccc;width:140px'>";
+    var hgC = false;
+    for(var k=0; k<6; k++) {
+        if(gC[k]>0) {
+            tt_g += "<div style='display:flex;justify-content:space-between;width:140px'><span>"+g_DENOMS[k]+" TL:</span><b>"+fmtCnt(gC[k])+"</b></div>";
+            hgC = true;
+            if(g_DENOMS[k] !== 1) { grandBun += Math.floor(gC[k]/g_B)*g_B*g_DENOMS[k]; grandNob += (gC[k]%g_B)*g_DENOMS[k]; }
+            else { grandNob += gC[k]*g_DENOMS[k]; }
+        }
+    }
+    if(!hgC) tt_g += "<div style='color:#666666'>Kagit Bakiye Yok</div>";
+    tt_g += "<hr style='margin:4px 0;border:1px solid #cccccc;width:140px'>";
+    tt_g += "<div style='display:flex;justify-content:space-between;width:140px'><span>DP:</span><b style='color:#004080'>"+fmtTR(grandBun)+"</b></div>";
+    tt_g += "<div style='display:flex;justify-content:space-between;width:140px'><span>AP:</span><b style='color:#cc0000'>"+fmtTR(grandNob)+"</b></div>";
+    tt_g += "<hr style='margin:4px 0;border:1px solid #cccccc;width:140px'>";
+    tt_g += "<div style='display:flex;justify-content:space-between;width:140px'><span>TOPLAM:</span><b style='color:#000000'>" + fmtTR(grand) + "</b></div>";
+    tt_g = tt_g.replace(/'/g, "&apos;");
+    
+    var totHtml = "<div class='sptot' style='cursor:help' onmouseover='ShowTT(event, \"" + tt_g + "\")' onmouseout='HideTT()'><span>TOPLAM</span><span>" + fmtTR(grand) + "</span></div>";
+    return html === "" ? "<div class='logempty'>Aktif baska kasa yok.</div>" : html + totHtml;
+}
+
+function ShowTT(e, html) {
+    var tt = document.getElementById("divTT");
+    if(!tt) {
+        tt = document.createElement("div"); tt.id = "divTT";
+        tt.style.position = "fixed"; tt.style.background = "#ffffff"; tt.style.border = "1px solid #319795";
+        tt.style.color = "#2d3748"; tt.style.padding = "10px"; tt.style.borderRadius = "8px";
+        tt.style.zIndex = "2000"; tt.style.fontSize = "13px"; tt.style.pointerEvents = "none";
+        tt.style.boxShadow = "0 4px 6px rgba(0,0,0,0.1)";
+        document.body.appendChild(tt);
+    }
+    tt.innerHTML = html; tt.className = "";
+    tt.style.left = (e.clientX - 160) + "px";
+    tt.style.top = (e.clientY + 15) + "px";
+}
+function HideTT() { document.getElementById("divTT").className = "hidden"; }
+
+function RenderLog(fp) {
+    var tf = TF(), html = "<div class='loga'>";
+    if (!fso.FileExists(tf)) return html + "<div class='logempty'>Bugun transfer yapilmadi.</div></div>";
+    try {
+        var f = fso.OpenTextFile(tf, 1, false, -2); var txt = f.ReadAll(); f.Close(); 
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, ""); 
+        var lines = txt.split("\n"), found = false;
+        for (var i = lines.length - 1; i >= 0; i--) {
+            var ln = lines[i].trim();
+            if (ln !== "") {
+                var pts = ln.split("|");
+                if (pts.length >= 3) {
+                    var ts2 = pts[0], frm = pts[1], too = pts[2], showIt = (fp === "");
+                    if (!showIt) showIt = (frm.toLowerCase() === fp.toLowerCase() || too.toLowerCase() === fp.toLowerCase());
+                    if (showIt) {
+                        found = true; var arrow = "", acol = "";
+                        if (fp !== "" && frm.toLowerCase() === fp.toLowerCase()) { arrow = "&#8594; " + too; acol = "#cc0000"; }
+                        else if (fp !== "") { arrow = "&#8592; " + frm; acol = "#45c4a0"; }
+                        else { arrow = frm + " &#8594; " + too; acol = "#c99a00"; }
+                        
+                        var totVal = 0, tr = [0,0,0,0,0,0,0], iBun = 0, iNob = 0;
+                        for (var j = 3; j < pts.length; j++) {
+                            var dp = pts[j];
+                            if (dp.indexOf(":") > 0) {
+                                var dp2 = dp.split(":");
+                                if (dp2.length >= 2) {
+                                    var v = parseFloat(dp2[1].replace(/,/g,"."));
+                                    if(v > 0) {
+                                        var d = parseInt(dp2[0]);
+                                        for(var k=0; k<7; k++) {
+                                            if(g_DENOMS[k] === d) {
+                                                totVal += (v * d);
+                                                tr[k] = v;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        
+                        var tt = "<b style='color:#004080'>Transfer Detayi</b><hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+                        for(var k=0; k<7; k++) {
+                            if(tr[k]>0) {
+                                tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>"+g_DENOMS[k]+" TL:</span><b>"+tr[k]+"</b></div>";
+                                if(g_DENOMS[k] !== 1) { iBun += Math.floor(tr[k]/g_B)*g_B*g_DENOMS[k]; iNob += (tr[k]%g_B)*g_DENOMS[k]; }
+                                else { iNob += tr[k]*g_DENOMS[k]; }
+                            }
+                        }
+                        tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+                        tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>DP:</span><b style='color:#004080'>"+fmtTR(iBun)+"</b></div>";
+                        tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>AP:</span><b style='color:#cc0000'>"+fmtTR(iNob)+"</b></div>";
+                        tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'><div style='display:flex;justify-content:space-between;width:120px'><span>TOPLAM:</span><b style='color:#000000'>" + fmtTR(totVal) + "</b></div>";
+                        tt = tt.replace(/'/g, "&apos;");
+                        
+                        var actBtns = "<span style='cursor:pointer;color:#059669;margin-left:5px;font-size:11px;font-weight:bold' onclick='ShowLogQr(" + i + ")'>[QR]</span>";
+                        if (g_curUser.toLowerCase() === g_ERHAN.toLowerCase() && !IsLocked() && GetDayState() !== "SONU") {
+                            actBtns += "<span style='cursor:pointer;color:#004080;margin-left:5px;font-size:11px;font-weight:bold' onclick='EditTransfer(" + i + ")'>[Duzelt]</span>";
+                            actBtns += "<span style='cursor:pointer;color:#cc0000;margin-left:4px;font-size:11px;font-weight:bold' onclick='DeleteTransfer(" + i + ", false)'>[Sil]</span>";
+                        }
+                        
+                        html += "<div class='loge' style='flex-wrap:wrap; padding:6px 0; border-bottom:1px dashed #e2e8f0;'>";
+                        html += "<div style='display:flex;width:100%;align-items:center; justify-content:space-between; flex-wrap:wrap;'>";
+                        html += "<div style='display:flex;align-items:center; margin-right:8px; margin-bottom:2px;'>";
+                        html += "<span class='logt' style='margin-right:8px;'>" + ts2 + "</span>";
+                        html += "<span class='loga2' style='color:" + acol + "; font-size:11px; font-weight:600;'>" + arrow + "</span>";
+                        html += "</div>";
+                        html += "<div style='display:flex;align-items:center; flex-wrap:nowrap; margin-bottom:2px;'>";
+                        html += "<span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='document.getElementById(\"det_" + i + "\").className = document.getElementById(\"det_" + i + "\").className===\"\"?\"hidden\":\"\"'>" + fmtTR(totVal) + " TL <span style='font-size:10px;color:#888'>&#9660;</span></span>";
+                        if (actBtns !== "") {
+                            html += "<span style='white-space:nowrap;'>" + actBtns + "</span>";
+                        }
+                        html += "</div></div>";
+                        html += "<div id='det_" + i + "' class='hidden' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div>";
+                        html += "</div>";
+                    }
+                }
+            }
+        }
+        if (!found) html += "<div class='logempty'>Ilgili transfer yok.</div>";
+    } catch(e) {}
+    return html + "</div>";
+}
+
+function LoadCounts(nm, ct, vit, meta) {
+    for (var i = 0; i < 7; i++) ct[i] = 0; if (vit) vit.val = 0;
+    if (meta) { meta.editor = ""; meta.time = ""; }
+    var fp = KF(nm);
+    if (!fso.FileExists(fp)) return;
+    
+    try {
+        var f = fso.OpenTextFile(fp, 1, false, -2); var txt = f.ReadAll(); f.Close(); 
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, ""); 
+        if (txt.trim() === "") return;
+        var lines = txt.split("\n");
+        for (var j = 0; j < lines.length; j++) {
+            var ln = lines[j].trim();
+            if (ln.indexOf("VIT=") === 0 && vit) { 
+                var p = ln.substring(4).trim().split("|");
+                vit.val = parseFloat(p[0]) || 0; 
+                vit.othersAdded = parseFloat(p[1]) || 0;
+                continue; 
+            }
+            if (ln.indexOf("EDITOR=") === 0 && meta) {
+                meta.editor = ln.substring(7).trim();
+                continue;
+            }
+            if (ln.indexOf("TIME=") === 0 && meta) {
+                meta.time = ln.substring(5).trim();
+                continue;
+            }
+            if (ln.indexOf("=") > 0) {
+                var pts = ln.split("=");
+                if (pts.length >= 2) {
+                    var dv = parseInt(pts[0].replace(/[^0-9]/g, "").trim());
+                    var cv = parseFloat(pts[1].trim().replace(/,/g,"."));
+                    if (!isNaN(dv) && !isNaN(cv)) { 
+                        for (var k = 0; k < 7; k++) if (g_DENOMS[k] === dv) { ct[k] = cv; break; } 
+                    }
+                }
+            }
+        }
+    } catch(e) {}
+}
+
+function SaveCounts(nm, ct, vit) {
+    try { 
+        EnsureDF(); 
+        var f = fso.CreateTextFile(KF(nm), true, false); 
+        for (var i = 0; i < 7; i++) f.WriteLine(g_DENOMS[i] + "=" + ct[i].toString().replace(".", ",")); 
+        if (vit) {
+            var str = "VIT=" + vit.val;
+            if (vit.othersAdded) str += "|" + vit.othersAdded;
+            f.WriteLine(str);
+        }
+        f.WriteLine("EDITOR=" + g_mySicil);
+        f.WriteLine("TIME=" + TS());
+        f.Close(); 
+    } catch(e) { alert("Dosya yazma hatasi (Baska bir pc kayit yapiyor olabilir):\n" + e.message); }
+}
+
+function GetTotal(ct) { var t = 0; for (var i = 0; i < 7; i++) t += ct[i] * g_DENOMS[i]; return t; }
+
+function ReadInputs(pfx, ct, vit) {
+    var checkEl = document.getElementById("c_" + pfx + "_0");
+    if (!checkEl) return false; 
+    
+    for (var i = 0; i < 7; i++) { 
+        var el = document.getElementById("c_" + pfx + "_" + i); 
+        ct[i] = el ? (parseFloat(el.value.trim().replace(/\./g,"").replace(/,/g,".")) || 0) : 0;
+    }
+    if(vit) { 
+        var elV = document.getElementById("vit_" + pfx); 
+        vit.val = elV ? (parseFloat(elV.value.trim().replace(/\./g,"").replace(/,/g,".")) || 0) : 0; 
+    }
+    return true;
+}
+
+function SaveKasa(nm) { 
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    if (GetDayState() === "SONU" && !confirm("Dikkat: Sistem henüz GÜN SONU durumunda. Yine de kaydetmek istiyor musunuz?")) return;
+    var ct = [0,0,0,0,0,0,0], vit={val:0}; 
+    if (!ReadInputs(SID(nm), ct, vit)) return;
+    SaveCounts(nm, ct, vit); 
+    SetStatus("Kaydedildi: " + nm + " - " + TS()); 
+    ShowTab(nm, false); BuildTabs(); 
+}
+
+function SaveErhan() { 
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    if (GetDayState() === "SONU" && !confirm("Dikkat: Sistem henüz GÜN SONU durumunda. Yine de kaydetmek istiyor musunuz?")) return;
+    var eC = [0,0,0,0,0,0,0], eV={val:0, othersAdded:0}; 
+    if (!ReadInputs(SID(g_ERHAN), eC, null)) return;
+    var elV = document.getElementById("vit_sube"); 
+    if(elV) {
+        eV.val = parseFloat(elV.value.trim().replace(/\./g,"").replace(/,/g,".")) || 0;
+        eV.othersAdded = parseFloat(elV.getAttribute("data-others")) || 0;
+    }
+    SaveCounts(g_ERHAN, eC, eV); 
+    SetStatus("Erhan kasasi kaydedildi - " + TS()); 
+    ShowTab(g_ERHAN, false); BuildTabs(); 
+}
+
+function AutoSaveCurrent(pfx) {
+    if (IsLocked()) return; 
+    
+    var actualPerson = "";
+    if (pfx === "sube") {
+        actualPerson = g_ERHAN;
+    } else {
+        for (var i = 0; i < g_pCnt; i++) {
+            if (SID(g_persons[i]) === pfx) {
+                actualPerson = g_persons[i];
+                break;
+            }
+        }
+    }
+    if (actualPerson === "") actualPerson = pfx;
+    
+    var eC = [0,0,0,0,0,0,0];
+    if (!ReadInputs(SID(actualPerson), eC, null)) {
+        return; 
+    }
+    
+    var eV = null;
+    if (actualPerson.toLowerCase() === g_ERHAN.toLowerCase()) {
+        eV = {val:0, othersAdded:0};
+        var elV = document.getElementById("vit_sube"); 
+        if(elV) {
+            eV.val = parseFloat(elV.value.trim().replace(/\./g,"").replace(/,/g,".")) || 0;
+            eV.othersAdded = parseFloat(elV.getAttribute("data-others")) || 0;
+        }
+    }
+    
+    try {
+        EnsureDF();
+        var fp = KF(actualPerson);
+        var f = fso.CreateTextFile(fp, true, false); 
+        for (var i = 0; i < 7; i++) {
+            f.WriteLine(g_DENOMS[i] + "=" + eC[i].toString().replace(".", ","));
+        }
+        if (eV) {
+            var str = "VIT=" + eV.val;
+            if (eV.othersAdded) str += "|" + eV.othersAdded;
+            f.WriteLine(str);
+        }
+        f.WriteLine("EDITOR=" + g_mySicil);
+        f.WriteLine("TIME=" + TS());
+        f.Close(); 
+        SetStatus(actualPerson + " otomatik kaydedildi - " + TS());
+    } catch(e) {
+        SetStatus("Kayit hatasi - " + TS());
+    }
+}
+
+function ShowTransfer(fromNm) {
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    if (GetDayState() === "SONU") { alert("Dikkat: Sistem GÜN SONU durumunda. Transfer işlemi yapılamaz!"); return; }
+    var html = "<div class='mtitle'>Ana Kasa Transfer Isleyisi</div>";
+    html += "<div style='display:flex;margin-bottom:12px'>";
+    html += "<label style='cursor:pointer;font-weight:bold;color:#004080;margin-right:20px'><input type='radio' name='tfrType' value='SEND' checked onchange='UpdateLiveTransferQr()' style='margin-right:5px'> Diger Kasaya Gonder</label>";
+    html += "<label style='cursor:pointer;font-weight:bold;color:#cc0000'><input type='radio' name='tfrType' value='RECV' onchange='UpdateLiveTransferQr()' style='margin-right:5px'> Diger Kasadan Al</label>";
+    html += "</div>";
+    html += "<label class='mlbl'>Karsi Kasa (Islem Yapilacak Kisi)</label><select class='msel' id='tfrT'>";
+    for (var i = 0; i < g_pCnt; i++) if (g_persons[i].toLowerCase() !== g_ERHAN.toLowerCase()) html += "<option value='" + g_persons[i] + "'>" + g_persons[i] + "</option>";
+    html += "</select><label class='mlbl'>Kupurler (Adet)</label><table class='trtbl'><tr><th style='text-align:left'>Kupur</th><th>Adet</th><th>Tutar</th></tr>";
+    for (var i = 0; i < 7; i++) html += "<tr><td>" + g_DENOMS[i] + " TL</td><td><input class='trinp' id='tr_" + i + "' value='0' onfocus='this.value=this.value.replace(/\\./g,\"\");this.select();' oninput='calcTfr()' onblur='this.value=fmtCnt(parseFloat(this.value.replace(/\\./g,\"\").replace(/,/g,\".\"))||0);' ></td><td id='tra_" + i + "'>0,00</td></tr>";
+    html += "<tr class='trtotr'><td colspan='2' style='text-align:right;padding-right:8px'>Toplam</td><td id='tr_tot'>0,00</td></tr></table>";
+    html += "<div id='tfrLiveQr' style='text-align:center;margin-top:12px;'></div>";
+    html += "<div class='mbtns'><button class='mbok' onclick='DoTransfer()'>Gerceklestir</button><button class='mbcancel' onclick='CloseModal()'>Iptal</button></div>";
+    document.getElementById("divMI").innerHTML = html; document.getElementById("divModal").className = "";
+    UpdateLiveTransferQr();
+}
+
+function calcTfr() {
+    var tot = 0;
+    for (var i = 0; i < 7; i++) { var ci = document.getElementById("tr_" + i), ai = document.getElementById("tra_" + i); if (ci) { var c = parseFloat(ci.value.replace(/\./g,"").replace(/,/g,".")) || 0; var amt = c * g_DENOMS[i]; tot += amt; if (ai) ai.innerHTML = fmtTR(amt); } }
+    var te = document.getElementById("tr_tot"); if (te) te.innerHTML = fmtTR(tot);
+    UpdateLiveTransferQr();
+}
+
+function LogTransfer(fromNm, toNm, tr) {
+    try {
+        var fp = TF(), f;
+        if (fso.FileExists(fp)) { f = fso.OpenTextFile(fp, 8, false, -2); } else { f = fso.CreateTextFile(fp, true, false); }
+        var line = TS() + "|" + fromNm + "|" + toNm;
+        for (var i = 0; i < 7; i++) { if (tr[i] > 0) line += "|" + g_DENOMS[i] + ":" + tr[i].toString().replace(".", ","); }
+        f.WriteLine(line); f.Close();
+    } catch(e) {}
+}
+
+function DoTransfer() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var isSend = false;
+    var rads = document.getElementsByName('tfrType');
+    for(var i=0; i<rads.length; i++) { if(rads[i].checked && rads[i].value==='SEND') isSend = true; }
+    var otherNm = document.getElementById("tfrT").value;
+    var fromNm = isSend ? g_ERHAN : otherNm;
+    var toNm = isSend ? otherNm : g_ERHAN;
+
+    var tr = [0,0,0,0,0,0,0], hasAny = false, tfrTot = 0;
+    for (var i = 0; i < 7; i++) { 
+        var v = parseFloat(document.getElementById("tr_" + i).value.trim().replace(/\./g,"").replace(/,/g,".")); 
+        if (!isNaN(v) && v > 0) { 
+            tr[i] = v; 
+            hasAny = true; 
+            tfrTot = R(tfrTot + (v * g_DENOMS[i]));
+        } else tr[i] = 0; 
+    }
+    if (!hasAny) { alert("En az bir kupur miktari girin!"); return; }
+    
+    var eC = [0,0,0,0,0,0,0], eV={val:0}; 
+    LoadCounts(g_ERHAN, eC, eV);
+    _syncVitDOM(eV); 
+    
+    if (isSend) {
+        var err2 = ""; for (var i = 0; i < 7; i++) if (tr[i] > eC[i]) err2 += g_DENOMS[i] + " TL: mevcut " + eC[i] + ", istenen " + tr[i] + "\n";
+        if (err2 !== "") { alert("Ana Kasada yetersiz bakiye:\n" + err2); return; }
+        for (var i = 0; i < 7; i++) { eC[i] = R(eC[i] - tr[i]); }
+    } else {
+        for (var i = 0; i < 7; i++) { eC[i] = R(eC[i] + tr[i]); }
+    }
+
+    if (eV.val > 0) {
+        if (isSend) {
+            eV.val = R(eV.val - tfrTot);
+            if (eV.val < 0) eV.val = 0;
+        } else {
+            eV.val = R(eV.val + tfrTot);
+        }
+    }
+    
+    SaveCounts(g_ERHAN, eC, eV); 
+    LogTransfer(fromNm, toNm, tr); 
+    CloseModal(); ShowTab(g_activeTab, false); BuildTabs(); 
+    SetStatus("Transfer: " + fromNm + " -> " + toNm + " - " + TS());
+
+    // Transfer tamamlandiginda mobil okutma icin buyuk QR kodunu otomatik goster
+    var qrOp = isSend ? "VER" : "AL";
+    if (BuildKasaQrPayload(qrOp, tr) !== "") {
+        ShowTransferQrModal(qrOp, tr, isSend ? "Transfer kaydedildi — Mobilde KASADAN DUSULECEK (VER)" : "Transfer kaydedildi — Mobilde KASAYA EKLENECEK (AL)");
+    }
+}
+
+function DeleteTransfer(idx, noConfirm) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return null; }
+    if (!noConfirm && !confirm("Bu transferi silip bakiyeleri geri almak istediginizden emin misiniz?")) return null;
+    var tf = TF();
+    if (!fso.FileExists(tf)) return null;
+    var res = null;
+    try {
+        var f = fso.OpenTextFile(tf, 1, false, -2); var txt = f.ReadAll(); f.Close(); 
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, ""); 
+        var lines = txt.split("\n");
+        var targetLn = lines[idx].trim();
+        if(targetLn === "") return null;
+        var pts = targetLn.split("|");
+        var frm = pts[1], too = pts[2];
+        var eC = [0,0,0,0,0,0,0], eV={val:0}; 
+        LoadCounts(g_ERHAN, eC, eV);
+        _syncVitDOM(eV); 
+        
+        var pTr = [0,0,0,0,0,0,0];
+        var tfrTot = 0;
+        var willBeNegative = false;
+        for(var j=3; j<pts.length; j++) {
+            var dp = pts[j].split(":");
+            if(dp.length >= 2) {
+                var den = parseInt(dp[0]), cnt = parseFloat(dp[1].replace(/,/g,"."));
+                for(var k=0; k<7; k++) if(g_DENOMS[k] === den) {
+                    if (frm.toLowerCase() === g_ERHAN.toLowerCase()) {
+                        eC[k] = R(eC[k] + cnt); 
+                    } else if (too.toLowerCase() === g_ERHAN.toLowerCase()) {
+                        if (eC[k] - cnt < 0) willBeNegative = true;
+                        eC[k] = R(eC[k] - cnt); 
+                    }
+                    pTr[k] = cnt;
+                    tfrTot = R(tfrTot + (cnt * den));
+                }
+            }
+        }
+        
+        if (willBeNegative) {
+            alert("Bu transfer silindiginde Ana Kasa'da ilgili kupurde eksi bakiye olusuyor. Islem iptal edildi.");
+            return null;
+        }
+
+        if (eV.val > 0 && tfrTot > 0) {
+            if (frm.toLowerCase() === g_ERHAN.toLowerCase()) {
+                eV.val = R(eV.val + tfrTot);
+            } else if (too.toLowerCase() === g_ERHAN.toLowerCase()) {
+                eV.val = R(eV.val - tfrTot);
+                if (eV.val < 0) eV.val = 0;
+            }
+        }
+
+        SaveCounts(g_ERHAN, eC, eV);
+        lines.splice(idx, 1);
+        var f2 = fso.CreateTextFile(tf, true, false);
+        for(var i=0; i<lines.length; i++) if(lines[i].trim() !== "") f2.WriteLine(lines[i].trim());
+        f2.Close();
+        if (!noConfirm) { ShowTab(g_activeTab, false); BuildTabs(); SetStatus("Transfer silindi, bakiyeler guncellendi."); }
+        res = { frm: frm, too: too, tr: pTr };
+    } catch(e) {}
+    return res;
+}
+
+function EditTransfer(idx) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var data = DeleteTransfer(idx, true);
+    if (!data) return;
+    ShowTransfer("");
+    var isSend = (data.frm.toLowerCase() === g_ERHAN.toLowerCase());
+    var rads = document.getElementsByName('tfrType');
+    for(var i=0; i<rads.length; i++) {
+        if(rads[i].value === 'SEND') rads[i].checked = isSend;
+        if(rads[i].value === 'RECV') rads[i].checked = !isSend;
+    }
+    var sel = document.getElementById("tfrT");
+    if (sel) sel.value = isSend ? data.too : data.frm;
+    for(var i=0; i<7; i++) {
+        var el = document.getElementById("tr_"+i);
+        if (el && data.tr[i] > 0) el.value = data.tr[i].toString().replace(".", ",");
+    }
+    calcTfr();
+}
+
+function ShowGunBasi() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var eC = [0,0,0,0,0,0,0], eV = {val:0}; LoadCounts(g_ERHAN, eC, eV);
+    var actU = GetActiveUsers();
+    var html = "<div class='mtitle'>Gun Basi Islemi</div>";
+    html += "<div style='background:#f5f7fa;padding:10px;border-radius:4px;margin-bottom:15px;border:1px solid #cccccc'>";
+    html += "<div style='font-size:12px;font-weight:bold;color:#004080;margin-bottom:6px'>Bugun Calisan Personeller (Izinli olmayanlari isaretleyin)</div>";
+    html += "<div style='display:flex;flex-wrap:wrap'>";
+    for(var i=0; i<g_pCnt; i++) {
+        var nm = g_persons[i];
+        if (nm.toLowerCase() === g_ERHAN.toLowerCase()) continue;
+        var isChk = (actU.length === 0 || actU.indexOf(nm.toLowerCase()) !== -1) ? "checked" : "";
+        html += "<label style='cursor:pointer;font-size:13px;margin-right:15px;display:flex;align-items:center;color:#333'><input type='checkbox' name='chkActU' value='"+nm+"' "+isChk+" style='margin:0;margin-right:4px'> "+nm+"</label>";
+    }
+    html += "</div></div>";
+    html += "<label class='mlbl'>Hedef Kasa (Alici)</label><select class='msel' id='gbT'>";
+    for(var i=0; i<g_pCnt; i++) if (g_persons[i].toLowerCase() !== g_ERHAN.toLowerCase()) html += "<option value='"+g_persons[i]+"'>"+g_persons[i]+"</option>";
+    html += "</select>";
+    html += "<div style='font-size:11px;color:#cc0000;margin-top:10px;margin-bottom:5px;font-weight:bold'>Deste olmayan banknotlar otomatik secildi. Gerekirse ekstra deste verebilirsiniz (Madeni paralar haric).</div>";
+    html += "<table class='trtbl'><tr><th style='text-align:left'>Kupur</th><th>Deste Olmayan</th><th>Ekstra Deste (Adet)</th></tr>";
+    var initTot = 0;
+    for(var i=0; i<6; i++) { 
+        var rm = eC[i] % g_B; initTot += (rm * g_DENOMS[i]);
+        html += "<tr><td>" + g_DENOMS[i] + " TL</td><td style='color:#6a8aa8'>" + fmtCnt(rm) + " adet</td><td><input class='trinp' id='gb_d_" + i + "' value='0' oninput='calcGB()' onfocus='this.select()'></td></tr>";
+    }
+    html += "<tr class='trtotr'><td colspan='2' style='text-align:right;padding-right:8px'>Toplam Transfer Tutari</td><td id='gb_tot'>" + fmtTR(initTot) + "</td></tr></table>";
+    html += "<div class='mbtns'><button class='mbok' onclick='DoGunBasi()'>Transferi Baslat</button><button class='mbcancel' onclick='CloseModal()'>Iptal</button></div>";
+    document.getElementById("divMI").innerHTML = html; document.getElementById("divModal").className = "";
+}
+
+function calcGB() {
+    var eC = [0,0,0,0,0,0,0], eV={val:0}; LoadCounts(g_ERHAN, eC, eV);
+    var tot = 0;
+    for(var i=0; i<6; i++) {
+        var rm = eC[i] % g_B;
+        var ex = parseInt(document.getElementById("gb_d_"+i).value) || 0;
+        tot += (rm + (ex * g_B)) * g_DENOMS[i];
+    }
+    var el = document.getElementById("gb_tot"); if(el) el.innerHTML = fmtTR(tot);
+}
+
+function DoGunBasi() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var toNm = document.getElementById("gbT").value;
+    var chks = document.getElementsByName("chkActU"), arr = [];
+    for(var i=0; i<chks.length; i++) if(chks[i].checked) arr.push(chks[i].value);
+    SetActiveUsers(arr);
+
+    var tr = [0,0,0,0,0,0,0], hasAny = false, tfrTot = 0;
+    var eC = [0,0,0,0,0,0,0], eV = {val:0}; LoadCounts(g_ERHAN, eC, eV);
+    _syncVitDOM(eV);
+    
+    var err = "";
+    for(var i=0; i<6; i++) {
+        var rm = eC[i] % g_B;
+        var exD = parseInt(document.getElementById("gb_d_"+i).value) || 0;
+        var totalReq = rm + (exD * g_B);
+        if (totalReq > eC[i]) err += g_DENOMS[i] + " TL icin yetersiz! (Mevcut: " + eC[i] + ")\n";
+        if (totalReq > 0) hasAny = true;
+        tr[i] = totalReq;
+        tfrTot += (totalReq * g_DENOMS[i]);
+    }
+    if (err !== "") { alert("Hata:\n" + err); return; }
+    
+    if (hasAny) {
+        for(var i=0; i<6; i++) { eC[i] -= tr[i]; }
+        if (eV.val > 0) {
+            eV.val -= tfrTot;
+            if (eV.val < 0) eV.val = 0;
+            eV.val = Math.round(eV.val * 100) / 100;
+        }
+        SaveCounts(g_ERHAN, eC, eV);
+        LogTransfer(g_ERHAN, toNm, tr);
+    }
+    
+    SetDayState("BASI");
+    CloseModal(); ShowTab(g_activeTab, false); BuildTabs();
+    SetStatus("Gun Basi Tamamlandi: " + (hasAny ? toNm + " - " : "Sadece Personel Durumu Guncellendi - ") + TS());
+
+    if (hasAny && BuildKasaQrPayload("VER", tr) !== "") {
+        ShowTransferQrModal("VER", tr, "Gun Basi transferi kaydedildi — Mobilde KASADAN DUSULECEK (VER)");
+    }
+}
+
+function CloseModal() { document.getElementById("divModal").className = "hidden"; }
+
+function ConfirmGunSonu() { if (confirm("GUN SONU ISLEMI\n\n* Tum personel kasalari Erhan'a aktarilacak\n* Personel kasalari sifirlanacak\n\nDevam etmek istiyor musunuz?")) DoGunSonu(); }
+
+function DoGunSonu() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var eC = [0,0,0,0,0,0,0], eV={val:0}, pC = [0,0,0,0,0,0,0], pV={val:0}, zC = [0,0,0,0,0,0,0], zV={val:0}; 
+    LoadCounts(g_ERHAN, eC, eV);
+    _syncVitDOM(eV);
+    
+    for (var j = 0; j < g_pCnt; j++) { 
+        if (g_persons[j].toLowerCase() !== g_ERHAN.toLowerCase()) { 
+            LoadCounts(g_persons[j], pC, pV); 
+            for (var i = 0; i < 7; i++) { eC[i] += pC[i]; }
+        } 
+    }
+    
+    SaveCounts(g_ERHAN, eC, eV);
+    for (var j = 0; j < g_pCnt; j++) if (g_persons[j].toLowerCase() !== g_ERHAN.toLowerCase()) SaveCounts(g_persons[j], zC, zV);
+    
+    try { var fp = DF() + "\\gun_sonu_" + DS() + ".txt"; var f = fso.CreateTextFile(fp, true, false); f.WriteLine("=== GUN SONU === " + (new Date()).toString()); for (var i = 0; i < 7; i++) f.WriteLine(g_DENOMS[i] + " TL x " + eC[i] + " = " + fmtTR(eC[i] * g_DENOMS[i])); f.WriteLine("TOPLAM: " + fmtTR(GetTotal(eC))); f.Close(); } catch(e) {}
+    
+    try {
+        var tf = TF();
+        if (fso.FileExists(tf)) {
+            var tsArch = new Date(); var stA = tsArch.getHours() + "" + tsArch.getMinutes() + "" + tsArch.getSeconds();
+            fso.MoveFile(tf, tf.replace(".txt", "_arsiv_" + stA + ".txt"));
+        }
+        var dtf = DTF();
+        if (fso.FileExists(dtf)) {
+            var tsArch2 = new Date(); var stA2 = tsArch2.getHours() + "" + tsArch2.getMinutes() + "" + tsArch2.getSeconds();
+            fso.MoveFile(dtf, dtf.replace(".txt", "_arsiv_" + stA2 + ".txt"));
+        }
+        var nf = NF();
+        if (fso.FileExists(nf)) fso.DeleteFile(nf);
+    } catch(e) {}
+    
+    SetDayState("SONU");
+    CreateBackup("GunSonu");
+    alert("Gun sonu tamamlandi! Erhan kasasi guncellendi ve gunluk transfer listesi temizlendi."); ShowTab(g_ERHAN, false); BuildTabs(); SetStatus("Gun Sonu tamamlandi - " + TS());
+}
+
+function RenderSubeInnerP() {
+    var grandC = [0,0,0,0,0,0,0];
+    for (var i = 0; i < g_pCnt; i++) {
+        var ct = [0,0,0,0,0,0,0]; LoadCounts(g_persons[i], ct, null);
+        for(var k=0; k<7; k++) grandC[k] += ct[k];
+    }
+    var eV = {val:0}; LoadCounts(g_ERHAN, [0,0,0,0,0,0,0], eV);
+    return RenderDT("sube_P", grandC, false, eV, false);
+}
+
+var g_dovizDenoms = [500, 200, 100, 50, 20, 10, 5, 2, 1];
+function DTF() { var d = new Date(); return DF() + "\\doviz_transfers_" + d.getFullYear() + P2(d.getMonth()+1) + P2(d.getDate()) + ".txt"; }
+
+function LoadDoviz() { 
+    var fp = DF() + "\\kasa_doviz.txt"; 
+    if (!fso.FileExists(fp)) return {}; 
+    try { 
+        var f = fso.OpenTextFile(fp, 1, false, -2); var txt = f.ReadAll(); f.Close(); 
+        txt = txt.replace(/^\uFEFF/, "").trim();
+        if (txt === "") return {};
+        return JSON.parse(txt); 
+    } catch(e) { return {}; } 
+}
+
+function SaveDoviz(obj) { 
+    try { 
+        EnsureDF(); 
+        var fp = DF() + "\\kasa_doviz.txt"; 
+        var f = fso.CreateTextFile(fp, true, false); 
+        obj["_meta"] = { editor: g_mySicil, time: TS() };
+        f.WriteLine(JSON.stringify(obj)); 
+        f.Close(); 
+    } catch(e) {} 
+}
+
+function AddDovizUnit() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var u = prompt("Yeni Doviz Birimi (Orn: USD, EUR):");
+    if (!u) return; u = u.trim().toUpperCase(); if (u.length === 0) return;
+    var obj = LoadDoviz(); if (!obj[u]) { obj[u] = {}; SaveDoviz(obj); ShowTab("Doviz", false); BuildTabs(); }
+}
+function DelDovizUnit(u) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    if (!confirm(u + " kasasini tamamen silmek istediginize emin misiniz?")) return;
+    var obj = LoadDoviz(); delete obj[u]; SaveDoviz(obj); ShowTab("Doviz", false); BuildTabs();
+}
+function AddDovizDenom(u) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var el = document.getElementById("dovsel_"+u); if (!el) return;
+    var d = parseInt(el.value); var obj = LoadDoviz();
+    if (obj[u] && typeof obj[u][d] === "undefined") { obj[u][d] = 0; SaveDoviz(obj); ShowTab("Doviz", false); }
+}
+function DelDovizDenom(u, d) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var obj = LoadDoviz(); if (obj[u] && typeof obj[u][d] !== "undefined") { delete obj[u][d]; SaveDoviz(obj); ShowTab("Doviz", false); }
+}
+function CalcDoviz(u) {
+    var obj = LoadDoviz(); var tot = 0;
+    for(var d in obj[u]) {
+        if(obj[u].hasOwnProperty(d)) {
+            var den = parseInt(d); var el = document.getElementById("dov_"+u+"_"+den);
+            if (el) {
+                var c = parseFloat(el.value.replace(/,/g,".")) || 0; tot += (den * c);
+                var elA = document.getElementById("dova_"+u+"_"+den); if (elA) elA.innerHTML = fmtTR(den * c);
+            }
+        }
+    }
+    var elTot = document.getElementById("dovtot_"+u); if (elTot) elTot.innerHTML = fmtTR(tot);
+}
+function SaveDovizUnit(u, noRender) {
+    if (IsLocked()) return;
+    var obj = LoadDoviz(); if (!obj[u]) return;
+    for(var d in obj[u]) {
+        if(obj[u].hasOwnProperty(d) && d !== "_meta") {
+            var el = document.getElementById("dov_"+u+"_"+d);
+            if (el) {
+                var c = parseFloat(el.value.replace(/,/g,".")) || 0;
+                obj[u][d] = c; 
+            }
+        }
+    }
+    SaveDoviz(obj); SetStatus(u + " kaydedildi - " + TS());
+    if (!noRender) { ShowTab("Doviz", false); BuildTabs(); }
+}
+
+function RenderDoviz() {
+    var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    var lck = IsLocked();
+    var canEditD = isE && !lck;
+    var html = "<div style='display:flex;flex-direction:column;width:100%'>"; 
+    var obj = LoadDoviz();
+    var units = []; for(var k in obj) { if(obj.hasOwnProperty(k) && k !== "_meta") units.push(k); }
+
+    if (canEditD) {
+        html += "<div style='width:100%;margin-bottom:15px;'><button class='bact bsave' style='margin-right:10px;display:inline-block;width:180px' onclick='AddDovizUnit()'>+ Yeni Doviz Ekle</button> <button class='bact btfr' style='display:inline-block;width:220px' onclick='ShowDovizTransfer()'>Doviz Islemi (Giris/Cikis)</button></div>";
+    }
+
+    html += "<div style='width:100%;display:flex;flex-wrap:wrap;align-items:flex-start;'>";
+    for (var i=0; i<units.length; i++) {
+        var u = units[i];
+        html += "<div class='card' style='margin-right:15px;margin-bottom:15px;min-width:280px;max-width:330px;flex:1 1 280px'>";
+        html += "<div class='ctitle'>&#9632; " + u + " Kasasi";
+        if (canEditD) html += "<span style='float:right;cursor:pointer;color:#cc0000;font-size:11px' onclick='DelDovizUnit(\""+u+"\")'>[Sil]</span>";
+        html += "</div>";
+        html += "<table class='dt'><tr><th style='text-align:left;width:35px'>Kupur</th><th style='width:15px'></th><th style='text-align:left;width:60px'>Adet</th><th style='width:15px'></th><th style='text-align:right'>Tutar ("+u+")</th>";
+        if (canEditD) html += "<th style='width:30px'></th>";
+        html += "</tr>";
+        var denoms = []; for(var d in obj[u]) { if(obj[u].hasOwnProperty(d)) denoms.push(parseInt(d)); }
+        denoms.sort(function(a,b){return b-a;});
+        var tot = 0;
+        for (var j=0; j<denoms.length; j++) {
+            var d = denoms[j]; var c = obj[u][d]; tot += (d*c);
+            html += "<tr><td style='width:35px'>"+d+"</td><td style='width:15px'>x</td>";
+            if (canEditD) {
+                html += "<td style='width:70px'><input style='width:65px;text-align:right' id='dov_"+u+"_"+d+"' value='"+c+"' oninput='CalcDoviz(\""+u+"\")' onfocus='this.select()' onblur='SaveDovizUnit(\""+u+"\", true)'></td>";
+                html += "<td style='width:15px'>=</td><td style='text-align:right;width:80px' id='dova_"+u+"_"+d+"'>"+fmtTR(d*c)+"</td>";
+                html += "<td style='text-align:center'><span style='cursor:pointer;color:#cc0000;font-weight:bold;' onclick='DelDovizDenom(\""+u+"\","+d+")'>X</span></td>";
+            } else {
+                html += "<td style='width:70px'>"+c+"</td><td style='width:15px'>=</td><td style='text-align:right;width:80px'>"+fmtTR(d*c)+"</td>";
+            }
+            html += "</tr>";
+        }
+        html += "<tr class='dtotr'><td colspan='4' style='text-align:right;padding-right:10px'>Toplam</td><td id='dovtot_"+u+"' style='text-align:right'>"+fmtTR(tot)+"</td>";
+        if (canEditD) html += "<td></td>";
+        html += "</tr></table>";
+        if (canEditD) {
+            html += "<div style='margin-top:10px;display:flex;align-items:center'>";
+            html += "<select id='dovsel_"+u+"' class='msel' style='width:70px;margin-bottom:0;margin-right:5px;padding:2px'>";
+            for(var k=0; k<g_dovizDenoms.length; k++) html += "<option value='"+g_dovizDenoms[k]+"'>"+g_dovizDenoms[k]+"</option>";
+            html += "</select>";
+            html += "<button style='padding:4px 8px;font-size:11px' onclick='AddDovizDenom(\""+u+"\")'>Kupur Ekle</button>";
+            html += "</div>";
+        }
+        html += "</div>";
+    }
+    if (units.length === 0) html += "<div class='logempty' style='width:100%'>Doviz kasasi bulunmuyor.</div>";
+    
+    var editorDisplay = "";
+    if (obj["_meta"] && obj["_meta"].editor) {
+        var editorName = GetNameOfSicil(obj["_meta"].editor);
+        editorDisplay = "<div style='text-align:center;font-size:11px;color:#666;margin-top:10px;width:100%'>Son Duzenleyen: <b>" + editorName + "</b>" + (obj["_meta"].time ? " ("+obj["_meta"].time+")" : "") + "</div>";
+        html += editorDisplay;
+    }
+    
+    html += "</div>";
+    html += "<div class='card' style='width:100%;max-width:100%;margin-bottom:15px'>";
+    html += "<div class='ctitle'>Gunluk Doviz Hareketleri</div>";
+    html += "<div id='d_doviz_log'>" + RenderDovizLog() + "</div>";
+    html += "</div></div>";
+    return html;
+}
+
+function ShowDovizTransfer(editData) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var obj = LoadDoviz(); var units = []; for(var k in obj) { if(obj.hasOwnProperty(k) && k !== "_meta") units.push(k); }
+    if (units.length === 0) { alert("Once bir doviz birimi ekleyin."); return; }
+    
+    var html = "<div class='mtitle'>Doviz Isleyisi</div>";
+    html += "<div style='display:flex;margin-bottom:12px'>";
+    html += "<label style='cursor:pointer;font-weight:bold;color:#004080;margin-right:20px'><input type='radio' name='dtfrType' value='SEND' checked style='margin-right:5px'> Personele Ver (Cikis)</label>";
+    html += "<label style='cursor:pointer;font-weight:bold;color:#cc0000'><input type='radio' name='dtfrType' value='RECV' style='margin-right:5px'> Personelden Al (Giris)</label>";
+    html += "</div>";
+    
+    html += "<label class='mlbl'>Personel</label><select class='msel' id='dtfrT'>";
+    for (var i = 0; i < g_pCnt; i++) if (g_persons[i].toLowerCase() !== g_ERHAN.toLowerCase()) html += "<option value='" + g_persons[i] + "'>" + g_persons[i] + "</option>";
+    html += "</select>";
+    
+    html += "<label class='mlbl'>Para Birimi</label><select class='msel' id='dtfrU' onchange='RenderDovizTfrRows()'>";
+    for (var i = 0; i < units.length; i++) html += "<option value='" + units[i] + "'>" + units[i] + "</option>";
+    html += "</select>";
+
+    html += "<label class='mlbl'>Kupurler (Adet)</label><div id='dtfrRows'></div>";
+    html += "<div class='mbtns'><button class='mbok' onclick='DoDovizTransfer()'>Gerceklestir</button><button class='mbcancel' onclick='CloseModal()'>Iptal</button></div>";
+    html += "<input type='hidden' id='dtfrIdx' value='-1'>";
+    
+    document.getElementById("divMI").innerHTML = html; document.getElementById("divModal").className = "";
+    RenderDovizTfrRows(editData ? editData.tr : null);
+    
+    if (editData) {
+        var rads = document.getElementsByName('dtfrType');
+        for(var i=0; i<rads.length; i++) {
+            if(rads[i].value === 'SEND') rads[i].checked = editData.isSend;
+            if(rads[i].value === 'RECV') rads[i].checked = !editData.isSend;
+        }
+        document.getElementById("dtfrT").value = editData.person;
+        document.getElementById("dtfrU").value = editData.unit;
+        document.getElementById("dtfrIdx").value = editData.idx;
+    }
+}
+
+function RenderDovizTfrRows(initTr) {
+    var u = document.getElementById("dtfrU").value;
+    var html = "<table class='trtbl'><tr><th style='text-align:left'>Kupur</th><th>Adet</th></tr>";
+    for (var i = 0; i < g_dovizDenoms.length; i++) {
+        var val = (initTr && initTr[g_dovizDenoms[i]]) ? initTr[g_dovizDenoms[i]] : 0;
+        html += "<tr><td>" + g_dovizDenoms[i] + " " + u + "</td><td><input class='trinp' id='dtr_" + g_dovizDenoms[i] + "' value='" + val + "' onfocus='this.select()'></td></tr>";
+    }
+    html += "</table>";
+    document.getElementById("dtfrRows").innerHTML = html;
+}
+
+function DoDovizTransfer() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var isSend = false; var rads = document.getElementsByName('dtfrType');
+    for(var i=0; i<rads.length; i++) { if(rads[i].checked && rads[i].value==='SEND') isSend = true; }
+    var person = document.getElementById("dtfrT").value; var u = document.getElementById("dtfrU").value;
+    
+    var tr = {}, hasAny = false;
+    for(var i=0; i<g_dovizDenoms.length; i++) {
+        var d = g_dovizDenoms[i]; var el = document.getElementById("dtr_"+d);
+        if (el) { var v = parseFloat(el.value.replace(/,/g,".")) || 0; if (v > 0) { tr[d] = v; hasAny = true; } }
+    }
+    if (!hasAny) { alert("En az bir kupur miktari girin!"); return; }
+    
+    var obj = LoadDoviz(); if (!obj[u]) obj[u] = {};
+    if (isSend) {
+        var err = "";
+        for(var d in tr) { if (tr.hasOwnProperty(d)) { var cur = obj[u][d] || 0; if (tr[d] > cur) err += d + " " + u + ": mevcut " + cur + ", istenen " + tr[d] + "\n"; } }
+        if (err !== "") { alert("Doviz kasasinda yetersiz bakiye:\n" + err); return; }
+        for(var d in tr) { if (tr.hasOwnProperty(d)) { obj[u][d] = R((obj[u][d] || 0) - tr[d]); } }
+    } else {
+        for(var d in tr) { if (tr.hasOwnProperty(d)) { obj[u][d] = R((obj[u][d] || 0) + tr[d]); } }
+    }
+    
+    SaveDoviz(obj); LogDovizTransfer(isSend ? g_ERHAN : person, isSend ? person : g_ERHAN, u, tr);
+    CloseModal(); ShowTab("Doviz", false); BuildTabs(); SetStatus("Doviz Islemi gerceklesti.");
+}
+
+function LogDovizTransfer(fromNm, toNm, u, tr) {
+    try {
+        var fp = DTF(), f;
+        if (fso.FileExists(fp)) { f = fso.OpenTextFile(fp, 8, false, -2); } else { f = fso.CreateTextFile(fp, true, false); }
+        var line = TS() + "|" + fromNm + "|" + toNm + "|" + u;
+        for (var d in tr) { if (tr.hasOwnProperty(d)) line += "|" + d + ":" + tr[d].toString().replace(".", ","); }
+        f.WriteLine(line); f.Close();
+    } catch(e) {}
+}
+
+function RenderDovizLog() {
+    var tf = DTF(), html = "<div class='loga'>";
+    if (!fso.FileExists(tf)) return html + "<div class='logempty'>Bugun doviz islemi yapilmadi.</div></div>";
+    try {
+        var f = fso.OpenTextFile(tf, 1, false, -2); var txt = f.ReadAll(); f.Close(); 
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, ""); 
+        var lines = txt.split("\n"), found = false;
+        for (var i = lines.length - 1; i >= 0; i--) {
+            var ln = lines[i].trim();
+            if (ln !== "") {
+                var pts = ln.split("|");
+                if (pts.length >= 4) {
+                    found = true;
+                    var ts2 = pts[0], frm = pts[1], too = pts[2], u = pts[3];
+                    var isSend = (frm.toLowerCase() === g_ERHAN.toLowerCase());
+                    var arrow = isSend ? "&#8594; " + too : "&#8592; " + frm;
+                    var acol = isSend ? "#cc0000" : "#45c4a0";
+                    var totVal = 0, tt = "<b style='color:#004080'>Islem Detayi ("+u+")</b><hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+                    for (var j = 4; j < pts.length; j++) {
+                        var dp = pts[j].split(":");
+                        if (dp.length >= 2) {
+                            var d = parseInt(dp[0]), c = parseFloat(dp[1].replace(/,/g,".")); totVal += (d * c);
+                            tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>"+d+" "+u+":</span><b>"+c+"</b></div>";
+                        }
+                    }
+                    tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'><div style='display:flex;justify-content:space-between;width:120px'><span>TOPLAM:</span><b style='color:#000000'>" + fmtTR(totVal) + " " + u + "</b></div>";
+                    tt = tt.replace(/'/g, "&apos;");
+                    
+                    var actBtns = "";
+                    if (g_curUser.toLowerCase() === g_ERHAN.toLowerCase() && !IsLocked() && GetDayState() !== "SONU") {
+                        actBtns = "<span style='cursor:pointer;color:#004080;margin-left:6px;font-size:11px;font-weight:bold' onclick='EditDovizTransfer(" + i + ")'>[Duzelt]</span>";
+                        actBtns += "<span style='cursor:pointer;color:#cc0000;margin-left:4px;font-size:11px;font-weight:bold' onclick='DeleteDovizTransfer(" + i + ", false)'>[Sil]</span>";
+                    }
+                    
+                    html += "<div class='loge' style='flex-wrap:wrap; padding:6px 0; border-bottom:1px dashed #e2e8f0;'>";
+                    html += "<div style='display:flex;width:100%;align-items:center; justify-content:space-between; flex-wrap:wrap;'>";
+                    html += "<div style='display:flex;align-items:center; margin-right:8px; margin-bottom:2px;'>";
+                    html += "<span class='logt' style='margin-right:8px;'>" + ts2 + "</span>";
+                    html += "<span class='loga2' style='color:" + acol + "; font-size:11px; font-weight:600;'>" + arrow + "</span>";
+                    html += "</div>";
+                    html += "<div style='display:flex;align-items:center; flex-wrap:nowrap; margin-bottom:2px;'>";
+                    html += "<span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='document.getElementById(\"ddet_" + i + "\").className = document.getElementById(\"ddet_" + i + "\").className===\"\"?\"hidden\":\"\"'>" + fmtTR(totVal) + " " + u + " <span style='font-size:10px;color:#888'>&#9660;</span></span>";
+                    if (actBtns !== "") html += "<span style='white-space:nowrap;'>" + actBtns + "</span>";
+                    html += "</div></div>";
+                    html += "<div id='ddet_" + i + "' class='hidden' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div>";
+                    html += "</div>";
+                }
+            }
+        }
+        if (!found) html += "<div class='logempty'>Doviz islemi yok.</div>";
+    } catch(e) {}
+    return html + "</div>";
+}
+
+function DeleteDovizTransfer(idx, noConfirm) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return null; }
+    if (!noConfirm && !confirm("Bu doviz islemini silip bakiyeyi geri almak istediginize emin misiniz?")) return null;
+    var tf = DTF(); if (!fso.FileExists(tf)) return null;
+    var res = null;
+    try {
+        var f = fso.OpenTextFile(tf, 1, false, -2); var txt = f.ReadAll(); f.Close(); 
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, ""); 
+        var lines = txt.split("\n");
+        var targetLn = lines[idx].trim(); if(targetLn === "") return null;
+        var pts = targetLn.split("|"); var frm = pts[1], too = pts[2], u = pts[3];
+        var obj = LoadDoviz(); if (!obj[u]) obj[u] = {};
+        var pTr = {};
+        var willBeNegative = false;
+        for(var j=4; j<pts.length; j++) {
+            var dp = pts[j].split(":");
+            if(dp.length >= 2) {
+                var d = parseInt(dp[0]), c = parseFloat(dp[1].replace(/,/g,".")); pTr[d] = c;
+                if (frm.toLowerCase() === g_ERHAN.toLowerCase()) { 
+                    obj[u][d] = R((obj[u][d] || 0) + c); 
+                } else { 
+                    if ((obj[u][d] || 0) - c < 0) willBeNegative = true;
+                    obj[u][d] = R((obj[u][d] || 0) - c); 
+                }
+            }
+        }
+        
+        if (willBeNegative) {
+            alert("Bu doviz islemi silindiginde Ana Kasa'da ilgili kupurde eksi bakiye olusuyor. Islem iptal edildi.");
+            return null;
+        }
+        SaveDoviz(obj); lines.splice(idx, 1);
+        var f2 = fso.CreateTextFile(tf, true, false);
+        for(var i=0; i<lines.length; i++) if(lines[i].trim() !== "") f2.WriteLine(lines[i].trim());
+        f2.Close();
+        if (!noConfirm) { ShowTab("Doviz", false); BuildTabs(); SetStatus("Doviz islemi silindi."); }
+        res = { isSend: (frm.toLowerCase() === g_ERHAN.toLowerCase()), person: (frm.toLowerCase() === g_ERHAN.toLowerCase() ? too : frm), unit: u, tr: pTr, idx: idx };
+    } catch(e) {}
+    return res;
+}
+
+function EditDovizTransfer(idx) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var data = DeleteDovizTransfer(idx, true); if (!data) return;
+    ShowDovizTransfer(data);
+}
+
+function GetArchiveDates() {
+    var dates = {};
+    try {
+        if (!fso.FolderExists(g_shared)) return [];
+        var fld = fso.GetFolder(g_shared);
+        var fc = new Enumerator(fld.Files);
+        for (; !fc.atEnd(); fc.moveNext()) {
+            var fn = fc.item().Name;
+            var m = fn.match(/^(?:transfers|doviz_transfers|gun_sonu)_(\d{8})(?:_arsiv_.*)?\.txt$/i);
+            if (m) dates[m[1]] = true;
+        }
+    } catch(e) {}
+    var arr = [];
+    for(var d in dates) arr.push(d);
+    arr.sort(function(a,b){return b-a;});
+    return arr;
+}
+
+function RenderArchive() {
+    var dates = GetArchiveDates();
+    var html = "<div style='width:100%'><div class='card' style='max-width:100%;width:100%'><div class='ctitle'>&#128194; Gecmis Islem Arsivi</div>";
+    if (dates.length === 0) {
+        return html + "<div class='logempty'>Veri yolunda gecmis kayit bulunamadi.</div></div></div>";
+    }
+    html += "<div style='display:flex;align-items:center;margin-bottom:15px;background:#f5f7fa;padding:10px;border:1px solid #ccc;border-radius:4px'>";
+    html += "<label style='font-weight:bold;margin-right:10px;color:#004080;font-size:13px'>Tarih Secin:</label>";
+    html += "<select class='msel' id='selArsivDate' style='width:150px;margin-bottom:0;padding:5px' onchange='ViewArchive()'>";
+    for(var i=0; i<dates.length; i++) {
+        var dStr = dates[i].substring(6,8) + "." + dates[i].substring(4,6) + "." + dates[i].substring(0,4);
+        html += "<option value='"+dates[i]+"'>" + dStr + "</option>";
+    }
+    html += "</select><button class='bhdr' style='margin-left:10px;background:#004080;color:#fff;border-color:#004080' onclick='ViewArchive()'>Goster</button></div>";
+    html += "<div id='divArsivContent'></div></div></div>";
+    
+    setTimeout(function(){ ViewArchive(); }, 50);
+    return html;
+}
+
+function ViewArchive() {
+    var el = document.getElementById("selArsivDate");
+    if(!el) return;
+    var d = el.value;
+    var html = "<div style='display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start'>";
+    
+    var gsPath = DF() + "\\gun_sonu_" + d + ".txt";
+    var gsContent = "";
+    if (fso.FileExists(gsPath)) {
+        try {
+            var f = fso.OpenTextFile(gsPath, 1, false, -2); gsContent = f.ReadAll(); f.Close();
+            html += "<div style='flex:1;min-width:280px;background:#fff;border:1px solid #ccc;border-radius:6px;padding:15px;box-shadow:0 2px 4px rgba(0,0,0,0.05)'><div style='font-size:14px;font-weight:bold;color:#004080;border-bottom:2px solid #004080;padding-bottom:5px;margin-bottom:10px'>Gun Sonu Raporu</div><pre style='background:#f8f9fa;padding:10px;border:1px solid #eee;border-radius:4px;font-family:Consolas,monospace;font-size:12px;color:#333;white-space:pre-wrap'>" + gsContent + "</pre></div>";
+        } catch(e) {}
+    }
+    
+    html += "<div style='flex:2;min-width:300px;background:#fff;border:1px solid #ccc;border-radius:6px;padding:15px;box-shadow:0 2px 4px rgba(0,0,0,0.05)'>";
+    html += "<div style='font-size:14px;font-weight:bold;color:#004080;border-bottom:2px solid #004080;padding-bottom:5px;margin-bottom:10px'>Tarihteki Tum Transferler</div>";
+
+    var tfPath = DF() + "\\transfers_" + d + ".txt";
+    if (fso.FileExists(tfPath)) html += "<div style='margin-bottom:15px'><b style='color:#333;font-size:12px'>TL Transferleri (Kapanmamis):</b>" + RenderArchiveLogFile(tfPath, false) + "</div>";
+    
+    var dtfPath = DF() + "\\doviz_transfers_" + d + ".txt";
+    if (fso.FileExists(dtfPath)) html += "<div style='margin-bottom:15px'><b style='color:#333;font-size:12px'>Doviz Transferleri (Kapanmamis):</b>" + RenderArchiveLogFile(dtfPath, true) + "</div>";
+    
+    html += RenderArchivedSuffixFiles(d);
+    html += "</div></div>";
+    
+    var cDiv = document.getElementById("divArsivContent");
+    if(cDiv) cDiv.innerHTML = html;
+}
+
+function RenderArchiveLogFile(tf, isDoviz) {
+    var html = "<div class='loga' style='max-height:250px;border:1px solid #eee;padding:5px;border-radius:4px;margin-top:4px'>";
+    if (!fso.FileExists(tf)) return html + "<div class='logempty'>Bu tarihe ait kayit yok.</div></div>";
+    try {
+        var f = fso.OpenTextFile(tf, 1, false, -2); var txt = f.ReadAll(); f.Close(); 
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, ""); 
+        var lines = txt.split("\n"), found = false;
+        var randId = Math.floor(Math.random() * 10000);
+        for (var i = lines.length - 1; i >= 0; i--) {
+            var ln = lines[i].trim();
+            if (ln !== "") {
+                var pts = ln.split("|");
+                found = true;
+                if (!isDoviz && pts.length >= 3) {
+                    var ts2 = pts[0], frm = pts[1], too = pts[2];
+                    var arrow = frm + " &#8594; " + too; var acol = "#c99a00";
+                    var totVal = 0, iBun=0, iNob=0;
+                    var tt = "<b style='color:#004080'>Transfer Detayi</b><hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+                    for (var j = 3; j < pts.length; j++) {
+                        var dp = pts[j].split(":");
+                        if (dp.length >= 2) {
+                            var d = parseInt(dp[0]), c = parseFloat(dp[1].replace(/,/g,"."));
+                            if(c > 0) {
+                                totVal += (d * c);
+                                tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>"+d+" TL:</span><b>"+c+"</b></div>";
+                                if(d !== 1) { iBun += Math.floor(c/g_B)*g_B*d; iNob += (c%g_B)*d; } else { iNob += c*d; }
+                            }
+                        }
+                    }
+                    tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+                    tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>DP:</span><b style='color:#004080'>"+fmtTR(iBun)+"</b></div>";
+                    tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>AP:</span><b style='color:#cc0000'>"+fmtTR(iNob)+"</b></div>";
+                    tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'><div style='display:flex;justify-content:space-between;width:120px'><span>TOPLAM:</span><b style='color:#000000'>" + fmtTR(totVal) + "</b></div>";
+                    tt = tt.replace(/'/g, "&apos;");
+                    
+                    html += "<div class='loge' style='flex-wrap:wrap; padding:6px 0; border-bottom:1px dashed #e2e8f0;'>";
+                    html += "<div style='display:flex;width:100%;align-items:center; justify-content:space-between; flex-wrap:wrap;'>";
+                    html += "<div style='display:flex;align-items:center; margin-right:8px; margin-bottom:2px;'><span class='logt' style='margin-right:8px;'>" + ts2 + "</span><span class='loga2' style='color:" + acol + "; font-size:11px; font-weight:600;'>" + arrow + "</span></div>";
+                    html += "<div style='display:flex;align-items:center; flex-wrap:nowrap; margin-bottom:2px;'><span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='document.getElementById(\"adet_" + randId + "_" + i + "\").className = document.getElementById(\"adet_" + randId + "_" + i + "\").className===\"\"?\"hidden\":\"\"'>" + fmtTR(totVal) + " TL <span style='font-size:10px;color:#888'>&#9660;</span></span></div></div>";
+                    html += "<div id='adet_" + randId + "_" + i + "' class='hidden' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div></div>";
+                } 
+                else if (isDoviz && pts.length >= 4) {
+                    var ts2 = pts[0], frm = pts[1], too = pts[2], u = pts[3];
+                    var arrow = frm + " &#8594; " + too; var acol = "#c99a00";
+                    var totVal = 0;
+                    var tt = "<b style='color:#004080'>Islem Detayi ("+u+")</b><hr style='margin:4px 0;border:1px solid #cccccc;width:100%'>";
+                    for (var j = 4; j < pts.length; j++) {
+                        var dp = pts[j].split(":");
+                        if (dp.length >= 2) {
+                            var d = parseInt(dp[0]), c = parseFloat(dp[1].replace(/,/g,".")); totVal += (d * c);
+                            tt += "<div style='display:flex;justify-content:space-between;width:120px'><span>"+d+" "+u+":</span><b>"+c+"</b></div>";
+                        }
+                    }
+                    tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'><div style='display:flex;justify-content:space-between;width:120px'><span>TOPLAM:</span><b style='color:#000000'>" + fmtTR(totVal) + " " + u + "</b></div>";
+                    tt = tt.replace(/'/g, "&apos;");
+                    
+                    html += "<div class='loge' style='flex-wrap:wrap; padding:6px 0; border-bottom:1px dashed #e2e8f0;'>";
+                    html += "<div style='display:flex;width:100%;align-items:center; justify-content:space-between; flex-wrap:wrap;'>";
+                    html += "<div style='display:flex;align-items:center; margin-right:8px; margin-bottom:2px;'><span class='logt' style='margin-right:8px;'>" + ts2 + "</span><span class='loga2' style='color:" + acol + "; font-size:11px; font-weight:600;'>" + arrow + "</span></div>";
+                    html += "<div style='display:flex;align-items:center; flex-wrap:nowrap; margin-bottom:2px;'><span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='document.getElementById(\"adet_" + randId + "_" + i + "\").className = document.getElementById(\"adet_" + randId + "_" + i + "\").className===\"\"?\"hidden\":\"\"'>" + fmtTR(totVal) + " " + u + " <span style='font-size:10px;color:#888'>&#9660;</span></span></div></div>";
+                    html += "<div id='adet_" + randId + "_" + i + "' class='hidden' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div></div>";
+                }
+            }
+        }
+        if (!found) html += "<div class='logempty'>Islem kaydi bulunamadi.</div>";
+    } catch(e) {}
+    return html + "</div>";
+}
+
+function RenderArchivedSuffixFiles(d) {
+    var html = "";
+    try {
+        if (!fso.FolderExists(g_shared)) return "";
+        var fld = fso.GetFolder(g_shared);
+        var fc = new Enumerator(fld.Files);
+        var files = [];
+        for (; !fc.atEnd(); fc.moveNext()) files.push(fc.item().Name);
+        files.sort(); 
+        for (var i=0; i<files.length; i++) {
+            var fn = files[i];
+            if (fn.indexOf("transfers_" + d + "_arsiv_") === 0) {
+                var tLabel = fn.replace("transfers_"+d+"_arsiv_", "").replace(".txt","");
+                tLabel = tLabel.substring(0,2)+":"+tLabel.substring(2,4)+":"+tLabel.substring(4,6);
+                html += "<div style='margin-bottom:15px'><b style='color:#cc0000;font-size:12px'>Arsivlenen TL ("+tLabel+"):</b>" + RenderArchiveLogFile(DF() + "\\" + fn, false) + "</div>";
+            }
+            if (fn.indexOf("doviz_transfers_" + d + "_arsiv_") === 0) {
+                var tLabel = fn.replace("doviz_transfers_"+d+"_arsiv_", "").replace(".txt","");
+                tLabel = tLabel.substring(0,2)+":"+tLabel.substring(2,4)+":"+tLabel.substring(4,6);
+                html += "<div style='margin-bottom:15px'><b style='color:#cc0000;font-size:12px'>Arsivlenen Doviz ("+tLabel+"):</b>" + RenderArchiveLogFile(DF() + "\\" + fn, true) + "</div>";
+            }
+        }
+    } catch(e) {}
+    return html;
+}
+
+function PrintAll() {
+    alert("YAZDIRMA UYARISI:\n\nKagit yatay (landscape) degilse, lutfen yazdirma ayarlarindan 'Yatay' secin.\n\nEkrana tam sigmasi icin yazdirma ayarlarindaki 'Ust ve Alt Bilgileri Yazdir' secenegini KAPATIN.");
+    var pDiv = document.getElementById("divPrint");
+    var html = "<div style='text-align:center;font-size:24px;margin-bottom:20px;font-weight:bold;color:black'>KASA RAPORU - " + (new Date()).toLocaleDateString() + " " + TS() + "</div>";
+    html += "<div style='display:flex;flex-wrap:wrap;gap:20px;justify-content:center'>";
+    
+    html += "<div class='pcard' style='border:2px solid #45c4a0'><div class='pctitle' style='color:#0d3326'>&#127970; Toplam Sube Kasa Dokumu</div>" + RenderSubeInnerP() + "</div>";
+    
+    if (GetDayState() !== "SONU") {
+        var eC = [0,0,0,0,0,0,0]; LoadCounts(g_ERHAN, eC, null);
+        html += "<div class='pcard'><div class='pctitle'>&#128081; Erhan - Ana Kasa</div>" + RenderDT(SID(g_ERHAN)+"_P", eC, false, null, false) + "</div>";
+    }
+
+    for (var i=0; i<g_pCnt; i++) {
+        var nm = g_persons[i];
+        if (nm.toLowerCase() === g_ERHAN.toLowerCase()) continue;
+        var c = [0,0,0,0,0,0,0], v = {val:0}; LoadCounts(nm, c, v);
+        if (GetTotal(c) === 0) continue; 
+        html += "<div class='pcard'><div class='pctitle'>&#128188; " + nm + "</div>" + RenderDT(SID(nm)+"_P", c, false, v) + "</div>";
+    }
+    
+    html += "</div>";
+    pDiv.innerHTML = html;
+    window.print();
+}
+
+function GenerateMailBody() {
+    var body = "KASA RAPORU - " + (new Date()).toLocaleDateString() + " " + TS() + "\n\n";
+    var grandC = [0,0,0,0,0,0,0];
+    for (var i = 0; i < g_pCnt; i++) {
+        var ct = [0,0,0,0,0,0,0]; LoadCounts(g_persons[i], ct, null);
+        for(var k=0; k<7; k++) grandC[k] += ct[k];
+    }
+    var eV = {val:0}; LoadCounts(g_ERHAN, [0,0,0,0,0,0,0], eV);
+    
+    body += "=== TOPLAM SUBE KASA DOKUMU ===\n";
+    for (var i = 0; i < 7; i++) {
+        if (grandC[i] > 0) body += g_DENOMS[i] + " TL x " + grandC[i] + " = " + fmtTR(grandC[i] * g_DENOMS[i]) + "\n";
+    }
+    var grandTot = GetTotal(grandC);
+    body += "Genel Toplam: " + fmtTR(grandTot) + "\n";
+    
+    if (eV.val > 0) {
+        body += "Sistem Kasa (VIT): " + fmtTR(eV.val) + "\n";
+        var diff = R(grandTot - eV.val);
+        if (diff > 0) {
+            body += "Kasa Fazlasi: +" + fmtTR(diff) + "\n";
+        } else if (diff < 0) {
+            body += "Kasa Noksani: -" + fmtTR(Math.abs(diff)) + "\n";
+        } else {
+            body += "Kasa Durumu: TAM (Fark Yok)\n";
+        }
+    }
+    body += "\n";
+
+    for (var i = 0; i < g_pCnt; i++) {
+        var nm = g_persons[i];
+        if (nm.toLowerCase() === g_ERHAN.toLowerCase()) continue; 
+        
+        var c = [0,0,0,0,0,0,0], v = {val:0}; LoadCounts(nm, c, v);
+        var t = GetTotal(c);
+        if (t > 0 || v.val > 0) {
+            body += "--- " + nm + " ---\n";
+            for (var k = 0; k < 7; k++) if(c[k] > 0) body += g_DENOMS[k] + " TL x " + c[k] + " = " + fmtTR(c[k] * g_DENOMS[k]) + "\n";
+            body += "Toplam: " + fmtTR(t) + "\n";
+            if (v.val > 0) body += "VIT: " + fmtTR(v.val) + "\n";
+            body += "\n";
+        }
+    }
+    return body;
+}
+
+function SendMail() {
+    var toAddress = "";
+    var mailFile = DF() + "\\kasa_mailler.txt";
+    var savedMails = "";
+    
+    try {
+        if (fso.FileExists(mailFile)) {
+            var fm = fso.OpenTextFile(mailFile, 1, false, -2);
+            savedMails = fm.ReadAll().replace(/^\uFEFF/, "").trim();
+            fm.Close();
+        }
+    } catch(e) {}
+
+    if (savedMails !== "") {
+        if (confirm("Kayıtlı mail adreslerine gönderilsin mi?\n\nAdresler: " + savedMails)) {
+            toAddress = savedMails;
+        }
+    }
+
+    if (toAddress === "") {
+        toAddress = prompt("Kime gönderilecek? (Birden fazla kişi için aralara noktalı virgül koyun):", savedMails);
+        if (!toAddress) return;
+        
+        if (toAddress !== savedMails) {
+            if (confirm("Girdiğiniz bu mail adresleri sonraki gönderimler için varsayılan olarak kaydedilsin mi?")) {
+                try {
+                    var fw = fso.CreateTextFile(mailFile, true, false);
+                    fw.WriteLine(toAddress);
+                    fw.Close();
+                } catch(e) { alert("Mail adresleri kaydedilemedi!"); }
+            }
+        }
+    }
+
+    try {
+        var outApp = new ActiveXObject("Outlook.Application");
+        var mail = outApp.CreateItem(0);
+        mail.Subject = "Kasa Raporu - " + (new Date()).toLocaleDateString() + " " + TS();
+        mail.Body = GenerateMailBody();
+        mail.To = toAddress;
+        mail.Send();
+        alert("Mail arka planda başarıyla gönderildi!\n\nAlıcı(lar): " + toAddress);
+    } catch(e) {
+        alert("Güvenlik engeli veya Outlook hatası:\n\n" + e.message);
+    }
+}
+
+function AutoSendMail() {
+    var mailFile = DF() + "\\kasa_mailler.txt";
+    var toAddress = "";
+    try {
+        if (fso.FileExists(mailFile)) {
+            var fm = fso.OpenTextFile(mailFile, 1, false, -2);
+            toAddress = fm.ReadAll().replace(/^\uFEFF/, "").trim();
+            fm.Close();
+        }
+    } catch(e) {}
+
+    if (toAddress === "") {
+        SetStatus("Oto-Mail İptal: Kayıtlı adres yok.");
+        return; 
+    }
+
+    try {
+        var outApp = new ActiveXObject("Outlook.Application");
+        var mail = outApp.CreateItem(0);
+        mail.Subject = "Kasa Raporu (Otomatik Gönderim) - " + (new Date()).toLocaleDateString() + " " + TS();
+        mail.Body = GenerateMailBody();
+        mail.To = toAddress;
+        mail.Send();
+        SetStatus("Oto-Mail başarıyla gönderildi (18:04)");
+    } catch(e) {
+        SetStatus("Oto-Mail Başarısız! Outlook engelledi veya kapalı.");
+    }
+}
+
+function StartTimer() { 
+    if (g_timerOn) window.clearInterval(g_timer);
+    g_timerOn = true; 
+    g_timer = window.setInterval(function(){ Tick(); }, 8000); 
+}
+
+function Tick() { 
+    var act = document.activeElement;
+    var isInputFocused = act && (act.tagName === "INPUT" || act.tagName === "SELECT");
+    if (!isInputFocused) {
+        ShowTab(g_activeTab, true); 
+        BuildTabs(); 
+    }
+    document.getElementById("lblTime").innerHTML = "Oto: " + TS(); 
+    
+    var d = new Date();
+    var h = d.getHours();
+    var m = d.getMinutes();
+    var todayStr = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+    
+    if (h === 18 && m === 4 && g_lastAutoMailDate !== todayStr) {
+        g_lastAutoMailDate = todayStr;
+        AutoSendMail();
+    }
+}
+
+function RefreshAll() { ShowTab(g_activeTab, false); BuildTabs(); SetStatus("Yenilendi - " + TS()); }
+function SetStatus(msg) { document.getElementById("lblStatus").innerHTML = msg; }
+
+function ShowResetModal() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var html = "<div class='mtitle'>Sifirlama ve Temizlik Islemleri</div>";
+    html += "<div style='margin-bottom:15px;font-size:13px;color:#333'>Yapmak istediginiz islemi secin:</div>";
+    html += "<div style='display:flex;flex-direction:column;gap:8px;'>";
+    html += "<button class='mbok' style='background:#cc0000;border-color:#cc0000;padding:10px;' onclick='DoReset(\"TL\")'>Gunluk TL Kasalarini Sifirla</button>";
+    html += "<button class='mbok' style='background:#e67300;border-color:#e67300;padding:10px;' onclick='DoReset(\"DOVIZ\")'>Doviz Kasalarini Sifirla</button>";
+    html += "<button class='mbok' style='background:#4a5568;border-color:#4a5568;padding:10px;' onclick='CleanOldArchives(7)'>Eski Arsivleri Temizle (Son 7 Gun Kalir)</button>";
+    html += "<button class='mbcancel' style='margin-top:6px;padding:8px;' onclick='CloseModal()'>Iptal</button></div>";
+    document.getElementById("divMI").innerHTML = html; document.getElementById("divModal").className = "";
+}
+
+function DoReset(type) {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    if (!confirm(type + " verilerini (bakiyeler ve bugunku hareketler) tamamen sifirlamak istediginize emin misiniz? Bu islem geri alinamaz!")) return;
+    
+    if (type === "TL") {
+        var zC = [0,0,0,0,0,0,0];
+        for (var i = 0; i < g_pCnt; i++) {
+            SaveCounts(g_persons[i], zC, {val:0});
+        }
+        try { var tf = TF(); if (fso.FileExists(tf)) fso.DeleteFile(tf); } catch(e) {}
+        try { var gs = DF() + "\\gun_sonu_" + DS() + ".txt"; if (fso.FileExists(gs)) fso.DeleteFile(gs); } catch(e) {}
+        try { var nf = NF(); if (fso.FileExists(nf)) fso.DeleteFile(nf); } catch(e) {}
+        SetDayState("SONU");
+    } else if (type === "DOVIZ") {
+        SaveDoviz({});
+        try { var dtf = DTF(); if (fso.FileExists(dtf)) fso.DeleteFile(dtf); } catch(e) {}
+    }
+    
+    CloseModal();
+    ShowTab(g_activeTab, false);
+    BuildTabs();
+    alert(type + " verileri sifirlandi.");
+}
+
+function ToggleAP(pfx) {
+    var el = document.getElementById("divAPSticky");
+    el.className = "";
+    
+    var title = (pfx === "sube") ? "Toplam Sube AP" : pfx.replace(/_/g," ") + " AP";
+    document.getElementById("apStickyTitle").innerHTML = title;
+    
+    var html = "<table style='width:100%; border-collapse:collapse'>";
+    var totalAP = 0;
+    
+    for (var k = 0; k < 6; k++) {
+        var c = 0;
+        var inp = document.getElementById("c_" + pfx + "_" + k);
+        if (inp) {
+            c = parseFloat(inp.value.replace(/,/g, ".")) || 0;
+        } else {
+            var ro = document.getElementById("ro_c_" + pfx + "_" + k);
+            if (ro) {
+                c = parseFloat(ro.getAttribute("data-raw")) || 0;
+            }
+        }
+        
+        if (c > 0) {
+            var rm = c % g_B;
+            if (rm > 0) {
+                var amt = rm * g_DENOMS[k];
+                totalAP += amt;
+                html += "<tr>";
+                html += "<td style='text-align:right; white-space:nowrap; padding:2px'>" + g_DENOMS[k] + " TL</td>";
+                html += "<td style='text-align:center; padding:2px'>x</td>";
+                html += "<td style='text-align:left; padding:2px'>" + rm + "</td>";
+                html += "<td style='text-align:center; padding:2px'>=</td>";
+                html += "<td style='text-align:right; font-weight:bold; white-space:nowrap; padding:2px'>" + fmtTR(amt) + "</td>";
+                html += "</tr>";
+            }
+        }
+    }
+    
+    if (totalAP === 0) {
+        html = "<div style='color:#666; padding:4px'>AP bulunmuyor.</div>";
+    } else {
+        html += "</table>";
+        html += "<div style='border-top:1px dashed #fbc02d; margin-top:8px; padding-top:6px; display:flex; justify-content:space-between; font-weight:bold; font-size:15px'>";
+        html += "<span>TOPLAM</span><span>" + fmtTR(totalAP) + "</span></div>";
+    }
+    
+    document.getElementById("apStickyBody").innerHTML = html;
+}
+
+function AddOthersToVIT(pfx) {
+    var el = document.getElementById("vit_" + pfx);
+    var elTot = document.getElementById("tot_" + pfx);
+    if (!el || !elTot) return;
+    
+    var rawTot = parseFloat(elTot.getAttribute("data-raw")) || 0;
+    var currentVal = parseFloat(el.value.replace(/\./g, "").replace(/,/g, ".")) || 0;
+    
+    if (currentVal === rawTot) {
+        alert("Kutudaki rakam zaten Şube Genel Toplamına eşit. (Fazla/Noksan durumu şu an TAM)");
+        return;
+    }
+    
+    el.setAttribute("data-others", currentVal);
+    el.value = fmtTR(rawTot);
+    calcLine(pfx, -1);
+    
+    SaveErhan();
+}
+
+function UndoOthersFromVIT(pfx) {
+    var el = document.getElementById("vit_" + pfx);
+    if (!el) return;
+    
+    var oldVal = el.getAttribute("data-others");
+    if (!oldVal || oldVal === "0") {
+        alert("Geri alınacak bir işlem bulunmuyor (Metin kutusuna elle müdahale etmiş olabilirsiniz).");
+        return;
+    }
+    
+    el.value = fmtTR(parseFloat(oldVal) || 0);
+    el.setAttribute("data-others", "0");
+    calcLine(pfx, -1);
+    
+    SaveErhan();
+}
+
+function ToggleMenu() {
+    var el = document.getElementById("topMenuBtns");
+    if (el) {
+        el.style.display = (el.style.display === "none") ? "flex" : "none";
+    }
+}
+
+function CreateBackup(tag) {
+    try {
+        var yDir = DF() + "\\Yedekler";
+        if (!fso.FolderExists(yDir)) fso.CreateFolder(yDir);
+        
+        var snapDir = yDir + "\\Son_Kurtarma_Yedegi";
+        if (!fso.FolderExists(snapDir)) fso.CreateFolder(snapDir);
+        
+        var d = new Date();
+        var timeTag = DS() + "_" + P2(d.getHours()) + P2(d.getMinutes()) + P2(d.getSeconds());
+        var histDir = yDir + "\\Yedek_" + (tag ? tag + "_" : "") + timeTag;
+        if (!fso.FolderExists(histDir)) fso.CreateFolder(histDir);
+
+        var fld = fso.GetFolder(DF());
+        var fc = new Enumerator(fld.Files);
+        for (; !fc.atEnd(); fc.moveNext()) {
+            var file = fc.item();
+            var fn = file.Name.toLowerCase();
+            if (fn.indexOf(".txt") > 0) {
+                fso.CopyFile(file.Path, snapDir + "\\" + file.Name, true);
+                fso.CopyFile(file.Path, histDir + "\\" + file.Name, true);
+            }
+        }
+        return true;
+    } catch(e) {
+        return false;
+    }
+}
+
+function ManualBackup() {
+    if (CreateBackup("Manuel")) {
+        alert("Zaman donduruldu! Anlık kurtarma yedeği başarıyla alındı.\n\nKonum: Ortak Klasör\\Yedekler\\Son_Kurtarma_Yedegi");
+    } else {
+        alert("Yedek alınırken hata oluştu!");
+    }
+}
+
+function RestoreLatestBackup() {
+    if (IsLocked()) { alert("Sistem kilitli! Işlem yapılamaz."); return; }
+    var snapDir = DF() + "\\Yedekler\\Son_Kurtarma_Yedegi";
+    if (!fso.FolderExists(snapDir)) {
+        alert("Henüz kayıtlı bir kurtarma yedeği bulunamadı!");
+        return;
+    }
+    if (!confirm("DİKKAT: KURTARMA YEDEĞİ YÜKLENECEK!\n\nTüm kasa bakiyeleri, dövizler ve transferler en son alınan yedek anındaki durumuna geri dönecektir.\n\nDevam etmek istiyor musunuz?")) return;
+    
+    try {
+        var fld = fso.GetFolder(snapDir);
+        var fc = new Enumerator(fld.Files);
+        for (; !fc.atEnd(); fc.moveNext()) {
+            var file = fc.item();
+            fso.CopyFile(file.Path, DF() + "\\" + file.Name, true);
+        }
+        alert("Kurtarma yedeği başarıyla yüklendi! Sistem dondurulan ana geri döndürüldü.");
+        LoadSicils();
+        ShowTab(g_activeTab, false);
+        BuildTabs();
+    } catch(e) {
+        alert("Yedek geri yüklenirken hata oluştu: " + e.message);
+    }
+}
+
+function CleanOldArchives(daysToKeep) {
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    daysToKeep = daysToKeep || 7;
+    if (!confirm("GECMIS ARSIV TEMIZLIGI:\n\nSon " + daysToKeep + " gun haricindeki tum eski transfer ve gun sonu dosyalari silinecektir.\n(Kasalar, sifreler, siciller ve son 1 haftanin kayitlari ASLA silinmez).\n\nDevam etmek istiyor musunuz?")) return;
+    
+    try {
+        var now = new Date();
+        var cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysToKeep);
+        var cutoffStr = cutoff.getFullYear() + P2(cutoff.getMonth() + 1) + P2(cutoff.getDate());
+        
+        var fld = fso.GetFolder(DF());
+        var fc = new Enumerator(fld.Files);
+        var delCount = 0;
+        for (; !fc.atEnd(); fc.moveNext()) {
+            var file = fc.item();
+            var fn = file.Name;
+            var m = fn.match(/^(?:transfers|doviz_transfers|gun_sonu)_(\d{8})/i);
+            if (m) {
+                var fDateStr = m[1];
+                if (fDateStr < cutoffStr) {
+                    try { file.Delete(true); delCount++; } catch(ex) {}
+                }
+            }
+        }
+        alert("Temizlik tamamlandi!\n\n" + cutoffStr + " tarihinden onceki toplam " + delCount + " adet eski arsiv dosyasi kalici olarak temizlendi.");
+        CloseModal();
+        if (g_activeTab === "Arsiv") ShowTab("Arsiv", false);
+    } catch(e) {
+        alert("Temizlik sirasinda hata: " + e.message);
+    }
+}
+
+</script>
+</body>
+</html>

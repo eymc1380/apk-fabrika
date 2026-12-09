@@ -143,6 +143,12 @@
       color: #fbbf24;
     }
 
+    .icon-btn.qr {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.18));
+      border-color: rgba(16, 185, 129, 0.52);
+      color: #6ee7b7;
+    }
+
     /* Cards */
     .card {
       background: var(--surface);
@@ -1103,8 +1109,17 @@
         </div>
       </div>
       <div class="top-actions">
-        <button class="icon-btn accent" id="btnTopPin" title="Ana Ekrana Widget Ekle">📌 Widget</button>
-        <button class="icon-btn" id="btnCopySummary" title="Özeti Kopyala">📋 Kopyala</button>
+        <button class="icon-btn qr" id="btnQrScan" title="PC QR Kodunu Okut">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <path d="M14 14h3v3h-3zM20 14v3h-1M14 20h3M20 20h1"/>
+          </svg>
+          QR
+        </button>
+        <button class="icon-btn accent" id="btnTopPin" title="Ana Ekrana Widget Ekle">📌</button>
+        <button class="icon-btn" id="btnCopySummary" title="Özeti Kopyala">📋</button>
       </div>
     </header>
 
@@ -1938,6 +1953,138 @@
         } catch (e) {
           showToast("Yedek dosyası okunamadı");
         }
+      };
+
+      function applyQrPayload(rawText) {
+        const text = String(rawText || "").trim();
+        const segments = text.split("|");
+        if (segments.length < 3 || segments[0] !== "KP1") {
+          showToast("Geçersiz Kasa QR kodu!");
+          return;
+        }
+        const opRaw = segments[1].toUpperCase();
+        const opMap = { AL: "add", VER: "sub", SET: "set" };
+        const type = opMap[opRaw];
+        if (!type) {
+          showToast("Tanınmayan QR işlem türü: " + opRaw);
+          return;
+        }
+
+        const parsed = {};
+        for (const d of DENOMS) parsed[String(d)] = { typed: false, qty: 0 };
+
+        const pairStr = segments[2].trim();
+        let hasAnyNonZero = false;
+        let hasAnyTyped = false;
+        if (pairStr) {
+          pairStr.split(",").forEach((part) => {
+            const kv = part.split(":");
+            if (kv.length !== 2) return;
+            const d = parseInt(kv[0], 10);
+            const q = Math.floor(Number(kv[1]));
+            if (DENOMS.includes(d) && Number.isFinite(q) && q >= 0) {
+              parsed[String(d)] = { typed: true, qty: q };
+              hasAnyTyped = true;
+              if (q > 0) hasAnyNonZero = true;
+            }
+          });
+        }
+
+        if ((type === "add" || type === "sub") && !hasAnyNonZero) {
+          showToast("QR kodda aktarılacak kağıt küpür (200-5 ₺) bulunamadı");
+          return;
+        }
+        if (type === "set" && !hasAnyTyped) {
+          showToast("QR kodda küpür verisi bulunamadı");
+          return;
+        }
+
+        const prevCounts = cloneCounts(state.counts);
+        const nextCounts = cloneCounts(state.counts);
+
+        if (type === "sub") {
+          const shortages = [];
+          for (const d of DENOMS) {
+            const qty = parsed[String(d)].qty;
+            if (qty > 0 && qty > prevCounts[String(d)]) {
+              shortages.push(`${d} ₺ (Mevcut: ${formatTr(prevCounts[String(d)])})`);
+            }
+          }
+          if (shortages.length > 0) {
+            showToast(`Kasada yetersiz küpür: ${shortages.join(", ")}`);
+            return;
+          }
+        }
+
+        const changedDenoms = [];
+        const parts = [];
+        let amountDelta = 0;
+
+        for (const d of DENOMS) {
+          const key = String(d);
+          const { typed, qty } = parsed[key];
+          if (type === "add" && qty > 0) {
+            nextCounts[key] = prevCounts[key] + qty;
+            changedDenoms.push(d);
+            parts.push(`${d}×${formatTr(qty)}`);
+            amountDelta += qty * d;
+          } else if (type === "sub" && qty > 0) {
+            nextCounts[key] = prevCounts[key] - qty;
+            changedDenoms.push(d);
+            parts.push(`${d}×${formatTr(qty)}`);
+            amountDelta -= qty * d;
+          } else if (type === "set" && typed) {
+            const diff = qty - prevCounts[key];
+            nextCounts[key] = qty;
+            if (diff !== 0) {
+              changedDenoms.push(d);
+              amountDelta += diff * d;
+            }
+            if (qty > 0) parts.push(`${d}×${formatTr(qty)}`);
+          }
+        }
+
+        const now = nowDateTime();
+        state.counts = nextCounts;
+        state.updatedAt = now.full;
+        state.history.unshift({
+          id: Date.now(),
+          type,
+          summary: `📷 QR ${parts.length ? parts.join(", ") : "Kasa Eşitleme"}`,
+          amountDelta,
+          prevCounts,
+          newCounts: cloneCounts(nextCounts),
+          time: now.time,
+          date: now.date
+        });
+        if (state.history.length > MAX_HISTORY) {
+          state.history = state.history.slice(0, MAX_HISTORY);
+        }
+
+        persistState();
+        renderAll();
+        flashKasaRows(changedDenoms.length ? changedDenoms : DENOMS, type === "sub" || amountDelta < 0 ? "sub" : "add");
+
+        if (type === "add") {
+          showToast(`📷 QR ALINDI: +${formatTr(amountDelta)} ₺ kasaya eklendi`);
+        } else if (type === "sub") {
+          showToast(`📷 QR VERİLDİ: −${formatTr(Math.abs(amountDelta))} ₺ kasadan düşüldü`);
+        } else {
+          const { grandTotal } = getGrandTotals();
+          showToast(`📷 QR KASA EŞİTLENDİ: ${formatTr(grandTotal)} ₺`);
+        }
+      }
+
+      document.getElementById("btnQrScan").addEventListener("click", () => {
+        if (!hasBridge() || !window.AndroidBridge.openQrScanner) {
+          showToast("QR okuma Android APK içinde çalışır");
+          return;
+        }
+        window.AndroidBridge.openQrScanner();
+      });
+
+      window.onNativeQrScanned = function (rawPayload) {
+        applyQrPayload(rawPayload);
       };
 
       window.onNativeToast = function (msg) {
