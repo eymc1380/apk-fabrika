@@ -44,6 +44,9 @@ public class MainActivity extends BridgeActivity {
     private static final String DATA_FILE_NAME = "okul_tatil_data.json";
     private static final String CHANNEL_ID = "okul_tatil_channel";
 
+    private static final Object GOOGLE_NEWS_LOCK = new Object();
+    private static long lastGoogleNewsRequestMs = 0L;
+
     private final ExecutorService feedExecutor = Executors.newFixedThreadPool(6);
     private final AtomicInteger notifIdCounter = new AtomicInteger(100);
 
@@ -150,6 +153,26 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void fetchFeedInternal(String requestId, String urlString) {
+        if (urlString != null && urlString.contains("news.google.com")) {
+            synchronized (GOOGLE_NEWS_LOCK) {
+                long now = System.currentTimeMillis();
+                long elapsed = now - lastGoogleNewsRequestMs;
+                if (elapsed < 350L) {
+                    try {
+                        Thread.sleep(350L - elapsed);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                executeHttpFetch(requestId, urlString);
+                lastGoogleNewsRequestMs = System.currentTimeMillis();
+            }
+            return;
+        }
+        executeHttpFetch(requestId, urlString);
+    }
+
+    private void executeHttpFetch(String requestId, String urlString) {
         HttpURLConnection conn = null;
         try {
             String currentUrl = urlString;
