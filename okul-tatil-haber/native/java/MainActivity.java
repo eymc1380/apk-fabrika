@@ -24,10 +24,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -65,6 +67,16 @@ public class MainActivity extends BridgeActivity {
                     @Override
                     public void run() {
                         fetchFeedInternal(requestId, urlString);
+                    }
+                });
+            }
+
+            @JavascriptInterface
+            public void postJsonAsync(final String requestId, final String urlString, final String headersJson, final String bodyJson) {
+                feedExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        executeHttpPost(requestId, urlString, headersJson, bodyJson);
                     }
                 });
             }
@@ -222,6 +234,70 @@ public class MainActivity extends BridgeActivity {
                     stream.close();
                 }
                 break;
+            }
+
+            String decoded = decodeTurkishAware(rawBytes, contentType);
+            dispatchFeedResult(requestId, status, decoded, "");
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            dispatchFeedResult(requestId, 0, "", msg);
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private void executeHttpPost(String requestId, String urlString, String headersJson, String bodyJson) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlString);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(35000);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Accept-Encoding", "gzip");
+
+            if (headersJson != null && !headersJson.trim().isEmpty()) {
+                try {
+                    JSONObject hdrs = new JSONObject(headersJson);
+                    Iterator<String> keys = hdrs.keys();
+                    while (keys.hasNext()) {
+                        String k = keys.next();
+                        String v = hdrs.optString(k, "");
+                        if (!k.isEmpty() && !v.isEmpty()) {
+                            conn.setRequestProperty(k, v);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            byte[] outBytes = (bodyJson != null ? bodyJson : "{}").getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(outBytes.length);
+            OutputStream os = conn.getOutputStream();
+            os.write(outBytes);
+            os.flush();
+            os.close();
+
+            int status = conn.getResponseCode();
+            String contentType = conn.getContentType() != null ? conn.getContentType() : "";
+            String contentEncoding = conn.getContentEncoding() != null ? conn.getContentEncoding() : "";
+
+            InputStream stream = (status >= 200 && status < 400)
+                ? conn.getInputStream()
+                : conn.getErrorStream();
+
+            byte[] rawBytes = new byte[0];
+            if (stream != null) {
+                if ("gzip".equalsIgnoreCase(contentEncoding.trim())) {
+                    stream = new GZIPInputStream(stream);
+                }
+                rawBytes = readAllBytes(stream);
+                stream.close();
             }
 
             String decoded = decodeTurkishAware(rawBytes, contentType);
