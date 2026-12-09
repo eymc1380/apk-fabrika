@@ -165,6 +165,45 @@
     .card-head.entry-head {
       background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(5, 150, 105, 0.12));
       border-bottom: 1px solid rgba(16, 185, 129, 0.32);
+      cursor: pointer;
+    }
+
+    #entryCard.collapsed .card-head.entry-head {
+      border-bottom: none;
+    }
+
+    #entryCard.collapsed #entryBody {
+      display: none;
+    }
+
+    #entryCard.collapsed #btnClearInputs {
+      display: none;
+    }
+
+    .entry-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn-toggle-entry {
+      padding: 5px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(16, 185, 129, 0.48);
+      background: rgba(16, 185, 129, 0.22);
+      color: #a7f3d0;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .btn-toggle-entry:active {
+      transform: scale(0.95);
+      background: rgba(16, 185, 129, 0.34);
     }
 
     .card-title {
@@ -190,7 +229,7 @@
     }
 
     .btn-clear-entries {
-      padding: 4px 9px;
+      padding: 5px 9px;
       border-radius: 8px;
       border: 1px solid rgba(255, 255, 255, 0.18);
       background: rgba(15, 23, 42, 0.45);
@@ -1069,38 +1108,43 @@
       </div>
     </header>
 
-    <!-- 1. ÜST KART: KÜPÜR SEÇİNİZ (ÇOKLU GİRİŞ TABLOSU + AL / VER) -->
-    <section class="card" id="entryCard" aria-label="Küpür Giriş Tablosu">
-      <div class="card-head entry-head">
-        <div class="card-title">⚡ KÜPÜR SEÇİNİZ..</div>
-        <button type="button" class="btn-clear-entries" id="btnClearInputs">Girişleri Sıfırla</button>
-      </div>
-
-      <table class="entry-table">
-        <thead>
-          <tr>
-            <th class="col-d">Küpür</th>
-            <th class="col-in">Adet Gir</th>
-            <th class="col-res">Tutar</th>
-          </tr>
-        </thead>
-        <tbody id="entryTableBody"></tbody>
-      </table>
-
-      <div class="entry-total-bar">
-        <span class="entry-total-label">TOPLAMI :</span>
-        <span class="entry-total-val" id="entryTotalText">0 ₺</span>
-      </div>
-
-      <div class="entry-actions-wrap">
-        <div class="al-ver-grid">
-          <button type="button" class="btn-action btn-al" id="btnAl">➕ AL (EKLE)</button>
-          <button type="button" class="btn-action btn-ver" id="btnVer">➖ VER (ÇIKAR)</button>
+    <!-- 1. ÜST KART: KÜPÜR SEÇİNİZ (VARSAYILAN GİZLİ — GÖSTER / GİZLE) -->
+    <section class="card collapsed" id="entryCard" aria-label="Küpür Giriş Tablosu">
+      <div class="card-head entry-head" id="entryHeaderToggle">
+        <div class="card-title" id="entryHeaderTitle">⚡ KÜPÜR TRANSFERİ (AL / VER)</div>
+        <div class="entry-head-actions">
+          <button type="button" class="btn-clear-entries" id="btnClearInputs">Sıfırla</button>
+          <button type="button" class="btn-toggle-entry" id="btnToggleEntry" aria-expanded="false">Göster ▾</button>
         </div>
-        <div class="sub-actions">
-          <button type="button" class="btn-subtle" id="btnSetExact">= Kasaya Sabitle</button>
-          <button type="button" class="btn-subtle" id="btnUndo" disabled>↩️ Geri Al</button>
-          <button type="button" class="btn-subtle danger" id="btnPermanentClear">🗑️ Kalıcı Temizle</button>
+      </div>
+
+      <div id="entryBody">
+        <table class="entry-table">
+          <thead>
+            <tr>
+              <th class="col-d">Küpür</th>
+              <th class="col-in">Adet Gir</th>
+              <th class="col-res">Tutar</th>
+            </tr>
+          </thead>
+          <tbody id="entryTableBody"></tbody>
+        </table>
+
+        <div class="entry-total-bar">
+          <span class="entry-total-label">TOPLAMI :</span>
+          <span class="entry-total-val" id="entryTotalText">0 ₺</span>
+        </div>
+
+        <div class="entry-actions-wrap">
+          <div class="al-ver-grid">
+            <button type="button" class="btn-action btn-al" id="btnAl">➕ AL (EKLE)</button>
+            <button type="button" class="btn-action btn-ver" id="btnVer">➖ VER (ÇIKAR)</button>
+          </div>
+          <div class="sub-actions">
+            <button type="button" class="btn-subtle" id="btnSetExact">= Kasaya Sabitle</button>
+            <button type="button" class="btn-subtle" id="btnUndo" disabled>↩️ Geri Al</button>
+            <button type="button" class="btn-subtle danger" id="btnPermanentClear">🗑️ Kalıcı Temizle</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1416,8 +1460,28 @@
         updateEntryTotals();
       }
 
+      function isEntryVisible() {
+        const card = document.getElementById("entryCard");
+        return card ? !card.classList.contains("collapsed") : false;
+      }
+
+      function setEntryVisible(visible) {
+        const card = document.getElementById("entryCard");
+        const btn = document.getElementById("btnToggleEntry");
+        const title = document.getElementById("entryHeaderTitle");
+        if (!card || !btn || !title) return;
+        card.classList.toggle("collapsed", !visible);
+        btn.textContent = visible ? "Gizle ▴" : "Göster ▾";
+        btn.setAttribute("aria-expanded", visible ? "true" : "false");
+        title.textContent = visible ? "⚡ KÜPÜR SEÇİNİZ.." : "⚡ KÜPÜR TRANSFERİ (AL / VER)";
+        if (!visible && document.activeElement && card.contains(document.activeElement)) {
+          document.activeElement.blur();
+        }
+      }
+
       function focusEntryDenom(denom) {
         if (!DENOMS.includes(denom)) return;
+        if (!isEntryVisible()) return;
         const input = document.getElementById(`entry-${denom}`);
         if (!input) return;
         document.getElementById("entryCard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1778,7 +1842,12 @@
       }
 
       // Event wiring
-      document.getElementById("btnClearInputs").addEventListener("click", () => {
+      document.getElementById("entryHeaderToggle").addEventListener("click", (e) => {
+        if (e.target && e.target.id === "btnClearInputs") return;
+        setEntryVisible(!isEntryVisible());
+      });
+      document.getElementById("btnClearInputs").addEventListener("click", (e) => {
+        e.stopPropagation();
         clearEntryInputs();
         showToast("Giriş kutuları temizlendi");
       });
