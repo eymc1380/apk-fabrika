@@ -11,6 +11,8 @@ on:
 jobs:
   build-kupur-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: kupur-kasa
@@ -101,3 +103,15 @@ jobs:
         with:
           name: kupur-kasa-signed
           path: kupur-kasa/kupur-kasa-signed.apk
+
+      - name: 9. Doğrudan İndirilebilir APK Release Yayınla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view kupur-latest >/dev/null 2>&1; then
+            gh release upload kupur-latest kupur-kasa-signed.apk --clobber
+          else
+            gh release create kupur-latest kupur-kasa-signed.apk \
+              --title "Kasa Küpür (Doğrudan APK İndir)" \
+              --notes "Kasa Küpür Android uygulaması ve canlı ana ekran widget'ı. Tek tıkla APK indirip telefonunuza kurabilirsiniz."
+          fi
