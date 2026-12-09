@@ -768,58 +768,400 @@
       text-align: center;
     }
 
-    /* History list */
+    /* Personel Adı Girişi & Öneri Çipleri */
+    .person-bar {
+      padding: 9px 11px 8px;
+      background: rgba(15, 23, 42, 0.36);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .person-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: #0b1222;
+      border: 1.5px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 0 9px;
+      height: 38px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .person-input-wrap:focus-within {
+      border-color: #10b981;
+      box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.2);
+    }
+
+    .person-icon {
+      font-size: 14px;
+      opacity: 0.8;
+      flex-shrink: 0;
+    }
+
+    .person-input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 700;
+      font-family: inherit;
+    }
+
+    .person-input::placeholder {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .person-clear {
+      background: rgba(148, 163, 184, 0.16);
+      border: none;
+      color: var(--text-dim);
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .person-clear.visible {
+      display: inline-flex;
+    }
+
+    .person-chips {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      padding-bottom: 1px;
+      scrollbar-width: none;
+    }
+
+    .person-chips::-webkit-scrollbar { display: none; }
+    .person-chips.empty { display: none; }
+
+    .person-chip {
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: var(--surface-2);
+      color: var(--text-dim);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .person-chip:active {
+      background: rgba(16, 185, 129, 0.24);
+      border-color: rgba(16, 185, 129, 0.5);
+      color: #a7f3d0;
+    }
+
+    /* History list (PC-Style Accordion + Expandable Denomination Table) */
     .history-list {
       display: flex;
       flex-direction: column;
-      gap: 7px;
-      max-height: 260px;
+      gap: 8px;
+      max-height: 430px;
       overflow-y: auto;
     }
 
     .history-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 10px;
-      border-radius: 10px;
+      border-radius: 12px;
       background: var(--surface-2);
       border: 1px solid var(--border);
       font-size: 12px;
       font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      transition: border-color 0.15s ease;
+    }
+
+    .history-item.open {
+      border-color: rgba(148, 163, 184, 0.38);
+      background: #18233c;
+    }
+
+    .hi-head {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font-family: inherit;
+      padding: 9px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       gap: 8px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .hi-head:active {
+      background: rgba(255, 255, 255, 0.04);
     }
 
     .hi-left {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 4px;
       min-width: 0;
+      flex: 1;
     }
 
-    .hi-main {
-      font-weight: 700;
-      color: var(--text);
-      word-break: break-word;
+    .hi-top-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
     }
 
-    .hi-time {
+    .hi-type-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+
+    .hi-type-badge.add { color: #34d399; background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.32); }
+    .hi-type-badge.sub { color: #fb7185; background: rgba(244, 63, 94, 0.18); border: 1px solid rgba(244, 63, 94, 0.32); }
+    .hi-type-badge.set { color: #fbbf24; background: rgba(245, 158, 11, 0.18); border: 1px solid rgba(245, 158, 11, 0.32); }
+    .hi-type-badge.eod { color: #c4b5fd; background: rgba(139, 92, 246, 0.2); border: 1px solid rgba(139, 92, 246, 0.36); }
+
+    .hi-person {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #e2e8f0;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .hi-time-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       font-size: 10.5px;
       color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .hi-edited-tag {
+      font-size: 9.5px;
+      color: #fbbf24;
+      background: rgba(245, 158, 11, 0.14);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+
+    .hi-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
     .hi-delta {
       font-weight: 800;
       white-space: nowrap;
-      padding: 3px 7px;
-      border-radius: 7px;
-      font-size: 11.5px;
-      flex-shrink: 0;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 12px;
     }
 
     .hi-delta.add { color: #34d399; background: var(--emerald-soft); }
     .hi-delta.sub { color: #fb7185; background: var(--rose-soft); }
     .hi-delta.set { color: #fbbf24; background: var(--amber-soft); }
+    .hi-delta.eod { color: #c4b5fd; background: rgba(139, 92, 246, 0.2); }
+
+    .hi-chevron {
+      font-size: 11px;
+      color: var(--text-muted);
+      transition: transform 0.15s ease;
+    }
+
+    .history-item.open .hi-chevron {
+      transform: rotate(180deg);
+      color: var(--text);
+    }
+
+    .hi-detail {
+      display: none;
+      padding: 8px 10px 10px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.22);
+      background: rgba(11, 18, 34, 0.55);
+    }
+
+    .history-item.open .hi-detail {
+      display: block;
+    }
+
+    .hi-detail-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+
+    .hi-detail-table th {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      padding: 4px 6px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+
+    .hi-detail-table th:nth-child(2) { text-align: center; }
+    .hi-detail-table th:nth-child(3) { text-align: right; }
+
+    .hi-detail-table td {
+      padding: 5px 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .hi-detail-table td:nth-child(2) { text-align: center; color: var(--text-dim); }
+    .hi-detail-table td:nth-child(3) { text-align: right; font-weight: 800; }
+
+    .hi-dp-ap {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 11px;
+      margin-bottom: 8px;
+    }
+
+    .hi-dp-ap span { color: var(--text-dim); font-weight: 600; }
+    .hi-dp-ap b.dp { color: #60a5fa; }
+    .hi-dp-ap b.ap { color: #fb7185; }
+    .hi-dp-ap b.tot { color: #34d399; }
+
+    .hi-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .btn-hi-edit, .btn-hi-del {
+      height: 33px;
+      border-radius: 9px;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .btn-hi-edit {
+      border: 1px solid rgba(59, 130, 246, 0.42);
+      background: rgba(59, 130, 246, 0.16);
+      color: #93c5fd;
+    }
+
+    .btn-hi-del {
+      border: 1px solid rgba(244, 63, 94, 0.38);
+      background: rgba(244, 63, 94, 0.14);
+      color: #fda4af;
+    }
+
+    .btn-hi-edit:active, .btn-hi-del:active {
+      transform: scale(0.96);
+    }
+
+    /* Transfer Edit Modal */
+    .modal-box.modal-wide {
+      max-width: 420px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 15px;
+    }
+
+    .edit-type-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .edit-type-btn {
+      height: 38px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text-dim);
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .edit-type-btn.active-add {
+      border-color: #10b981;
+      background: rgba(16, 185, 129, 0.22);
+      color: #a7f3d0;
+    }
+
+    .edit-type-btn.active-sub {
+      border-color: #f43f5e;
+      background: rgba(244, 63, 94, 0.22);
+      color: #fecdd3;
+    }
+
+    .edit-table-wrap {
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      overflow: hidden;
+      margin: 10px 0 12px;
+    }
+
+    .edit-table-wrap .entry-row td {
+      padding: 5px 8px;
+    }
+
+    .edit-table-wrap .entry-input {
+      height: 34px;
+      font-size: 15.5px;
+    }
+
+    .btn-confirm-save {
+      height: 42px;
+      border-radius: 11px;
+      border: none;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #032219;
+      font-size: 13.5px;
+      font-weight: 900;
+      cursor: pointer;
+    }
 
     .empty-state {
       text-align: center;
@@ -1134,6 +1476,22 @@
       </div>
 
       <div id="entryBody">
+        <div class="person-bar">
+          <div class="person-input-wrap">
+            <span class="person-icon">👤</span>
+            <input
+              type="text"
+              id="entryPersonInput"
+              class="person-input"
+              maxlength="32"
+              placeholder="Personel / Kişi adı (isteğe bağlı)"
+              autocomplete="off"
+            />
+            <button type="button" class="person-clear" id="btnClearPerson" title="Temizle">✕</button>
+          </div>
+          <div class="person-chips empty" id="entryPersonChips"></div>
+        </div>
+
         <table class="entry-table">
           <thead>
             <tr>
@@ -1275,6 +1633,64 @@
     </div>
   </div>
 
+  <!-- Transfer Güncelle Modalı -->
+  <div class="modal-backdrop" id="editTransferModal" role="dialog" aria-modal="true">
+    <div class="modal-box modal-wide">
+      <h3 class="modal-title" id="editModalTitle">✏️ Transfer Güncelle</h3>
+      <div class="edit-type-grid">
+        <button type="button" class="edit-type-btn" id="btnEditTypeAdd">➕ AL (EKLE)</button>
+        <button type="button" class="edit-type-btn" id="btnEditTypeSub">➖ VER (ÇIKAR)</button>
+      </div>
+      <div class="person-input-wrap" style="margin-bottom:6px;">
+        <span class="person-icon">👤</span>
+        <input
+          type="text"
+          id="editPersonInput"
+          class="person-input"
+          maxlength="32"
+          placeholder="Personel / Kişi adı (isteğe bağlı)"
+          autocomplete="off"
+        />
+        <button type="button" class="person-clear" id="btnClearEditPerson" title="Temizle">✕</button>
+      </div>
+      <div class="person-chips empty" id="editPersonChips" style="margin-bottom:4px;"></div>
+
+      <div class="edit-table-wrap">
+        <table class="entry-table">
+          <thead>
+            <tr>
+              <th class="col-d">Küpür</th>
+              <th class="col-in">Adet</th>
+              <th class="col-res">Tutar</th>
+            </tr>
+          </thead>
+          <tbody id="editTableBody"></tbody>
+        </table>
+        <div class="entry-total-bar">
+          <span class="entry-total-label">TOPLAMI :</span>
+          <span class="entry-total-val" id="editTotalText">0 ₺</span>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" id="btnCancelEdit">Vazgeç</button>
+        <button type="button" class="btn-confirm-save" id="btnSaveEdit">💾 Güncelle</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transfer Silme Onay Modalı -->
+  <div class="modal-backdrop" id="deleteTransferModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3 class="modal-title">🗑️ Transferi Sil</h3>
+      <p class="modal-desc" id="deleteTransferDesc"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" id="btnCancelDeleteTfr">Vazgeç</button>
+        <button type="button" class="btn-confirm-danger" id="btnConfirmDeleteTfr">Evet, Sil</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -1285,6 +1701,10 @@
 
       let state = createEmptyState("note");
       let toastTimer = null;
+      const expandedHistoryIds = new Set();
+      let editingTransferId = null;
+      let editModalType = "add";
+      let deletingTransferId = null;
 
       function hasBridge() {
         return typeof window.AndroidBridge !== "undefined" && window.AndroidBridge !== null;
@@ -1348,7 +1768,7 @@
         el.textContent = msg;
         el.classList.add("show");
         if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => el.classList.remove("show"), 2500);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
       }
 
       function loadState() {
@@ -1394,6 +1814,108 @@
         return { grandTotal, totalPieces };
       }
 
+      function getHistoryDenoms(item) {
+        const out = {};
+        for (const d of DENOMS) out[String(d)] = 0;
+        if (!item || typeof item !== "object") return out;
+
+        if (item.denoms && typeof item.denoms === "object") {
+          for (const d of DENOMS) {
+            const v = Number(item.denoms[String(d)]);
+            out[String(d)] = Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+          }
+          return out;
+        }
+        if (item.prevCounts && item.newCounts) {
+          for (const d of DENOMS) {
+            const k = String(d);
+            const p = Number(item.prevCounts[k]) || 0;
+            const n = Number(item.newCounts[k]) || 0;
+            if (item.type === "add") out[k] = Math.max(0, Math.floor(n - p));
+            else if (item.type === "sub") out[k] = Math.max(0, Math.floor(p - n));
+            else out[k] = Math.max(0, Math.floor(n));
+          }
+          return out;
+        }
+        if (item.denom && DENOMS.includes(Number(item.denom))) {
+          out[String(item.denom)] = Math.max(0, Math.floor(Math.abs(Number(item.delta || item.qty) || 0)));
+        }
+        return out;
+      }
+
+      function calcDenomsSummary(denomsObj) {
+        let totalAmount = 0;
+        let totalPieces = 0;
+        let bundleAmt = 0;
+        let looseAmt = 0;
+        const parts = [];
+        for (const d of DENOMS) {
+          const qty = Math.max(0, Math.floor(Number(denomsObj && denomsObj[String(d)]) || 0));
+          if (qty > 0) {
+            totalAmount += qty * d;
+            totalPieces += qty;
+            bundleAmt += Math.floor(qty / 100) * 100 * d;
+            looseAmt += (qty % 100) * d;
+            parts.push(`${d}×${formatTr(qty)}`);
+          }
+        }
+        return { totalAmount, totalPieces, bundleAmt, looseAmt, parts };
+      }
+
+      function sameDenoms(a, b) {
+        for (const d of DENOMS) {
+          const k = String(d);
+          if ((Number(a && a[k]) || 0) !== (Number(b && b[k]) || 0)) return false;
+        }
+        return true;
+      }
+
+      function getRecentPersons() {
+        const seen = new Set();
+        const list = [];
+        for (const h of state.history) {
+          const p = (h && typeof h.person === "string") ? h.person.trim() : "";
+          if (p) {
+            const low = p.toLowerCase();
+            if (!seen.has(low)) {
+              seen.add(low);
+              list.push(p);
+              if (list.length >= 10) break;
+            }
+          }
+        }
+        return list;
+      }
+
+      function renderPersonChips(containerId, inputId, clearBtnId) {
+        const wrap = document.getElementById(containerId);
+        const inp = document.getElementById(inputId);
+        if (!wrap || !inp) return;
+        const names = getRecentPersons();
+        if (!names.length) {
+          wrap.innerHTML = "";
+          wrap.classList.add("empty");
+          return;
+        }
+        wrap.classList.remove("empty");
+        wrap.innerHTML = names.map((nm) => (
+          `<button type="button" class="person-chip" data-person="${escapeHtml(nm)}">${escapeHtml(nm)}</button>`
+        )).join("");
+        wrap.querySelectorAll(".person-chip").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            inp.value = chip.dataset.person;
+            syncPersonClearBtn(inputId, clearBtnId);
+          });
+        });
+      }
+
+      function syncPersonClearBtn(inputId, clearBtnId) {
+        const inp = document.getElementById(inputId);
+        const btn = document.getElementById(clearBtnId);
+        if (!inp || !btn) return;
+        btn.classList.toggle("visible", inp.value.trim().length > 0);
+      }
+
       /* 1. ÜST GİRİŞ TABLOSUNU OLUŞTUR (KÜPÜR SEÇİNİZ..) */
       function buildEntryTable() {
         const tbody = document.getElementById("entryTableBody");
@@ -1437,6 +1959,65 @@
         });
       }
 
+      function buildEditTable() {
+        const tbody = document.getElementById("editTableBody");
+        tbody.innerHTML = DENOMS.map((d, idx) => `
+          <tr class="entry-row">
+            <td><span class="denom-badge d-${d}">${d} ₺</span></td>
+            <td>
+              <input
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                id="edit-d-${d}"
+                data-denom="${d}"
+                data-idx="${idx}"
+                class="entry-input"
+                placeholder="0"
+                autocomplete="off"
+              />
+            </td>
+            <td class="entry-sub zero" id="edit-sub-${d}">0 ₺</td>
+          </tr>
+        `).join("");
+
+        DENOMS.forEach((d, idx) => {
+          const input = document.getElementById(`edit-d-${d}`);
+          input.addEventListener("input", () => {
+            const digits = input.value.replace(/[^\d]/g, "");
+            if (input.value !== digits) input.value = digits;
+            updateEditTotals();
+          });
+          input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (idx + 1 < DENOMS.length) {
+                document.getElementById(`edit-d-${DENOMS[idx + 1]}`).focus();
+              } else {
+                input.blur();
+              }
+            }
+          });
+        });
+      }
+
+      function updateEditTotals() {
+        let total = 0;
+        for (const d of DENOMS) {
+          const inp = document.getElementById(`edit-d-${d}`);
+          const subEl = document.getElementById(`edit-sub-${d}`);
+          const qty = inp && inp.value.trim() ? Math.max(0, parseInt(inp.value.trim(), 10) || 0) : 0;
+          const sub = qty * d;
+          total += sub;
+          if (inp) inp.classList.toggle("has-value", qty > 0);
+          if (subEl) {
+            subEl.textContent = `${formatTr(sub)} ₺`;
+            subEl.classList.toggle("zero", sub === 0);
+          }
+        }
+        document.getElementById("editTotalText").textContent = `${formatTr(total)} ₺`;
+      }
+
       function readEntries() {
         const entries = {};
         let hasAnyNonZero = false;
@@ -1476,6 +2057,9 @@
           const input = document.getElementById(`entry-${d}`);
           if (input) input.value = "";
         }
+        const pInp = document.getElementById("entryPersonInput");
+        if (pInp) pInp.value = "";
+        syncPersonClearBtn("entryPersonInput", "btnClearPerson");
         updateEntryTotals();
       }
 
@@ -1522,6 +2106,8 @@
 
       function applyBatchOperation(type) {
         const { entries, hasAnyNonZero, hasAnyTyped } = readEntries();
+        const pEl = document.getElementById("entryPersonInput");
+        const person = pEl ? pEl.value.trim() : "";
 
         if ((type === "add" || type === "sub") && !hasAnyNonZero) {
           showToast("Lütfen en az bir küpür için adet girin");
@@ -1537,7 +2123,6 @@
         const prevCounts = cloneCounts(state.counts);
         const nextCounts = cloneCounts(state.counts);
 
-        // VER (Çıkar) işleminde önce tüm satırlarda yeterli adet var mı kontrol et
         if (type === "sub") {
           const shortages = [];
           for (const d of DENOMS) {
@@ -1554,22 +2139,27 @@
 
         const changedDenoms = [];
         const parts = [];
+        const denomsUsed = {};
         let amountDelta = 0;
 
         for (const d of DENOMS) {
           const key = String(d);
           const { typed, qty } = entries[key];
+          denomsUsed[key] = 0;
           if (type === "add" && qty > 0) {
             nextCounts[key] = prevCounts[key] + qty;
+            denomsUsed[key] = qty;
             changedDenoms.push(d);
             parts.push(`${d}×${formatTr(qty)}`);
             amountDelta += qty * d;
           } else if (type === "sub" && qty > 0) {
             nextCounts[key] = prevCounts[key] - qty;
+            denomsUsed[key] = qty;
             changedDenoms.push(d);
             parts.push(`${d}×${formatTr(qty)}`);
             amountDelta -= qty * d;
           } else if (type === "set" && typed) {
+            denomsUsed[key] = qty;
             if (nextCounts[key] !== qty) {
               const diff = qty - prevCounts[key];
               nextCounts[key] = qty;
@@ -1577,6 +2167,8 @@
               parts.push(`${d}=${formatTr(qty)}`);
               amountDelta += diff * d;
             }
+          } else if (type === "set") {
+            denomsUsed[key] = nextCounts[key];
           }
         }
 
@@ -1585,14 +2177,19 @@
           return;
         }
 
+        const summaryCalc = calcDenomsSummary(denomsUsed);
         const now = nowDateTime();
         state.counts = nextCounts;
         state.updatedAt = now.full;
         state.history.unshift({
           id: Date.now(),
           type,
+          source: "manual",
+          person,
+          denoms: denomsUsed,
           summary: parts.join(", "),
           amountDelta,
+          totalAmount: summaryCalc.totalAmount,
           prevCounts,
           newCounts: cloneCounts(nextCounts),
           time: now.time,
@@ -1607,27 +2204,163 @@
         clearEntryInputs();
         flashKasaRows(changedDenoms, type === "sub" || amountDelta < 0 ? "sub" : "add");
 
+        const pTag = person ? ` (${person})` : "";
         if (type === "add") {
-          showToast(`ALINDI: +${formatTr(amountDelta)} ₺ kasaya eklendi`);
+          showToast(`ALINDI${pTag}: +${formatTr(amountDelta)} ₺ kasaya eklendi`);
         } else if (type === "sub") {
-          showToast(`VERİLDİ: −${formatTr(Math.abs(amountDelta))} ₺ kasadan düşüldü`);
+          showToast(`VERİLDİ${pTag}: −${formatTr(Math.abs(amountDelta))} ₺ kasadan düşüldü`);
         } else {
           showToast("Girilen küpürler kasaya sabitlendi");
         }
       }
 
+      function updateTransferById(historyId, opts) {
+        const idx = state.history.findIndex((h) => h.id === historyId);
+        if (idx === -1) return false;
+        const item = state.history[idx];
+        if (item.type !== "add" && item.type !== "sub") {
+          showToast("Yalnızca AL / VER transferleri güncellenebilir");
+          return false;
+        }
+
+        const newType = opts.type === "sub" ? "sub" : "add";
+        const newPerson = (opts.person || "").trim();
+        const newDenoms = cloneCounts(opts.denoms);
+        const newSummary = calcDenomsSummary(newDenoms);
+
+        if (newSummary.totalPieces === 0) {
+          showToast("En az bir küpür için adet girin");
+          return false;
+        }
+
+        const oldDenoms = getHistoryDenoms(item);
+        const nextCounts = cloneCounts(state.counts);
+        const shortages = [];
+        const changedDenoms = [];
+
+        for (const d of DENOMS) {
+          const k = String(d);
+          let val = nextCounts[k];
+          // 1) Eski transferin etkisini geri al
+          if (item.type === "add") val -= oldDenoms[k];
+          else val += oldDenoms[k];
+          // 2) Yeni transferi uygula
+          if (newType === "add") val += newDenoms[k];
+          else val -= newDenoms[k];
+
+          if (val < 0) {
+            shortages.push(`${d} ₺ (Eksik: ${formatTr(Math.abs(val))})`);
+          }
+          if (val !== nextCounts[k]) changedDenoms.push(d);
+          nextCounts[k] = val;
+        }
+
+        if (shortages.length > 0) {
+          showToast(`Güncelleme yapılamadı — yetersiz küpür: ${shortages.join(", ")}`);
+          return false;
+        }
+
+        const now = nowDateTime();
+        state.counts = nextCounts;
+        state.updatedAt = now.full;
+
+        const signedDelta = newType === "sub" ? -newSummary.totalAmount : newSummary.totalAmount;
+        const srcPrefix = item.source === "qr" ? "📷 QR " : "";
+        item.type = newType;
+        item.person = newPerson;
+        item.denoms = newDenoms;
+        item.summary = `${srcPrefix}${newSummary.parts.join(", ")}`;
+        item.amountDelta = signedDelta;
+        item.totalAmount = newSummary.totalAmount;
+        item.editedAt = now.full;
+
+        persistState();
+        renderAll();
+        if (changedDenoms.length > 0) {
+          flashKasaRows(changedDenoms, newType === "sub" ? "sub" : "add");
+        }
+        return true;
+      }
+
+      function deleteTransferById(historyId) {
+        const idx = state.history.findIndex((h) => h.id === historyId);
+        if (idx === -1) return false;
+        const item = state.history[idx];
+        if (item.type !== "add" && item.type !== "sub") {
+          showToast("Bu kayıt türü silinemez");
+          return false;
+        }
+
+        const oldDenoms = getHistoryDenoms(item);
+        const nextCounts = cloneCounts(state.counts);
+        const shortages = [];
+        const changedDenoms = [];
+
+        for (const d of DENOMS) {
+          const k = String(d);
+          let val = nextCounts[k];
+          if (item.type === "add") val -= oldDenoms[k];
+          else val += oldDenoms[k];
+          if (val < 0) shortages.push(`${d} ₺`);
+          if (val !== nextCounts[k]) changedDenoms.push(d);
+          nextCounts[k] = val;
+        }
+
+        if (shortages.length > 0) {
+          showToast(`Silinirse kasada eksi bakiye oluşur: ${shortages.join(", ")}`);
+          return false;
+        }
+
+        state.counts = nextCounts;
+        state.updatedAt = nowDateTime().full;
+        if (item.qrTxId && Array.isArray(state.scannedQrIds)) {
+          state.scannedQrIds = state.scannedQrIds.filter((id) => id !== item.qrTxId);
+        }
+        expandedHistoryIds.delete(item.id);
+        state.history.splice(idx, 1);
+
+        persistState();
+        renderAll();
+        if (changedDenoms.length > 0) {
+          flashKasaRows(changedDenoms, item.type === "add" ? "sub" : "add");
+        }
+        showToast("Transfer silindi, kasa bakiyesi güncellendi");
+        return true;
+      }
+
       function undoLast() {
         if (!state.history.length) return;
-        const last = state.history.shift();
-        if (last.prevCounts && typeof last.prevCounts === "object") {
-          state.counts = cloneCounts(last.prevCounts);
-        } else if (last.denom) {
-          // Eski tekli geçmiş kayıtlarıyla geriye dönük uyumluluk
-          state.counts[String(last.denom)] = Math.max(0, Number(last.prevCount) || 0);
+        const last = state.history[0];
+        if (last.type === "add" || last.type === "sub") {
+          const oldDenoms = getHistoryDenoms(last);
+          const nextCounts = cloneCounts(state.counts);
+          const shortages = [];
+          for (const d of DENOMS) {
+            const k = String(d);
+            let val = nextCounts[k];
+            if (last.type === "add") val -= oldDenoms[k];
+            else val += oldDenoms[k];
+            if (val < 0) shortages.push(`${d} ₺`);
+            nextCounts[k] = val;
+          }
+          if (shortages.length > 0) {
+            showToast(`Geri alınamıyor — kasada yetersiz küpür: ${shortages.join(", ")}`);
+            return;
+          }
+          state.counts = nextCounts;
+          state.history.shift();
+        } else {
+          state.history.shift();
+          if (last.prevCounts && typeof last.prevCounts === "object") {
+            state.counts = cloneCounts(last.prevCounts);
+          } else if (last.denom) {
+            state.counts[String(last.denom)] = Math.max(0, Number(last.prevCount) || 0);
+          }
         }
         if (last.qrTxId && Array.isArray(state.scannedQrIds)) {
           state.scannedQrIds = state.scannedQrIds.filter((id) => id !== last.qrTxId);
         }
+        expandedHistoryIds.delete(last.id);
         state.updatedAt = nowDateTime().full;
         persistState();
         renderAll();
@@ -1637,6 +2370,7 @@
       function clearPermanently() {
         const keptTheme = state.widgetTheme || "note";
         state = createEmptyState(keptTheme);
+        expandedHistoryIds.clear();
         const json = JSON.stringify(state);
         try {
           localStorage.setItem(LOCAL_KEY, json);
@@ -1732,30 +2466,211 @@
         countEl.textContent = `${state.history.length} işlem`;
         undoBtn.disabled = state.history.length === 0;
 
+        renderPersonChips("entryPersonChips", "entryPersonInput", "btnClearPerson");
+
         if (!state.history.length) {
           list.innerHTML = `<div class="empty-state">Henüz kasa hareketi yapılmadı.</div>`;
           return;
         }
 
         list.innerHTML = state.history.map((item) => {
+          const isEod = item.type === "eod" || (item.summary && item.summary.indexOf("GÜN SONU DEVİR") !== -1);
+          const isQr = item.source === "qr" || Boolean(item.qrTxId) || (item.summary && item.summary.indexOf("📷") !== -1);
+          const denoms = getHistoryDenoms(item);
+          const dCalc = calcDenomsSummary(denoms);
           const delta = Number(item.amountDelta) || 0;
-          const sign = delta >= 0 ? "+" : "−";
-          const absMoney = Math.abs(delta);
-          const badgeClass = item.type === "set" ? "set" : (item.type === "sub" || delta < 0 ? "sub" : "add");
-          const prefix = item.type === "add" ? "AL" : (item.type === "sub" ? "VER" : "SABİTLE");
-          const label = item.summary
-            ? `${prefix}: ${escapeHtml(item.summary)}`
-            : `${prefix}: ${item.denom} ₺ × ${formatTr(Math.abs(item.delta || item.qty || 0))}`;
-          return `
-            <div class="history-item">
-              <div class="hi-left">
-                <span class="hi-main">${label}</span>
-                <span class="hi-time">${escapeHtml(item.date || "")} ${escapeHtml(item.time || "")}</span>
+          const displayAmt = (item.type === "add" || item.type === "sub")
+            ? (dCalc.totalAmount || Math.abs(delta))
+            : (isEod ? (dCalc.totalAmount || Math.abs(delta)) : Math.abs(delta));
+
+          let typeCls = "set";
+          let typeLabel = isQr ? "📷 QR EŞİTLE" : "SABİTLE";
+          let amtText = `${delta >= 0 ? "+" : "−"}${formatTr(displayAmt)} ₺`;
+
+          if (isEod) {
+            typeCls = "eod";
+            typeLabel = "🌙 GÜN SONU";
+            amtText = `${formatTr(displayAmt)} ₺`;
+          } else if (item.type === "add") {
+            typeCls = "add";
+            typeLabel = isQr ? "📷 QR AL" : "➕ AL";
+            amtText = `+${formatTr(displayAmt)} ₺`;
+          } else if (item.type === "sub") {
+            typeCls = "sub";
+            typeLabel = isQr ? "📷 QR VER" : "➖ VER";
+            amtText = `−${formatTr(displayAmt)} ₺`;
+          } else if (isQr && dCalc.totalAmount > 0 && delta === 0) {
+            amtText = `${formatTr(dCalc.totalAmount)} ₺`;
+          }
+
+          const person = (item.person || "").trim();
+          const isOpen = expandedHistoryIds.has(item.id);
+          const canEdit = (item.type === "add" || item.type === "sub");
+
+          const detailRows = DENOMS.filter((d) => denoms[String(d)] > 0).map((d) => {
+            const q = denoms[String(d)];
+            return `
+              <tr>
+                <td><span class="denom-badge d-${d}" style="min-width:50px;padding:2px 6px;font-size:11.5px;">${d} ₺</span></td>
+                <td>× ${formatTr(q)}</td>
+                <td>${formatTr(q * d)} ₺</td>
+              </tr>
+            `;
+          }).join("");
+
+          const detailTableHtml = detailRows
+            ? `
+              <table class="hi-detail-table">
+                <thead>
+                  <tr><th>Küpür</th><th>Adet</th><th>Tutar</th></tr>
+                </thead>
+                <tbody>${detailRows}</tbody>
+              </table>
+              <div class="hi-dp-ap">
+                <span>DP: <b class="dp">${formatTr(dCalc.bundleAmt)} ₺</b></span>
+                <span>AP: <b class="ap">${formatTr(dCalc.looseAmt)} ₺</b></span>
+                <span>Top: <b class="tot">${formatTr(dCalc.totalAmount)} ₺</b></span>
               </div>
-              <span class="hi-delta ${badgeClass}">${sign}${formatTr(absMoney)} ₺</span>
+            `
+            : `<div style="font-size:11.5px;color:var(--text-muted);padding:4px 2px 8px;">Küpür ayrıntısı yok (Sıfır Kasa)</div>`;
+
+          const actionsHtml = canEdit
+            ? `
+              <div class="hi-actions">
+                <button type="button" class="btn-hi-edit" data-edit-id="${item.id}">✏️ Güncelle</button>
+                <button type="button" class="btn-hi-del" data-del-id="${item.id}">🗑️ Sil</button>
+              </div>
+            `
+            : "";
+
+          return `
+            <div class="history-item ${isOpen ? "open" : ""}" data-hid="${item.id}">
+              <button type="button" class="hi-head" data-toggle-id="${item.id}" aria-expanded="${isOpen ? "true" : "false"}">
+                <div class="hi-left">
+                  <div class="hi-top-row">
+                    <span class="hi-type-badge ${typeCls}">${typeLabel}</span>
+                    ${person ? `<span class="hi-person">👤 ${escapeHtml(person)}</span>` : ""}
+                  </div>
+                  <div class="hi-time-row">
+                    <span>${escapeHtml(item.date || "")} ${escapeHtml(item.time || "")}</span>
+                    ${item.editedAt ? `<span class="hi-edited-tag">Güncellendi</span>` : ""}
+                  </div>
+                </div>
+                <div class="hi-right">
+                  <span class="hi-delta ${typeCls}">${amtText}</span>
+                  <span class="hi-chevron">▾</span>
+                </div>
+              </button>
+              <div class="hi-detail">
+                ${detailTableHtml}
+                ${actionsHtml}
+              </div>
             </div>
           `;
         }).join("");
+
+        list.querySelectorAll("[data-toggle-id]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const hid = Number(btn.dataset.toggleId);
+            const card = btn.closest(".history-item");
+            if (!card) return;
+            const willOpen = !card.classList.contains("open");
+            card.classList.toggle("open", willOpen);
+            btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+            if (willOpen) expandedHistoryIds.add(hid);
+            else expandedHistoryIds.delete(hid);
+          });
+        });
+
+        list.querySelectorAll("[data-edit-id]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openEditTransferModal(Number(btn.dataset.editId));
+          });
+        });
+
+        list.querySelectorAll("[data-del-id]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openDeleteTransferModal(Number(btn.dataset.delId));
+          });
+        });
+      }
+
+      function setEditModalType(t) {
+        editModalType = t === "sub" ? "sub" : "add";
+        document.getElementById("btnEditTypeAdd").className = "edit-type-btn" + (editModalType === "add" ? " active-add" : "");
+        document.getElementById("btnEditTypeSub").className = "edit-type-btn" + (editModalType === "sub" ? " active-sub" : "");
+      }
+
+      function openEditTransferModal(historyId) {
+        const item = state.history.find((h) => h.id === historyId);
+        if (!item || (item.type !== "add" && item.type !== "sub")) return;
+        editingTransferId = historyId;
+        setEditModalType(item.type);
+
+        document.getElementById("editModalTitle").textContent = `✏️ Transfer Güncelle (${item.date || ""} ${item.time || ""})`;
+        const pInp = document.getElementById("editPersonInput");
+        pInp.value = item.person || "";
+        syncPersonClearBtn("editPersonInput", "btnClearEditPerson");
+        renderPersonChips("editPersonChips", "editPersonInput", "btnClearEditPerson");
+
+        const denoms = getHistoryDenoms(item);
+        for (const d of DENOMS) {
+          const inp = document.getElementById(`edit-d-${d}`);
+          const q = denoms[String(d)] || 0;
+          if (inp) inp.value = q > 0 ? String(q) : "";
+        }
+        updateEditTotals();
+        document.getElementById("editTransferModal").classList.add("open");
+      }
+
+      function closeEditTransferModal() {
+        editingTransferId = null;
+        document.getElementById("editTransferModal").classList.remove("open");
+      }
+
+      function saveEditedTransfer() {
+        if (editingTransferId === null) return;
+        const denoms = {};
+        for (const d of DENOMS) {
+          const inp = document.getElementById(`edit-d-${d}`);
+          const raw = inp ? inp.value.trim() : "";
+          denoms[String(d)] = raw ? Math.max(0, parseInt(raw, 10) || 0) : 0;
+        }
+        const person = document.getElementById("editPersonInput").value.trim();
+        const ok = updateTransferById(editingTransferId, {
+          type: editModalType,
+          person,
+          denoms
+        });
+        if (ok) {
+          closeEditTransferModal();
+          showToast("Transfer ve kasa bakiyesi güncellendi");
+        }
+      }
+
+      function openDeleteTransferModal(historyId) {
+        const item = state.history.find((h) => h.id === historyId);
+        if (!item) return;
+        deletingTransferId = historyId;
+        const dCalc = calcDenomsSummary(getHistoryDenoms(item));
+        const typeStr = item.type === "add" ? "AL (Ekle)" : "VER (Çıkar)";
+        const pStr = item.person ? ` • <b>${escapeHtml(item.person)}</b>` : "";
+        document.getElementById("deleteTransferDesc").innerHTML =
+          `<b>${typeStr}</b>${pStr}<br>Tutar: <b>${formatTr(dCalc.totalAmount)} ₺</b> (${escapeHtml(item.date || "")} ${escapeHtml(item.time || "")})<br><br>Bu transfer silinip kasa bakiyesi geri alınacak. Devam edilsin mi?`;
+        document.getElementById("deleteTransferModal").classList.add("open");
+      }
+
+      function closeDeleteTransferModal() {
+        deletingTransferId = null;
+        document.getElementById("deleteTransferModal").classList.remove("open");
+      }
+
+      function confirmDeleteTransfer() {
+        if (deletingTransferId === null) return;
+        const ok = deleteTransferById(deletingTransferId);
+        if (ok) closeDeleteTransferModal();
       }
 
       function renderStorageInfo() {
@@ -1873,6 +2788,34 @@
         clearEntryInputs();
         showToast("Giriş kutuları temizlendi");
       });
+      document.getElementById("entryPersonInput").addEventListener("input", () => {
+        syncPersonClearBtn("entryPersonInput", "btnClearPerson");
+      });
+      document.getElementById("btnClearPerson").addEventListener("click", () => {
+        document.getElementById("entryPersonInput").value = "";
+        syncPersonClearBtn("entryPersonInput", "btnClearPerson");
+      });
+      document.getElementById("editPersonInput").addEventListener("input", () => {
+        syncPersonClearBtn("editPersonInput", "btnClearEditPerson");
+      });
+      document.getElementById("btnClearEditPerson").addEventListener("click", () => {
+        document.getElementById("editPersonInput").value = "";
+        syncPersonClearBtn("editPersonInput", "btnClearEditPerson");
+      });
+      document.getElementById("btnEditTypeAdd").addEventListener("click", () => setEditModalType("add"));
+      document.getElementById("btnEditTypeSub").addEventListener("click", () => setEditModalType("sub"));
+      document.getElementById("btnCancelEdit").addEventListener("click", closeEditTransferModal);
+      document.getElementById("btnSaveEdit").addEventListener("click", saveEditedTransfer);
+      document.getElementById("editTransferModal").addEventListener("click", (e) => {
+        if (e.target.id === "editTransferModal") closeEditTransferModal();
+      });
+
+      document.getElementById("btnCancelDeleteTfr").addEventListener("click", closeDeleteTransferModal);
+      document.getElementById("btnConfirmDeleteTfr").addEventListener("click", confirmDeleteTransfer);
+      document.getElementById("deleteTransferModal").addEventListener("click", (e) => {
+        if (e.target.id === "deleteTransferModal") closeDeleteTransferModal();
+      });
+
       document.getElementById("btnAl").addEventListener("click", () => applyBatchOperation("add"));
       document.getElementById("btnVer").addEventListener("click", () => applyBatchOperation("sub"));
       document.getElementById("btnSetExact").addEventListener("click", () => applyBatchOperation("set"));
@@ -1962,6 +2905,16 @@
         }
       };
 
+      function decodeQrPerson(rawSeg) {
+        const s = String(rawSeg || "").trim();
+        if (!s) return "";
+        try {
+          return decodeURIComponent(s).trim();
+        } catch (e) {
+          return s;
+        }
+      }
+
       function applyQrPayload(rawText) {
         const text = String(rawText || "").trim();
         const segments = text.split("|");
@@ -1978,16 +2931,14 @@
         }
 
         const txId = (segments[3] || "").trim();
-        if ((type === "add" || type === "sub") && txId) {
-          if (!Array.isArray(state.scannedQrIds)) state.scannedQrIds = [];
-          if (state.scannedQrIds.includes(txId)) {
-            showToast("⚠️ Bu transfer QR kodu daha önce okutuldu!");
-            return;
-          }
-        }
+        const person = decodeQrPerson(segments[4] || "");
 
         const parsed = {};
-        for (const d of DENOMS) parsed[String(d)] = { typed: false, qty: 0 };
+        const parsedDenoms = {};
+        for (const d of DENOMS) {
+          parsed[String(d)] = { typed: false, qty: 0 };
+          parsedDenoms[String(d)] = 0;
+        }
 
         const pairStr = segments[2].trim();
         let hasAnyNonZero = false;
@@ -2000,6 +2951,7 @@
             const q = Math.floor(Number(kv[1]));
             if (DENOMS.includes(d) && Number.isFinite(q) && q >= 0) {
               parsed[String(d)] = { typed: true, qty: q };
+              parsedDenoms[String(d)] = q;
               hasAnyTyped = true;
               if (q > 0) hasAnyNonZero = true;
             }
@@ -2015,16 +2967,43 @@
           return;
         }
 
+        // Aynı txId daha önce okutulduysa: birebir aynıysa engelle, PC'de güncellendiyse kaydı yerinde güncelle!
+        if ((type === "add" || type === "sub") && txId) {
+          if (!Array.isArray(state.scannedQrIds)) state.scannedQrIds = [];
+          const existing = state.history.find((h) => h.qrTxId === txId);
+          if (existing) {
+            const oldDenoms = getHistoryDenoms(existing);
+            const sameAll = (existing.type === type && sameDenoms(oldDenoms, parsedDenoms) && (existing.person || "") === person);
+            if (sameAll) {
+              showToast("⚠️ Bu transfer QR kodu daha önce okutuldu!");
+              return;
+            }
+            const ok = updateTransferById(existing.id, { type, person, denoms: parsedDenoms, fromQr: true });
+            if (ok) {
+              const pTag = person ? ` (${person})` : "";
+              showToast(`🔄 PC Transferi Güncellendi${pTag}!`);
+            }
+            return;
+          }
+          if (state.scannedQrIds.includes(txId)) {
+            showToast("⚠️ Bu transfer QR kodu daha önce okutuldu!");
+            return;
+          }
+        }
+
         // GÜN SONU DEVİR (EOD): Eski tüm verileri & geçmişi temizle, yeni gün sonu bakiyesini yaz
         if (type === "eod") {
           const keptTheme = state.widgetTheme || "note";
           const fresh = createEmptyState(keptTheme);
+          expandedHistoryIds.clear();
+          const eodDenoms = {};
           const parts = [];
           let newTotal = 0;
           for (const d of DENOMS) {
             const key = String(d);
             const qty = parsed[key].typed ? parsed[key].qty : 0;
             fresh.counts[key] = qty;
+            eodDenoms[key] = qty;
             newTotal += qty * d;
             if (qty > 0) parts.push(`${d}×${formatTr(qty)}`);
           }
@@ -2032,9 +3011,13 @@
           fresh.updatedAt = now.full;
           fresh.history = [{
             id: Date.now(),
-            type: "set",
+            type: "eod",
+            source: "qr",
+            person: "",
+            denoms: eodDenoms,
             summary: `🌙 GÜN SONU DEVİR: ${parts.length ? parts.join(", ") : "Sıfır Kasa"}`,
             amountDelta: newTotal,
+            totalAmount: newTotal,
             prevCounts: cloneCounts(fresh.counts),
             newCounts: cloneCounts(fresh.counts),
             time: now.time,
@@ -2102,6 +3085,7 @@
           }
         }
 
+        const summaryCalc = calcDenomsSummary(parsedDenoms);
         const now = nowDateTime();
         state.counts = nextCounts;
         state.updatedAt = now.full;
@@ -2115,9 +3099,13 @@
         state.history.unshift({
           id: Date.now(),
           type,
+          source: "qr",
+          person,
+          denoms: parsedDenoms,
           qrTxId: txId || undefined,
           summary: `📷 QR ${parts.length ? parts.join(", ") : "Kasa Eşitleme"}`,
           amountDelta,
+          totalAmount: summaryCalc.totalAmount,
           prevCounts,
           newCounts: cloneCounts(nextCounts),
           time: now.time,
@@ -2131,10 +3119,11 @@
         renderAll();
         flashKasaRows(changedDenoms.length ? changedDenoms : DENOMS, type === "sub" || amountDelta < 0 ? "sub" : "add");
 
+        const pTag = person ? ` (${person})` : "";
         if (type === "add") {
-          showToast(`📷 QR ALINDI: +${formatTr(amountDelta)} ₺ kasaya eklendi`);
+          showToast(`📷 QR ALINDI${pTag}: +${formatTr(amountDelta)} ₺ kasaya eklendi`);
         } else if (type === "sub") {
-          showToast(`📷 QR VERİLDİ: −${formatTr(Math.abs(amountDelta))} ₺ kasadan düşüldü`);
+          showToast(`📷 QR VERİLDİ${pTag}: −${formatTr(Math.abs(amountDelta))} ₺ kasadan düşüldü`);
         } else {
           const { grandTotal } = getGrandTotals();
           showToast(`📷 QR KASA EŞİTLENDİ: ${formatTr(grandTotal)} ₺`);
@@ -2159,6 +3148,7 @@
 
       // Başlat
       buildEntryTable();
+      buildEditTable();
       loadState();
       renderAll();
       updateEntryTotals();
