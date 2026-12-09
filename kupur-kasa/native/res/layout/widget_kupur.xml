@@ -5,10 +5,10 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg_note"
     android:orientation="vertical"
-    android:paddingLeft="11dp"
-    android:paddingTop="9dp"
-    android:paddingRight="11dp"
-    android:paddingBottom="9dp">
+    android:paddingLeft="9dp"
+    android:paddingTop="7dp"
+    android:paddingRight="9dp"
+    android:paddingBottom="7dp">
 
     <!-- Başlık Satırı -->
     <LinearLayout
@@ -17,7 +17,7 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="4dp">
+        android:paddingBottom="3dp">
 
         <TextView
             android:id="@+id/widget_title"
@@ -29,7 +29,7 @@
             android:maxLines="1"
             android:text="Kasa"
             android:textColor="#1C1917"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
@@ -41,7 +41,8 @@
             android:maxLines="1"
             android:text="--:--"
             android:textColor="#78350F"
-            android:textSize="10sp" />
+            android:textSize="11sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_action_pill"
@@ -55,11 +56,11 @@
             android:paddingBottom="2dp"
             android:text="+ / −"
             android:textColor="#78350F"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Üst Ayırıcı (ImageView kullanılır; RemoteViews plain View desteklemez) -->
+    <!-- Üst Ayırıcı -->
     <ImageView
         android:id="@+id/widget_divider_top"
         android:layout_width="match_parent"
@@ -90,10 +91,10 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:minWidth="40dp"
-                android:text="200 ₺"
+                android:minWidth="31dp"
+                android:text="200"
                 android:textColor="#581C87"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -104,9 +105,12 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="× 0"
+                android:paddingStart="2dp"
+                android:paddingEnd="3dp"
+                android:text="×0"
                 android:textColor="#44403C"
-                android:textSize="11sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/total_200"
@@ -117,7 +121,7 @@
                 android:maxLines="1"
                 android:text="0 ₺"
                 android:textColor="#1C1917"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -136,10 +140,10 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:minWidth="40dp"
-                android:text="100 ₺"
+                android:minWidth="31dp"
+                android:text="100"
                 android:textColor="#1E3A8A"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -150,9 +154,12 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="× 0"
+                android:paddingStart="2dp"
+                android:paddingEnd="3dp"
+                android:text="×0"
                 android:textColor="#44403C"
-                android:textSize="11sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/total_100"
@@ -163,7 +170,7 @@
                 android:maxLines="1"
                 android:text="0 ₺"
                 android:textColor="#1C1917"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -182,10 +189,10 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:minWidth="40dp"
-                android:text="50 ₺"
+                android:minWidth="31dp"
+                android:text="50"
                 android:textColor="#9A3412"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -196,9 +203,12 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="× 0"
+                android:paddingStart="2dp"
+                android:paddingEnd="3dp"
+                android:text="×0"
                 android:textColor="#44403C"
-                android:textSize="11sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/total_50"
@@ -209,7 +219,7 @@
                 android:maxLines="1"
                 android:text="0 ₺"
                 android:textColor="#1C1917"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -228,10 +238,10 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:minWidth="40dp"
-                android:text="20 ₺"
+                android:minWidth="31dp"
+                android:text="20"
                 android:textColor="#14532D"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -242,9 +252,12 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="× 0"
+                android:paddingStart="2dp"
+                android:paddingEnd="3dp"
+                android:text="×0"
                 android:textColor="#44403C"
-                android:textSize="11sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/total_20"
@@ -255,7 +268,7 @@
                 android:maxLines="1"
                 android:text="0 ₺"
                 android:textColor="#1C1917"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -274,10 +287,10 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:minWidth="40dp"
-                android:text="10 ₺"
+                android:minWidth="31dp"
+                android:text="10"
                 android:textColor="#9F1239"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -288,9 +301,12 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="× 0"
+                android:paddingStart="2dp"
+                android:paddingEnd="3dp"
+                android:text="×0"
                 android:textColor="#44403C"
-                android:textSize="11sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/total_10"
@@ -301,7 +317,7 @@
                 android:maxLines="1"
                 android:text="0 ₺"
                 android:textColor="#1C1917"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -320,10 +336,10 @@
                 android:layout_height="wrap_content"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:minWidth="40dp"
-                android:text="5 ₺"
+                android:minWidth="31dp"
+                android:text="5"
                 android:textColor="#78350F"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -334,9 +350,12 @@
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="× 0"
+                android:paddingStart="2dp"
+                android:paddingEnd="3dp"
+                android:text="×0"
                 android:textColor="#44403C"
-                android:textSize="11sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/total_5"
@@ -347,7 +366,7 @@
                 android:maxLines="1"
                 android:text="0 ₺"
                 android:textColor="#1C1917"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
@@ -380,7 +399,7 @@
             android:maxLines="1"
             android:text="TOPLAM"
             android:textColor="#78350F"
-            android:textSize="11sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
@@ -392,7 +411,7 @@
             android:maxLines="1"
             android:text="0 ₺"
             android:textColor="#1C1917"
-            android:textSize="14sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 

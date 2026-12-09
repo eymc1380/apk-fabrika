@@ -94,18 +94,15 @@ public class KupurWidgetProvider extends AppWidgetProvider {
                 grandTotal += subtotal;
                 totalPieces += count;
 
-                views.setTextViewText(LABEL_IDS[i], denom + " ₺");
-                views.setTextViewText(COUNT_IDS[i], "× " + KasaStorage.formatTr(count));
+                views.setTextViewText(LABEL_IDS[i], String.valueOf(denom));
+                views.setTextViewText(COUNT_IDS[i], "×" + KasaStorage.formatTr(count));
                 views.setTextViewText(TOTAL_IDS[i], KasaStorage.formatTr(subtotal) + " ₺");
 
                 // Her satıra tıklayınca ilgili küpür seçili açılsın
                 views.setOnClickPendingIntent(ROW_IDS[i], createOpenAppIntent(context, denom));
             }
 
-            String totalLabel = totalPieces > 0
-                ? "TOPLAM (" + KasaStorage.formatTr(totalPieces) + " ad.)"
-                : "GENEL TOPLAM";
-            views.setTextViewText(R.id.widget_total_label, totalLabel);
+            views.setTextViewText(R.id.widget_total_label, "TOPLAM");
             views.setTextViewText(R.id.widget_grand_total, KasaStorage.formatTr(grandTotal) + " ₺");
 
             // Widget başlığı veya alt kısma tıklayınca uygulamayı aç
