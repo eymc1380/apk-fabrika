@@ -42,6 +42,13 @@ jobs:
           mkdir -p android/app/src/main/java/com/erhan/kupurkasa
           cp native/java/*.java android/app/src/main/java/com/erhan/kupurkasa/
 
+          # Capacitor'ün varsayılan Android robot ikonunu ve eski splash dosyalarını temizle
+          rm -rf android/app/src/main/res/drawable-v24
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
+          rm -f android/app/src/main/res/values/ic_launcher_background.xml
+          rm -f android/app/src/main/res/drawable/splash.png
+          rm -rf android/app/src/main/res/drawable-land-* android/app/src/main/res/drawable-port-*
+
           # Widget ve tema kaynaklarını kopyala
           mkdir -p android/app/src/main/res/values
           mkdir -p android/app/src/main/res/drawable
