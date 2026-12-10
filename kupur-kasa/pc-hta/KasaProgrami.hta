@@ -89,6 +89,7 @@ body{font-family:Tahoma,Arial,sans-serif;background:#f5f7fa;color:#333333;min-he
 .sptot{display:flex;justify-content:space-between;padding:8px 5px;background:#004080;border-radius:3px;margin-top:8px;font-weight:700;font-size:14px;font-family:Consolas,"Courier New",monospace;cursor:help}
 .sptot span{color:#ffffff!important}
 .loga{max-height:150px;overflow-y:auto;margin-top:4px}
+.log-full .loga{max-height:none!important;overflow-y:visible!important}
 .loge{font-size:11px;padding:4px 2px;border-bottom:1px solid #eeeeee;display:flex;flex-wrap:wrap}
 .loge > *{margin-right:5px}
 .logt{color:#004080;font-weight:bold;white-space:nowrap}
@@ -230,7 +231,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "1.8";
+var G_APP_VERSION = "1.9";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -1434,16 +1435,20 @@ function RenderErhan() {
         html += "</div></div>";
     }
     
-    // 3. Sütun (SAĞ): Diğer Kasalar ve Günlük Transferler
-    html += "<div style='margin-right:15px;'>";
-    html += "<div class='card' style='margin-right:0;min-width:270px;max-width:340px'><div class='ctitle' style='font-size:13px'>Diger Kasalar (TL)</div><div id='d_others'>" + RenderOthers() + "</div></div>";
-    html += "<div class='card' style='margin-right:0;min-width:270px;max-width:340px'><div class='ctitle' style='font-size:13px'>Gunluk Transferler (TL)</div><div id='d_log'>" + RenderLog("") + "</div></div>";
+    // 3. Sütun (ORTA-SAĞ): Günlük Transferler (TL) — tam boyutta ve kaydırma çubuksuz
+    html += "<div style='margin-right:15px;flex:1 1 320px;min-width:310px;max-width:460px;'>";
+    html += "<div class='card' style='margin-right:0;min-width:300px;max-width:none;'><div class='ctitle' style='font-size:13px'>Gunluk Transferler (TL)</div><div id='d_log' class='log-full'>" + RenderLog("") + "</div></div>";
     html += "</div>";
     
-    // 4. Sütun (EN SAĞ): Sadece Erhan'a Özel Not Alanı
+    // 4. Sütun (Notların Solu): Diğer Kasalar (TL)
+    html += "<div style='margin-right:15px;'>";
+    html += "<div class='card' style='margin-right:0;min-width:250px;max-width:300px'><div class='ctitle' style='font-size:13px'>Diger Kasalar (TL)</div><div id='d_others'>" + RenderOthers() + "</div></div>";
+    html += "</div>";
+    
+    // 5. Sütun (EN SAĞ): Sadece Erhan'a Özel Not Alanı
     if (isE) {
         html += "<div>";
-        html += "<div class='card' style='margin-right:0;min-width:280px;max-width:340px;border-top:4px solid #e67300'>";
+        html += "<div class='card' style='margin-right:0;min-width:250px;max-width:310px;border-top:4px solid #e67300'>";
         html += "<div class='ctitle' style='font-size:13px;color:#e67300;border-bottom-color:#e67300'>&#128221; Gunluk Notlar (Hatirlatici)</div>";
         if (canEditE) {
             html += "<div style='display:flex;margin-bottom:10px'>";
