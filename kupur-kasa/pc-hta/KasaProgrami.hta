@@ -231,7 +231,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "2.0";
+var G_APP_VERSION = "2.1";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -1326,15 +1326,44 @@ function SetActiveTab(nm) {
     }
 }
 
+var g_lastLogSig = "";
+var g_lastDovizLogSig = "";
+
+function GetLogFileSig(fpPath, extra) {
+    var body = "";
+    try {
+        if (fso && fso.FileExists(fpPath)) {
+            var f = fso.OpenTextFile(fpPath, 1, false, -2);
+            body = f.ReadAll();
+            f.Close();
+        }
+    } catch(e) {}
+    return (extra || "") + "|" + (IsLocked() ? "1" : "0") + "|" + GetDayState() + "|" + body;
+}
+
 function ShowTab(nm, isTick) {
     g_activeTab = nm; SetActiveTab(nm);
     
     if (isTick) {
         if (nm === "Doviz") {
-            var elLD = document.getElementById("d_doviz_log"); if (elLD) elLD.innerHTML = RenderDovizLog();
+            var elLD = document.getElementById("d_doviz_log");
+            if (elLD) {
+                var dSig = GetLogFileSig(DTF(), "DOVIZ");
+                if (dSig !== g_lastDovizLogSig) {
+                    g_lastDovizLogSig = dSig;
+                    elLD.innerHTML = RenderDovizLog();
+                }
+            }
         } else if (nm !== "Arsiv") {
             var elL = document.getElementById("d_log"); 
-            if (elL) elL.innerHTML = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? RenderLog("") : RenderLog(nm);
+            if (elL) {
+                var fpLog = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? "" : nm;
+                var lSig = GetLogFileSig(TF(), fpLog);
+                if (lSig !== g_lastLogSig) {
+                    g_lastLogSig = lSig;
+                    elL.innerHTML = RenderLog(fpLog);
+                }
+            }
             
             var elO = document.getElementById("d_others"); 
             if (elO) elO.innerHTML = RenderOthers();
@@ -1356,10 +1385,13 @@ function ShowTab(nm, isTick) {
         }
     } else {
         if (nm === "Doviz") {
+            g_lastDovizLogSig = GetLogFileSig(DTF(), "DOVIZ");
             document.getElementById("divContent").innerHTML = RenderDoviz();
         } else if (nm === "Arsiv") {
             document.getElementById("divContent").innerHTML = RenderArchive();
         } else {
+            var fpLog2 = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? "" : nm;
+            g_lastLogSig = GetLogFileSig(TF(), fpLog2);
             document.getElementById("divContent").innerHTML = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? RenderErhan() : RenderPerson(nm);
         }
     }
