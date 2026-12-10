@@ -231,7 +231,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "1.9";
+var G_APP_VERSION = "2.0";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -1848,6 +1848,18 @@ function ShowTT(e, html) {
 }
 function HideTT() { document.getElementById("divTT").className = "hidden"; }
 
+var g_openLogDets = {};
+
+function ToggleLogDet(elId, arrId, key) {
+    var openNow = !g_openLogDets[key];
+    if (openNow) g_openLogDets[key] = true;
+    else delete g_openLogDets[key];
+    var el = document.getElementById(elId);
+    if (el) el.className = openNow ? "" : "hidden";
+    var ar = document.getElementById(arrId);
+    if (ar) ar.innerHTML = openNow ? "&#9650;" : "&#9660;";
+}
+
 function RenderLog(fp) {
     var tf = TF(), html = "<div class='loga'>";
     if (!fso.FileExists(tf)) return html + "<div class='logempty'>Bugun transfer yapilmadi.</div></div>";
@@ -1908,6 +1920,9 @@ function RenderLog(fp) {
                             actBtns += "<span style='cursor:pointer;color:#004080;margin-left:5px;font-size:11px;font-weight:bold' onclick='EditTransfer(" + i + ")'>[Duzelt]</span>";
                             actBtns += "<span style='cursor:pointer;color:#cc0000;margin-left:4px;font-size:11px;font-weight:bold' onclick='DeleteTransfer(" + i + ", false)'>[Sil]</span>";
                         }
+
+                        var detKey = (ts2 + "|" + frm + "|" + too).replace(/['"\\]/g, "");
+                        var isOpen = !!g_openLogDets[detKey];
                         
                         html += "<div class='loge' style='flex-wrap:wrap; padding:6px 0; border-bottom:1px dashed #e2e8f0;'>";
                         html += "<div style='display:flex;width:100%;align-items:center; justify-content:space-between; flex-wrap:wrap;'>";
@@ -1916,12 +1931,12 @@ function RenderLog(fp) {
                         html += "<span class='loga2' style='color:" + acol + "; font-size:11px; font-weight:600;'>" + arrow + "</span>";
                         html += "</div>";
                         html += "<div style='display:flex;align-items:center; flex-wrap:nowrap; margin-bottom:2px;'>";
-                        html += "<span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='document.getElementById(\"det_" + i + "\").className = document.getElementById(\"det_" + i + "\").className===\"\"?\"hidden\":\"\"'>" + fmtTR(totVal) + " TL <span style='font-size:10px;color:#888'>&#9660;</span></span>";
+                        html += "<span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='ToggleLogDet(\"det_" + i + "\", \"detarr_" + i + "\", \"" + detKey + "\")'>" + fmtTR(totVal) + " TL <span id='detarr_" + i + "' style='font-size:10px;color:#888'>" + (isOpen ? "&#9650;" : "&#9660;") + "</span></span>";
                         if (actBtns !== "") {
                             html += "<span style='white-space:nowrap;'>" + actBtns + "</span>";
                         }
                         html += "</div></div>";
-                        html += "<div id='det_" + i + "' class='hidden' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div>";
+                        html += "<div id='det_" + i + "' class='" + (isOpen ? "" : "hidden") + "' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div>";
                         html += "</div>";
                     }
                 }
@@ -2786,6 +2801,8 @@ function RenderDovizLog() {
                         actBtns += "<span style='cursor:pointer;color:#cc0000;margin-left:4px;font-size:11px;font-weight:bold' onclick='DeleteDovizTransfer(" + i + ", false)'>[Sil]</span>";
                     }
                     
+                    var dKey = ("D|" + ts2 + "|" + frm + "|" + too + "|" + u).replace(/['"\\]/g, "");
+                    var isDOpen = !!g_openLogDets[dKey];
                     html += "<div class='loge' style='flex-wrap:wrap; padding:6px 0; border-bottom:1px dashed #e2e8f0;'>";
                     html += "<div style='display:flex;width:100%;align-items:center; justify-content:space-between; flex-wrap:wrap;'>";
                     html += "<div style='display:flex;align-items:center; margin-right:8px; margin-bottom:2px;'>";
@@ -2793,10 +2810,10 @@ function RenderDovizLog() {
                     html += "<span class='loga2' style='color:" + acol + "; font-size:11px; font-weight:600;'>" + arrow + "</span>";
                     html += "</div>";
                     html += "<div style='display:flex;align-items:center; flex-wrap:nowrap; margin-bottom:2px;'>";
-                    html += "<span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='document.getElementById(\"ddet_" + i + "\").className = document.getElementById(\"ddet_" + i + "\").className===\"\"?\"hidden\":\"\"'>" + fmtTR(totVal) + " " + u + " <span style='font-size:10px;color:#888'>&#9660;</span></span>";
+                    html += "<span class='logd' style='cursor:pointer;font-weight:bold;margin-right:4px;' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()' onclick='ToggleLogDet(\"ddet_" + i + "\", \"ddetarr_" + i + "\", \"" + dKey + "\")'>" + fmtTR(totVal) + " " + u + " <span id='ddetarr_" + i + "' style='font-size:10px;color:#888'>" + (isDOpen ? "&#9650;" : "&#9660;") + "</span></span>";
                     if (actBtns !== "") html += "<span style='white-space:nowrap;'>" + actBtns + "</span>";
                     html += "</div></div>";
-                    html += "<div id='ddet_" + i + "' class='hidden' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div>";
+                    html += "<div id='ddet_" + i + "' class='" + (isDOpen ? "" : "hidden") + "' style='background:#f5f7fa;border:1px solid #e2e8f0;padding:8px;margin-top:4px;border-radius:4px;font-size:12px;width:100%'>" + tt.replace(/&apos;/g, "'") + "</div>";
                     html += "</div>";
                 }
             }
