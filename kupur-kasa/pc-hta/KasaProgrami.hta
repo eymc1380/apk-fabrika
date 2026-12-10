@@ -259,7 +259,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "2.2";
+var G_APP_VERSION = "2.3";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -941,7 +941,7 @@ function DiscoverPersonsFromFolder() {
             if (m) {
                 var nm = m[1];
                 var low = nm.toLowerCase();
-                if (low !== "config" && low !== "lock" && low !== "lock_pwd" && low !== "day_state" && low !== "active" && low !== "doviz" && low !== "dosya_yolu" && low !== "local" && low !== "sicil" && low !== "mailler" && low !== "notlar" && low !== "mp3_yolu") {
+                if (low !== "config" && low !== "lock" && low !== "lock_pwd" && low !== "day_state" && low !== "active" && low !== "doviz" && low !== "dosya_yolu" && low !== "local" && low !== "sicil" && low !== "mailler" && low !== "notlar" && low !== "mp3_yolu" && low !== "mp3_durum") {
                     found.push(nm);
                 }
             }
@@ -1540,10 +1540,24 @@ var g_mp3 = {
     useWmp: false,
     wmp: null,
     wmpWasPlaying: false,
+    pendingSeek: -1,
+    lastPos: 0,
+    lastSaveTick: 0,
     uiTimer: null
 };
 
 function MP3F() { return DF() + "\\kasa_mp3_yolu.txt"; }
+
+function Mp3StateFilePrimary() {
+    if (g_mp3.dir && g_mp3.dir !== "" && fso && fso.FolderExists(g_mp3.dir)) {
+        return g_mp3.dir + "\\mp3_durum.txt";
+    }
+    return "";
+}
+
+function Mp3StateFileFallback() {
+    return DF() ? (DF() + "\\kasa_mp3_durum.txt") : "";
+}
 
 function Mp3EscHtml(s) {
     return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -1555,6 +1569,91 @@ function Mp3FmtSec(sec) {
     var m = Math.floor(s / 60);
     var r = s % 60;
     return P2(m) + ":" + P2(r);
+}
+
+function Mp3GetCurrentPos() {
+    if (g_mp3.pendingSeek >= 0) return g_mp3.pendingSeek;
+    var pos = g_mp3.lastPos || 0;
+    if (g_mp3.useWmp && g_mp3.wmp) {
+        try {
+            var wp = g_mp3.wmp.controls.currentPosition;
+            if (!isNaN(wp) && wp >= 0) pos = wp;
+        } catch(e) {}
+    } else {
+        var a = document.getElementById("mp3AudioEl");
+        if (a && !isNaN(a.currentTime) && a.currentTime >= 0) {
+            pos = a.currentTime;
+        }
+    }
+    return Math.round(pos * 10) / 10;
+}
+
+function Mp3SaveState() {
+    if (!fso) return;
+    var trkPath = (g_mp3.idx >= 0 && g_mp3.tracks[g_mp3.idx]) ? g_mp3.tracks[g_mp3.idx].path : "";
+    var pos = Mp3GetCurrentPos();
+    g_mp3.lastPos = pos;
+    var lines = [
+        "TRACK=" + trkPath,
+        "POS=" + pos,
+        "PLAYING=" + (g_mp3.playing ? "true" : "false"),
+        "VOL=" + Math.round(g_mp3.volume * 100),
+        "MUTED=" + (g_mp3.muted ? "true" : "false"),
+        "SHUFFLE=" + (g_mp3.shuffle ? "true" : "false"),
+        "REPEAT=" + g_mp3.repeatMode
+    ];
+    var content = lines.join("\r\n");
+    var p1 = Mp3StateFilePrimary();
+    var written = false;
+    if (p1 !== "") {
+        try {
+            var f1 = fso.CreateTextFile(p1, true, false);
+            f1.WriteLine(content);
+            f1.Close();
+            written = true;
+        } catch(e1) {}
+    }
+    if (!written) {
+        var p2 = Mp3StateFileFallback();
+        if (p2 !== "") {
+            try {
+                EnsureDF();
+                var f2 = fso.CreateTextFile(p2, true, false);
+                f2.WriteLine(content);
+                f2.Close();
+            } catch(e2) {}
+        }
+    }
+}
+
+function Mp3LoadState() {
+    var st = { track: "", pos: 0, playing: false, vol: 70, muted: false, shuffle: false, repeat: "ALL", found: false };
+    if (!fso) return st;
+    var fp = Mp3StateFilePrimary();
+    if (fp === "" || !fso.FileExists(fp)) fp = Mp3StateFileFallback();
+    if (fp === "" || !fso.FileExists(fp)) return st;
+    try {
+        var f = fso.OpenTextFile(fp, 1, false, -2);
+        var txt = f.ReadAll(); f.Close();
+        txt = txt.replace(/^\uFEFF/, "").replace(/\r/g, "");
+        var lines = txt.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i].trim();
+            var eq = ln.indexOf("=");
+            if (eq <= 0) continue;
+            var k = ln.substring(0, eq).trim().toUpperCase();
+            var v = ln.substring(eq + 1).trim();
+            if (k === "TRACK") st.track = v;
+            else if (k === "POS") { var p = parseFloat(v.replace(/,/g, ".")); if (!isNaN(p) && p >= 0) st.pos = p; }
+            else if (k === "PLAYING") st.playing = (v === "true");
+            else if (k === "VOL") { var vl = parseInt(v, 10); if (!isNaN(vl) && vl >= 0 && vl <= 100) st.vol = vl; }
+            else if (k === "MUTED") st.muted = (v === "true");
+            else if (k === "SHUFFLE") st.shuffle = (v === "true");
+            else if (k === "REPEAT" && (v === "ALL" || v === "ONE" || v === "OFF")) st.repeat = v;
+        }
+        st.found = true;
+    } catch(e) {}
+    return st;
 }
 
 function Mp3LoadPath() {
@@ -1656,20 +1755,52 @@ function Mp3EnsureWmp() {
     }
 }
 
+function Mp3ApplyPendingSeekAudio(a) {
+    if (!a || g_mp3.pendingSeek < 0) return;
+    try {
+        if (a.readyState >= 1) {
+            var target = g_mp3.pendingSeek;
+            if (a.duration && !isNaN(a.duration) && target >= a.duration) target = Math.max(0, a.duration - 1);
+            a.currentTime = target;
+            g_mp3.lastPos = target;
+            g_mp3.pendingSeek = -1;
+        }
+    } catch(e) {}
+}
+
 function Mp3Init() {
     if (g_mp3.initialized) return;
     g_mp3.initialized = true;
     var savedDir = Mp3LoadPath();
     if (savedDir !== "") Mp3ScanDir(savedDir);
 
+    var st = Mp3LoadState();
+    if (st.found) {
+        g_mp3.volume = st.vol / 100;
+        g_mp3.muted = st.muted;
+        g_mp3.shuffle = st.shuffle;
+        g_mp3.repeatMode = st.repeat;
+        g_mp3.lastPos = st.pos;
+        if (st.track !== "" && g_mp3.tracks.length > 0) {
+            for (var i = 0; i < g_mp3.tracks.length; i++) {
+                if (g_mp3.tracks[i].path.toLowerCase() === st.track.toLowerCase()) {
+                    g_mp3.idx = i;
+                    break;
+                }
+            }
+        }
+    }
+
     var a = document.getElementById("mp3AudioEl");
     if (a && typeof a.play === "function") {
         a.volume = g_mp3.muted ? 0 : g_mp3.volume;
+        a.onloadedmetadata = function() { Mp3ApplyPendingSeekAudio(a); };
+        a.oncanplay = function() { Mp3ApplyPendingSeekAudio(a); };
         a.onended = function() {
             if (!g_mp3.useWmp) Mp3HandleEnded();
         };
         a.onerror = function() {
-            if (!g_mp3.useWmp && g_mp3.playing && g_mp3.idx >= 0 && g_mp3.tracks[g_mp3.idx]) {
+            if (!g_mp3.useWmp && g_mp3.idx >= 0 && g_mp3.tracks[g_mp3.idx]) {
                 // HTML5 audio acamazsa Windows Media Player yedegine gec
                 var w = Mp3EnsureWmp();
                 if (w) {
@@ -1677,8 +1808,10 @@ function Mp3Init() {
                     try {
                         w.URL = g_mp3.tracks[g_mp3.idx].path;
                         w.settings.volume = g_mp3.muted ? 0 : Math.round(g_mp3.volume * 100);
-                        w.controls.play();
-                        g_mp3.wmpWasPlaying = true;
+                        if (g_mp3.playing) {
+                            w.controls.play();
+                            g_mp3.wmpWasPlaying = true;
+                        }
                     } catch(e2) {}
                 }
             }
@@ -1687,13 +1820,67 @@ function Mp3Init() {
         g_mp3.useWmp = true;
     }
 
+    // Yenileme oncesi kayitli parca/saniye/calma durumunu geri yukle
+    if (st.found && g_mp3.idx >= 0 && g_mp3.tracks[g_mp3.idx]) {
+        Mp3RestoreTrack(g_mp3.idx, st.pos, st.playing);
+    }
+
     if (g_mp3.uiTimer) window.clearInterval(g_mp3.uiTimer);
     g_mp3.uiTimer = window.setInterval(function() { Mp3SyncUi(); }, 500);
+}
+
+function Mp3RestoreTrack(idx, startSec, autoPlay) {
+    if (idx < 0 || idx >= g_mp3.tracks.length) return;
+    g_mp3.idx = idx;
+    var trk = g_mp3.tracks[idx];
+    g_mp3.pendingSeek = (startSec && startSec > 0) ? startSec : -1;
+    g_mp3.lastPos = (startSec && startSec > 0) ? startSec : 0;
+    g_mp3.playing = !!autoPlay;
+
+    if (g_mp3.useWmp) {
+        var w = Mp3EnsureWmp();
+        if (w) {
+            try {
+                w.URL = trk.path;
+                w.settings.volume = g_mp3.muted ? 0 : Math.round(g_mp3.volume * 100);
+                if (autoPlay) {
+                    w.controls.play();
+                    g_mp3.wmpWasPlaying = true;
+                }
+            } catch(e) {}
+        }
+    } else {
+        var a = document.getElementById("mp3AudioEl");
+        if (a) {
+            try {
+                a.src = Mp3PathToUrl(trk.path);
+                a.volume = g_mp3.muted ? 0 : g_mp3.volume;
+                if (autoPlay) {
+                    a.play();
+                } else {
+                    try { a.load(); } catch(el) {}
+                }
+                Mp3ApplyPendingSeekAudio(a);
+            } catch(e) {
+                var w2 = Mp3EnsureWmp();
+                if (w2) {
+                    g_mp3.useWmp = true;
+                    w2.URL = trk.path;
+                    w2.settings.volume = g_mp3.muted ? 0 : Math.round(g_mp3.volume * 100);
+                    if (autoPlay) {
+                        w2.controls.play();
+                        g_mp3.wmpWasPlaying = true;
+                    }
+                }
+            }
+        }
+    }
 }
 
 function Mp3HandleEnded() {
     if (g_mp3.tracks.length === 0) {
         g_mp3.playing = false;
+        Mp3SaveState();
         Mp3RefreshCard();
         return;
     }
@@ -1718,6 +1905,7 @@ function Mp3HandleEnded() {
         Mp3PlayIdx(0);
     } else {
         g_mp3.playing = false;
+        Mp3SaveState();
         Mp3RefreshCard();
     }
 }
@@ -1725,6 +1913,8 @@ function Mp3HandleEnded() {
 function Mp3PlayIdx(idx) {
     if (idx < 0 || idx >= g_mp3.tracks.length) return;
     g_mp3.idx = idx;
+    g_mp3.pendingSeek = -1;
+    g_mp3.lastPos = 0;
     var trk = g_mp3.tracks[idx];
     g_mp3.playing = true;
     if (g_mp3.useWmp) {
@@ -1749,12 +1939,14 @@ function Mp3PlayIdx(idx) {
                 if (w2) {
                     g_mp3.useWmp = true;
                     w2.URL = trk.path;
+                    w2.settings.volume = g_mp3.muted ? 0 : Math.round(g_mp3.volume * 100);
                     w2.controls.play();
                     g_mp3.wmpWasPlaying = true;
                 }
             }
         }
     }
+    Mp3SaveState();
     Mp3RefreshCard();
 }
 
@@ -1783,16 +1975,24 @@ function Mp3TogglePlay() {
             var a2 = document.getElementById("mp3AudioEl");
             if (a2) {
                 if (!a2.src) Mp3PlayIdx(g_mp3.idx);
-                else { try { a2.play(); } catch(e) {} }
+                else {
+                    try {
+                        a2.play();
+                        Mp3ApplyPendingSeekAudio(a2);
+                    } catch(e) {}
+                }
             }
         }
     }
+    Mp3SaveState();
     Mp3RefreshCard();
 }
 
 function Mp3Stop() {
     g_mp3.playing = false;
     g_mp3.wmpWasPlaying = false;
+    g_mp3.pendingSeek = -1;
+    g_mp3.lastPos = 0;
     if (g_mp3.useWmp && g_mp3.wmp) {
         try { g_mp3.wmp.controls.stop(); } catch(e) {}
     } else {
@@ -1801,6 +2001,7 @@ function Mp3Stop() {
             try { a.pause(); a.currentTime = 0; } catch(e) {}
         }
     }
+    Mp3SaveState();
     Mp3RefreshCard();
 }
 
@@ -1829,6 +2030,7 @@ function Mp3Next() {
 
 function Mp3ToggleShuffle() {
     g_mp3.shuffle = !g_mp3.shuffle;
+    Mp3SaveState();
     Mp3RefreshCard();
 }
 
@@ -1836,6 +2038,7 @@ function Mp3ToggleRepeat() {
     if (g_mp3.repeatMode === "ALL") g_mp3.repeatMode = "ONE";
     else if (g_mp3.repeatMode === "ONE") g_mp3.repeatMode = "OFF";
     else g_mp3.repeatMode = "ALL";
+    Mp3SaveState();
     Mp3RefreshCard();
 }
 
@@ -1854,6 +2057,7 @@ function Mp3SetVol(val) {
     }
     var lbl = document.getElementById("mp3VolLbl");
     if (lbl) lbl.innerHTML = v + "%";
+    Mp3SaveState();
 }
 
 function Mp3ToggleMute() {
@@ -1865,6 +2069,7 @@ function Mp3ToggleMute() {
         var a = document.getElementById("mp3AudioEl");
         if (a) { try { a.volume = g_mp3.muted ? 0 : g_mp3.volume; } catch(e) {} }
     }
+    Mp3SaveState();
     Mp3RefreshCard();
 }
 
@@ -1878,14 +2083,23 @@ function Mp3Seek(ev) {
     if (g_mp3.useWmp && g_mp3.wmp) {
         try {
             var dur = g_mp3.wmp.currentMedia ? g_mp3.wmp.currentMedia.duration : 0;
-            if (dur > 0) g_mp3.wmp.controls.currentPosition = dur * pct;
+            if (dur > 0) {
+                g_mp3.wmp.controls.currentPosition = dur * pct;
+                g_mp3.lastPos = dur * pct;
+                g_mp3.pendingSeek = -1;
+            }
         } catch(e) {}
     } else {
         var a = document.getElementById("mp3AudioEl");
         if (a && a.duration && !isNaN(a.duration)) {
-            try { a.currentTime = a.duration * pct; } catch(e) {}
+            try {
+                a.currentTime = a.duration * pct;
+                g_mp3.lastPos = a.duration * pct;
+                g_mp3.pendingSeek = -1;
+            } catch(e) {}
         }
     }
+    Mp3SaveState();
     Mp3SyncUi();
 }
 
@@ -1920,6 +2134,7 @@ function Mp3SaveDirBtn() {
     }
     Mp3SavePath(p);
     Mp3ScanDir(p);
+    Mp3SaveState();
     Mp3RefreshCard();
     SetStatus("MP3 klasoru kaydedildi (" + g_mp3.tracks.length + " parca) - " + TS());
 }
@@ -1935,11 +2150,18 @@ function Mp3RefreshDir() {
 }
 
 function Mp3SyncUi() {
-    var cur = 0, dur = 0;
+    var cur = g_mp3.lastPos || 0, dur = 0;
     if (g_mp3.useWmp && g_mp3.wmp) {
         try {
-            cur = g_mp3.wmp.controls.currentPosition || 0;
             dur = g_mp3.wmp.currentMedia ? (g_mp3.wmp.currentMedia.duration || 0) : 0;
+            if (g_mp3.pendingSeek >= 0 && (dur > 0 || g_mp3.wmp.playState === 3)) {
+                var targetW = g_mp3.pendingSeek;
+                if (dur > 0 && targetW >= dur) targetW = Math.max(0, dur - 1);
+                g_mp3.wmp.controls.currentPosition = targetW;
+                g_mp3.lastPos = targetW;
+                g_mp3.pendingSeek = -1;
+            }
+            cur = (g_mp3.pendingSeek >= 0) ? g_mp3.pendingSeek : (g_mp3.wmp.controls.currentPosition || 0);
             var ps = g_mp3.wmp.playState;
             if (g_mp3.playing && g_mp3.wmpWasPlaying && (ps === 1 || ps === 8)) {
                 g_mp3.wmpWasPlaying = false;
@@ -1950,8 +2172,18 @@ function Mp3SyncUi() {
     } else {
         var a = document.getElementById("mp3AudioEl");
         if (a) {
-            cur = a.currentTime || 0;
+            if (g_mp3.pendingSeek >= 0) Mp3ApplyPendingSeekAudio(a);
+            cur = (g_mp3.pendingSeek >= 0) ? g_mp3.pendingSeek : (a.currentTime || 0);
             dur = (a.duration && !isNaN(a.duration)) ? a.duration : 0;
+        }
+    }
+    g_mp3.lastPos = cur;
+    if (g_mp3.playing) {
+        g_mp3.lastSaveTick++;
+        // Her 2 saniyede bir anlik saniyeyi mp3_durum.txt dosyasina yaz
+        if (g_mp3.lastSaveTick >= 4) {
+            g_mp3.lastSaveTick = 0;
+            Mp3SaveState();
         }
     }
     var elCur = document.getElementById("mp3TimeCur");
@@ -1986,7 +2218,7 @@ function RenderMp3Card() {
     html += "<div class='mp3-lcd-top'><span id='mp3Status' class='mp3-lcd-status'>" + statusTxt + "</span><span>" + trackNo + "</span></div>";
     html += "<div id='mp3NowTitle' class='mp3-lcd-title' title='" + Mp3EscHtml(titleTxt) + "'>" + Mp3EscHtml(titleTxt) + "</div>";
     html += "<div id='mp3Bar' class='mp3-bar' onclick='Mp3Seek(event)' title='Ileri/geri sarmak icin tiklayin'><div id='mp3BarFill' class='mp3-bar-fill'></div></div>";
-    html += "<div class='mp3-lcd-time'><span id='mp3TimeCur'>00:00</span><span id='mp3TimeDur'>00:00</span></div>";
+    html += "<div class='mp3-lcd-time'><span id='mp3TimeCur'>" + Mp3FmtSec(g_mp3.lastPos) + "</span><span id='mp3TimeDur'>00:00</span></div>";
     html += "</div>";
 
     // Klasik Kontroller
@@ -2024,7 +2256,7 @@ function RenderMp3Card() {
     }
     html += "</div>";
 
-    // Klasor Yolu (Veri klasorunde kasa_mp3_yolu.txt olarak saklanir)
+    // Klasor Yolu (Veri klasorunde kasa_mp3_yolu.txt, durum ise MP3 klasorunde mp3_durum.txt olarak saklanir)
     html += "<div class='mp3-dir-box'>";
     html += "<div style='font-size:10px;font-weight:bold;color:#555555;text-transform:uppercase'>MP3 Klasor Yolu (Kalici Kayitli)</div>";
     html += "<div class='mp3-dir-row'>";
@@ -3976,7 +4208,12 @@ function ScheduleRestoreIEPageSetup() {
     g_iePsTimer = window.setTimeout(function() { RestoreIEPageSetup(); }, 8000);
 }
 
+window.onbeforeunload = function() {
+    try { Mp3SaveState(); } catch(e) {}
+};
+
 window.onunload = function() {
+    try { Mp3SaveState(); } catch(e) {}
     RestoreIEPageSetup();
     try { if (g_mp3 && g_mp3.wmp) g_mp3.wmp.controls.stop(); } catch(e) {}
 };
