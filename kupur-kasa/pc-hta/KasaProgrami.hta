@@ -259,7 +259,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "2.3";
+var G_APP_VERSION = "2.4";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -722,6 +722,86 @@ function ShowGunSonuQr() {
     var eC = [0,0,0,0,0,0,0];
     LoadCounts(g_ERHAN, eC, null);
     ShowTransferQrModal("EOD", eC, "Telefondaki eski verileri & gecmisi temizler, Gun Sonu TL bakiyesini ertesi gune devir yazar", "", "");
+}
+
+function EscAttrStr(s) {
+    return String(s || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+}
+
+function MakePersonBalanceQrTxId(nm) {
+    var s = String(nm || "").toLowerCase();
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) {
+        h = ((h << 5) + h + s.charCodeAt(i)) & 0xFFFF;
+    }
+    var hex = h.toString(16).toUpperCase();
+    while (hex.length < 4) hex = "0" + hex;
+    return "G" + DS().substring(2) + hex;
+}
+
+function RenderPersonQrInner(nm, ct) {
+    var txId = MakePersonBalanceQrTxId(nm);
+    var payload = BuildKasaQrPayload("AL", ct, txId, nm);
+    if (payload === "") {
+        return "<div style='font-size:11px;color:#666666;padding:6px;background:#f8f9fa;border:1px dashed #cccccc;border-radius:4px'>Kagit kupur (200-5 TL) yok &mdash; QR kodu olusturulmadi.</div>";
+    }
+    var totPaper = 0;
+    for (var i = 0; i < 6; i++) {
+        var c = Math.floor(parseFloat(ct[i]) || 0);
+        if (c > 0) totPaper += c * g_DENOMS[i];
+    }
+    var nmEsc = EscAttrStr(nm);
+    var html = "<div style='margin-bottom:4px'>";
+    html += "<span class='qrbadge al' style='margin-bottom:4px;font-size:11px'>QR: " + nm + " &rarr; AL (" + fmtTR(totPaper) + " TL)</span>";
+    html += "</div>";
+    html += "<div style='cursor:pointer;display:inline-block' title='Buyuterek acmak icin tiklayin' onclick='ShowPersonQrModal(\"" + nmEsc + "\")'>" + KasaQR.toHtmlTable(payload, 5) + "</div>";
+    html += "<div style='font-size:11px;color:#555555;margin-top:5px'>Okutunca <b>" + nm + "</b> kagit kupurleri mobilde <b>AL (para alindi)</b> olarak eklenir. ";
+    html += "<span style='cursor:pointer;color:#004080;font-weight:bold;text-decoration:underline' onclick='ShowPersonQrModal(\"" + nmEsc + "\")'>[Buyut]</span></div>";
+    return html;
+}
+
+function UpdatePersonQrFromDom(pfx) {
+    var elQr = document.getElementById("d_person_qr");
+    if (!elQr) return;
+    if (elQr.getAttribute("data-pfx") !== pfx) return;
+    var nm = elQr.getAttribute("data-person") || "";
+    if (nm === "") return;
+    var ct = [0,0,0,0,0,0,0];
+    for (var i = 0; i < 6; i++) {
+        var ci = document.getElementById("c_" + pfx + "_" + i);
+        if (ci) {
+            ct[i] = parseFloat(ci.value.replace(/\./g, "").replace(/,/g, ".")) || 0;
+        } else {
+            var ro = document.getElementById("ro_c_" + pfx + "_" + i);
+            if (ro) ct[i] = parseFloat(ro.getAttribute("data-raw")) || 0;
+        }
+    }
+    var txId = MakePersonBalanceQrTxId(nm);
+    var payload = BuildKasaQrPayload("AL", ct, txId, nm);
+    if (payload === (elQr.getAttribute("data-payload") || "")) return;
+    elQr.setAttribute("data-payload", payload);
+    elQr.innerHTML = RenderPersonQrInner(nm, ct);
+}
+
+function ShowPersonQrModal(nm) {
+    if (!nm) return;
+    var ct = [0,0,0,0,0,0,0];
+    var pfx = SID(nm);
+    if (g_activeTab && g_activeTab.toLowerCase() === nm.toLowerCase() && document.getElementById("c_" + pfx + "_0")) {
+        for (var i = 0; i < 7; i++) {
+            var ci = document.getElementById("c_" + pfx + "_" + i);
+            ct[i] = ci ? (parseFloat(ci.value.replace(/\./g, "").replace(/,/g, ".")) || 0) : 0;
+        }
+    } else {
+        LoadCounts(nm, ct, null);
+    }
+    var txId = MakePersonBalanceQrTxId(nm);
+    var payload = BuildKasaQrPayload("AL", ct, txId, nm);
+    if (payload === "") {
+        alert(nm + " kasasinda aktarilacak kagit kupur (200-5 TL) bulunmuyor.");
+        return;
+    }
+    ShowTransferQrModal("AL", ct, nm + " gun sonu bakiye kupurleri (Mobilde " + nm + " kisinden para alinmis gibi AL olarak eklenir)", txId, nm);
 }
 // =========================================================================
 
@@ -1410,6 +1490,31 @@ function ShowTab(nm, isTick) {
                 var nV = document.getElementById("vit_sube");
                 if (nV) { if (isFoc) { nV.value = oldV; nV.focus(); } if (g_subeTab === "TL") calcLine("sube", -1); }
             }
+            
+            var elPqr = document.getElementById("d_person_qr");
+            if (elPqr && nm.toLowerCase() !== g_ERHAN.toLowerCase()) {
+                var pCt = [0,0,0,0,0,0,0], pMeta = {editor:"", time:""};
+                LoadCounts(nm, pCt, null, pMeta);
+                var pIsMe = (nm.toLowerCase() === g_curUser.toLowerCase());
+                var pIsE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+                var pCanEdit = (pIsMe || pIsE) && !IsLocked();
+                var pPfx = SID(nm);
+                var pSig = pCt.join(",") + "|" + (pMeta.editor || "") + "|" + (pMeta.time || "") + "|" + (pCanEdit ? "1" : "0");
+                var elMk = document.getElementById("d_mykasa");
+                if (elMk && pSig !== (elMk.getAttribute("data-ctsig") || "")) {
+                    var pEdDisp = "";
+                    if (pMeta.editor) {
+                        pEdDisp = "<div style='text-align:center;font-size:11px;color:#666;margin-top:8px;'>Son Duzenleyen: <b>" + GetNameOfSicil(pMeta.editor) + "</b>" + (pMeta.time ? " (" + pMeta.time + ")" : "") + "</div>";
+                    }
+                    elMk.setAttribute("data-ctsig", pSig);
+                    elMk.innerHTML = RenderDT(pPfx, pCt, pCanEdit, null, false) + pEdDisp;
+                }
+                var pPay = BuildKasaQrPayload("AL", pCt, MakePersonBalanceQrTxId(nm), nm);
+                if (pPay !== (elPqr.getAttribute("data-payload") || "")) {
+                    elPqr.setAttribute("data-payload", pPay);
+                    elPqr.innerHTML = RenderPersonQrInner(nm, pCt);
+                }
+            }
         }
     } else {
         if (nm === "Doviz") {
@@ -1433,6 +1538,8 @@ function RenderPerson(nm) {
     var lck = IsLocked();
     var canEdit = (isMe || isErhan) && !lck;
     var pfx = SID(nm);
+    var ctSig = ct.join(",") + "|" + (meta.editor || "") + "|" + (meta.time || "") + "|" + (canEdit ? "1" : "0");
+    var qrPay = BuildKasaQrPayload("AL", ct, MakePersonBalanceQrTxId(nm), nm);
     
     var editorDisplay = "";
     if (meta.editor) {
@@ -1443,7 +1550,8 @@ function RenderPerson(nm) {
     var html = "<div style='margin-right:15px;'>";
     html += "<div class='card' style='margin-right:0;'><div class='ctitle'>&#9632; " + nm + " - Kasa (TL)";
     html += canEdit ? "<span style='font-size:11px;color:#cc0000'>Duzenlenebilir</span>" : "<span style='font-size:11px;color:#666666'>Salt Okunur" + (lck ? " (Kilitli)" : "") + "</span>";
-    html += "</div><div id='d_mykasa'>" + RenderDT(pfx, ct, canEdit, null, false) + editorDisplay + "</div>";
+    html += "</div><div id='d_mykasa' data-ctsig='" + EscAttrStr(ctSig) + "'>" + RenderDT(pfx, ct, canEdit, null, false) + editorDisplay + "</div>";
+    html += "<div id='d_person_qr' data-person='" + EscAttrStr(nm) + "' data-pfx='" + EscAttrStr(pfx) + "' data-payload='" + EscAttrStr(qrPay) + "' style='margin-top:12px;padding-top:10px;border-top:1px dashed #cccccc;text-align:center'>" + RenderPersonQrInner(nm, ct) + "</div>";
     html += "</div>";
     
     html += "<div class='card' style='margin-right:0;min-width:280px;'><div class='ctitle' style='font-size:13px'>Gunluk Transferler (TL)</div><div id='d_log'>" + RenderLog(nm) + "</div></div>";
@@ -2534,6 +2642,7 @@ function calcLine(pfx, idx) {
         var e = document.getElementById("tot_"+pfx); if(e) e.innerHTML = fmtTR(tot);
         e = document.getElementById("bun_"+pfx); if(e) e.innerHTML = fmtTR(bun);
         e = document.getElementById("nob_"+pfx); if(e) e.innerHTML = fmtTR(nob);
+        UpdatePersonQrFromDom(pfx);
     } else {
         var eT = document.getElementById("tot_"+pfx);
         if(eT) tot = parseFloat(eT.getAttribute("data-raw")) || 0;
@@ -2616,7 +2725,11 @@ function RenderOthers() {
             tt += "<hr style='margin:4px 0;border:1px solid #cccccc;width:100%'><div style='display:flex;justify-content:space-between;width:120px'><span>TOPLAM:</span><b style='color:#000000'>" + fmtTR(pt) + "</b></div>";
             tt = tt.replace(/'/g, "&apos;");
             
-            html += "<div class='sp' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()'><span class='spnm'>&#128188; " + nm + "</span><span class='spam'>" + fmtTR(pt) + "</span></div>";
+            var qrBtn = "";
+            if (pt > 0) {
+                qrBtn = "<span style='cursor:pointer;color:#059669;font-weight:bold;font-size:11px;margin-left:6px;white-space:nowrap' title='" + EscAttrStr(nm) + " bakiyesini AL olarak mobile al' onclick='HideTT(); ShowPersonQrModal(\"" + EscAttrStr(nm) + "\")'>[QR]</span>";
+            }
+            html += "<div class='sp' onmouseover='ShowTT(event, \"" + tt + "\")' onmouseout='HideTT()'><span class='spnm'>&#128188; " + nm + "</span><span style='display:flex;align-items:center'><span class='spam'>" + fmtTR(pt) + "</span>" + qrBtn + "</span></div>";
         }
     }
     
