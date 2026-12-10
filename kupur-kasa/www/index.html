@@ -1038,6 +1038,75 @@
       color: #fda4af;
     }
 
+    .hi-icon-btn.pc {
+      width: auto;
+      padding: 0 7px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      border: 1px solid rgba(16, 185, 129, 0.55);
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+
+    .pc-code-badge {
+      display: inline-block;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      margin-bottom: 10px;
+    }
+
+    .pc-code-badge.add {
+      background: rgba(16, 185, 129, 0.22);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: #6ee7b7;
+    }
+
+    .pc-code-badge.sub {
+      background: rgba(244, 63, 94, 0.2);
+      border: 1px solid rgba(244, 63, 94, 0.48);
+      color: #fda4af;
+    }
+
+    .pc-code-display {
+      font-family: "JetBrains Mono", "Courier New", Consolas, monospace;
+      font-size: 26px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      text-align: center;
+      color: #fef08a;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid rgba(250, 204, 21, 0.5);
+      border-radius: 12px;
+      padding: 14px 10px;
+      margin: 8px 0 10px;
+      word-break: break-all;
+      user-select: all;
+      -webkit-user-select: all;
+    }
+
+    .pc-code-meta {
+      font-size: 12px;
+      color: var(--text-soft);
+      text-align: center;
+      margin-bottom: 8px;
+      line-height: 1.45;
+    }
+
+    .pc-code-note {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px dashed rgba(148, 163, 184, 0.28);
+      border-radius: 9px;
+      padding: 8px 10px;
+      margin-bottom: 14px;
+      line-height: 1.45;
+    }
+
     .hi-icon-btn:active {
       transform: scale(0.92);
     }
@@ -1690,6 +1759,26 @@
       <div class="modal-actions">
         <button type="button" class="btn-cancel" id="btnCancelDeleteTfr">Vazgeç</button>
         <button type="button" class="btn-confirm-danger" id="btnConfirmDeleteTfr">Evet, Sil</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PC'ye Çevrimdışı Transfer Kodu Modalı -->
+  <div class="modal-backdrop" id="pcCodeModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3 class="modal-title">💻 PC Kasa Aktarım Kodu</h3>
+      <div style="text-align:center;">
+        <span class="pc-code-badge add" id="pcCodeBadge">AL • Diğer Kasadan Al</span>
+      </div>
+      <div class="pc-code-meta" id="pcCodeMeta"></div>
+      <div class="pc-code-display" id="pcCodeDisplay">----</div>
+      <div class="pc-code-note">
+        🔒 <b>%100 Çevrimdışı:</b> İnternet veya sunucu kullanmaz.<br>
+        PC Kasa Programında Ana Kasa altındaki <b>"Mobilden kod girin"</b> alanına (veya Transfer penceresine) yazıp <b>Enter</b>'a basın.
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" id="btnCopyPcCode">📋 Kopyala</button>
+        <button type="button" class="btn-confirm-save" id="btnClosePcCode">Tamam</button>
       </div>
     </div>
   </div>
@@ -2540,6 +2629,7 @@
           const headIconsHtml = canEdit
             ? `
               <div class="hi-head-icons">
+                <button type="button" class="hi-icon-btn pc" data-pc-id="${item.id}" title="PC Kasa Kodunu Göster" aria-label="PC Kodu">PC</button>
                 <button type="button" class="hi-icon-btn edit" data-edit-id="${item.id}" title="Güncelle" aria-label="Güncelle">✏️</button>
                 <button type="button" class="hi-icon-btn del" data-del-id="${item.id}" title="Sil" aria-label="Sil">🗑️</button>
               </div>
@@ -2585,6 +2675,13 @@
             head.setAttribute("aria-expanded", willOpen ? "true" : "false");
             if (willOpen) expandedHistoryIds.add(hid);
             else expandedHistoryIds.delete(hid);
+          });
+        });
+
+        list.querySelectorAll("[data-pc-id]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openPcCodeModal(Number(btn.dataset.pcId));
           });
         });
 
@@ -2677,6 +2774,164 @@
         if (deletingTransferId === null) return;
         const ok = deleteTransferById(deletingTransferId);
         if (ok) closeDeleteTransferModal();
+      }
+
+      // ================= ÇEVRİMDIŞI MOBİL -> PC TRANSFER KODU =================
+      const OFFLINE_B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+      let currentPcCodeText = "";
+
+      function normPersonForOfflineHash(name) {
+        const s = String(name || "").trim();
+        if (!s) return "";
+        const map = {
+          "\u0130": "i", "I": "i", "\u0131": "i",
+          "\u011e": "g", "\u011f": "g",
+          "\u00dc": "u", "\u00fc": "u",
+          "\u015e": "s", "\u015f": "s",
+          "\u00d6": "o", "\u00f6": "o",
+          "\u00c7": "c", "\u00e7": "c"
+        };
+        let out = "";
+        for (let i = 0; i < s.length; i++) {
+          const ch = s.charAt(i);
+          out += map[ch] ? map[ch] : ch.toLowerCase();
+        }
+        return out.replace(/\s+/g, " ");
+      }
+
+      function offlinePersonHash10(name) {
+        const s = normPersonForOfflineHash(name);
+        if (!s) return -1;
+        let h = 5381;
+        for (let i = 0; i < s.length; i++) {
+          h = (((h << 5) + h) ^ s.charCodeAt(i)) & 0xFFFF;
+        }
+        return h & 0x3FF;
+      }
+
+      function offlineCrc8Bits(bits) {
+        let crc = 0x5A;
+        for (let i = 0; i < bits.length; i++) {
+          const top = (crc >> 7) & 1;
+          crc = (crc << 1) & 0xFF;
+          if (top ^ bits[i]) crc ^= 0x07;
+        }
+        return crc;
+      }
+
+      function pushOfflineBits(bits, val, count) {
+        for (let i = count - 1; i >= 0; i--) {
+          bits.push((val >> i) & 1);
+        }
+      }
+
+      function encodeOfflineTransferCode(type, denomsObj, personName) {
+        const isAl = (type === "add" || type === "AL");
+        let mask = 0;
+        const qtys = [];
+        for (let i = 0; i < DENOMS.length; i++) {
+          const d = DENOMS[i];
+          const q = Math.floor(Number(denomsObj[String(d)]) || 0);
+          if (q < 0 || q > 66688) return "";
+          if (q > 0) {
+            mask |= (1 << (5 - i));
+            qtys.push(q);
+          }
+        }
+        if (mask === 0) return "";
+        const bits = [];
+        pushOfflineBits(bits, 0, 1); // version 0
+        pushOfflineBits(bits, isAl ? 1 : 0, 1);
+        pushOfflineBits(bits, mask, 6);
+        const pHash = offlinePersonHash10(personName);
+        if (pHash >= 0) {
+          pushOfflineBits(bits, 1, 1);
+          pushOfflineBits(bits, pHash, 10);
+        } else {
+          pushOfflineBits(bits, 0, 1);
+        }
+        for (let k = 0; k < qtys.length; k++) {
+          const qm = qtys[k] - 1;
+          if (qm < 128) {
+            pushOfflineBits(bits, 0, 1);
+            pushOfflineBits(bits, qm, 7);
+          } else if (qm < 1152) {
+            pushOfflineBits(bits, 2, 2);
+            pushOfflineBits(bits, qm - 128, 10);
+          } else {
+            pushOfflineBits(bits, 3, 2);
+            pushOfflineBits(bits, qm - 1152, 16);
+          }
+        }
+        const crc = offlineCrc8Bits(bits);
+        pushOfflineBits(bits, crc, 8);
+        while (bits.length % 5 !== 0) bits.push(0);
+        let raw = "";
+        for (let p = 0; p < bits.length; p += 5) {
+          const idx = (bits[p] << 4) | (bits[p + 1] << 3) | (bits[p + 2] << 2) | (bits[p + 3] << 1) | bits[p + 4];
+          raw += OFFLINE_B32.charAt(idx);
+        }
+        let grouped = "";
+        for (let g = 0; g < raw.length; g++) {
+          if (g > 0 && g % 4 === 0) grouped += "-";
+          grouped += raw.charAt(g);
+        }
+        return grouped;
+      }
+
+      function openPcCodeModal(historyId) {
+        const item = state.history.find((h) => h.id === historyId);
+        if (!item || (item.type !== "add" && item.type !== "sub")) return;
+        const denoms = getHistoryDenoms(item);
+        const code = encodeOfflineTransferCode(item.type, denoms, item.person || "");
+        if (!code) {
+          showToast("Bu transfer için çevrimdışı kod üretilemedi (adet sınırı 66.688)");
+          return;
+        }
+        currentPcCodeText = code;
+        const dCalc = calcDenomsSummary(denoms);
+        const isAdd = item.type === "add";
+        const badge = document.getElementById("pcCodeBadge");
+        badge.className = "pc-code-badge " + (isAdd ? "add" : "sub");
+        badge.textContent = isAdd ? "AL • PC'de Diğer Kasadan Al" : "VER • PC'de Diğer Kasaya Gönder";
+
+        const parts = DENOMS.filter((d) => denoms[String(d)] > 0).map((d) => `${d}×${formatTr(denoms[String(d)])}`);
+        const pTxt = item.person ? `👤 <b>${escapeHtml(item.person)}</b> • ` : "";
+        document.getElementById("pcCodeMeta").innerHTML =
+          `${pTxt}<b>${formatTr(dCalc.totalAmount)} ₺</b><br><span style="font-size:11px;color:var(--text-muted);">${escapeHtml(parts.join(", "))}</span>`;
+        document.getElementById("pcCodeDisplay").textContent = code;
+        document.getElementById("pcCodeModal").classList.add("open");
+      }
+
+      function closePcCodeModal() {
+        document.getElementById("pcCodeModal").classList.remove("open");
+      }
+
+      function copyPcCode() {
+        if (!currentPcCodeText) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(currentPcCodeText)
+            .then(() => showToast(`Kod kopyalandı: ${currentPcCodeText}`))
+            .catch(() => fallbackCopyText(currentPcCodeText));
+        } else {
+          fallbackCopyText(currentPcCodeText);
+        }
+      }
+
+      function fallbackCopyText(txt) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = txt;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          showToast(`Kod kopyalandı: ${txt}`);
+        } catch (e) {
+          showToast("Kod seçilebilir, doğrudan ekrandan okuyabilirsiniz");
+        }
       }
 
       function renderStorageInfo() {
@@ -2820,6 +3075,12 @@
       document.getElementById("btnConfirmDeleteTfr").addEventListener("click", confirmDeleteTransfer);
       document.getElementById("deleteTransferModal").addEventListener("click", (e) => {
         if (e.target.id === "deleteTransferModal") closeDeleteTransferModal();
+      });
+
+      document.getElementById("btnCopyPcCode").addEventListener("click", copyPcCode);
+      document.getElementById("btnClosePcCode").addEventListener("click", closePcCodeModal);
+      document.getElementById("pcCodeModal").addEventListener("click", (e) => {
+        if (e.target.id === "pcCodeModal") closePcCodeModal();
       });
 
       document.getElementById("btnAl").addEventListener("click", () => applyBatchOperation("add"));

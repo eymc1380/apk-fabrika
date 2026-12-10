@@ -259,7 +259,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "2.4";
+var G_APP_VERSION = "2.5";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -647,6 +647,7 @@ function ShowTransferQrModal(op, trArr, subtitle, txId, personNm) {
 }
 
 function UpdateLiveTransferQr() {
+    if (g_fromMobileCode) return;
     var box = document.getElementById("tfrLiveQr");
     if (!box) return;
     var isSend = false;
@@ -802,6 +803,296 @@ function ShowPersonQrModal(nm) {
         return;
     }
     ShowTransferQrModal("AL", ct, nm + " gun sonu bakiye kupurleri (Mobilde " + nm + " kisinden para alinmis gibi AL olarak eklenir)", txId, nm);
+}
+
+// ================= CEVRIMDISI MOBIL -> PC TRANSFER KODU (ES5) =================
+var g_fromMobileCode = false;
+
+var KasaOfflineCode = (function() {
+    var ALPHA = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+    function normPerson(name) {
+        var s = String(name || "").replace(/^\s+|\s+$/g, "");
+        if (s === "") return "";
+        var map = {
+            "\u0130": "i", "I": "i", "\u0131": "i",
+            "\u011e": "g", "\u011f": "g",
+            "\u00dc": "u", "\u00fc": "u",
+            "\u015e": "s", "\u015f": "s",
+            "\u00d6": "o", "\u00f6": "o",
+            "\u00c7": "c", "\u00e7": "c"
+        };
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            var ch = s.charAt(i);
+            out += map[ch] ? map[ch] : ch.toLowerCase();
+        }
+        return out.replace(/\s+/g, " ");
+    }
+
+    function personHash10(name) {
+        var s = normPerson(name);
+        if (s === "") return -1;
+        var h = 5381;
+        for (var i = 0; i < s.length; i++) {
+            h = (((h << 5) + h) ^ s.charCodeAt(i)) & 0xFFFF;
+        }
+        return h & 0x3FF;
+    }
+
+    function crc8Bits(bits) {
+        var crc = 0x5A;
+        for (var i = 0; i < bits.length; i++) {
+            var top = (crc >> 7) & 1;
+            crc = ((crc << 1) & 0xFF);
+            if (top ^ bits[i]) crc ^= 0x07;
+        }
+        return crc;
+    }
+
+    function pushBits(bits, val, count) {
+        for (var i = count - 1; i >= 0; i--) {
+            bits.push((val >> i) & 1);
+        }
+    }
+
+    function readBits(bits, state, count) {
+        if (state.pos + count > bits.length) return -1;
+        var v = 0;
+        for (var i = 0; i < count; i++) {
+            v = (v << 1) | bits[state.pos++];
+        }
+        return v;
+    }
+
+    function encode(op, countsArr, personNm) {
+        var isAl = (op === "AL" || op === "add" || op === "RECV");
+        var mask = 0;
+        var qtys = [];
+        for (var i = 0; i < 6; i++) {
+            var q = Math.floor(parseFloat(countsArr[i]) || 0);
+            if (q < 0 || q > 66688) return "";
+            if (q > 0) {
+                mask |= (1 << (5 - i));
+                qtys.push(q);
+            }
+        }
+        if (mask === 0) return "";
+        var bits = [];
+        pushBits(bits, 0, 1); // version = 0
+        pushBits(bits, isAl ? 1 : 0, 1);
+        pushBits(bits, mask, 6);
+        var pHash = personHash10(personNm);
+        if (pHash >= 0) {
+            pushBits(bits, 1, 1);
+            pushBits(bits, pHash, 10);
+        } else {
+            pushBits(bits, 0, 1);
+        }
+        for (var k = 0; k < qtys.length; k++) {
+            var qm = qtys[k] - 1;
+            if (qm < 128) {
+                pushBits(bits, 0, 1);
+                pushBits(bits, qm, 7);
+            } else if (qm < 1152) {
+                pushBits(bits, 2, 2);
+                pushBits(bits, qm - 128, 10);
+            } else {
+                pushBits(bits, 3, 2);
+                pushBits(bits, qm - 1152, 16);
+            }
+        }
+        var crc = crc8Bits(bits);
+        pushBits(bits, crc, 8);
+        while (bits.length % 5 !== 0) bits.push(0);
+        var raw = "";
+        for (var p = 0; p < bits.length; p += 5) {
+            var idx = (bits[p] << 4) | (bits[p + 1] << 3) | (bits[p + 2] << 2) | (bits[p + 3] << 1) | bits[p + 4];
+            raw += ALPHA.charAt(idx);
+        }
+        var grouped = "";
+        for (var g = 0; g < raw.length; g++) {
+            if (g > 0 && g % 4 === 0) grouped += "-";
+            grouped += raw.charAt(g);
+        }
+        return grouped;
+    }
+
+    function decode(codeStr) {
+        var clean = String(codeStr || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+        clean = clean.replace(/O/g, "0").replace(/[IL]/g, "1");
+        if (clean.length < 4) return { ok: false, err: "Kod cok kisa. Lutfen tam kodu girin." };
+        var bits = [];
+        for (var i = 0; i < clean.length; i++) {
+            var idx = ALPHA.indexOf(clean.charAt(i));
+            if (idx < 0) return { ok: false, err: "Gecersiz karakter: " + clean.charAt(i) };
+            pushBits(bits, idx, 5);
+        }
+        var st = { pos: 0 };
+        var ver = readBits(bits, st, 1);
+        if (ver !== 0) return { ok: false, err: "Desteklenmeyen kod surumu." };
+        var opBit = readBits(bits, st, 1);
+        var mask = readBits(bits, st, 6);
+        if (mask <= 0) return { ok: false, err: "Kodda kupur verisi bulunamadi." };
+        var hasPerson = readBits(bits, st, 1);
+        if (hasPerson < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+        var pHash = -1;
+        if (hasPerson === 1) {
+            pHash = readBits(bits, st, 10);
+            if (pHash < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+        }
+        var tr = [0, 0, 0, 0, 0, 0, 0];
+        for (var d = 0; d < 6; d++) {
+            if ((mask >> (5 - d)) & 1) {
+                var b0 = readBits(bits, st, 1);
+                if (b0 < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+                var qm = 0;
+                if (b0 === 0) {
+                    qm = readBits(bits, st, 7);
+                } else {
+                    var b1 = readBits(bits, st, 1);
+                    if (b1 < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+                    if (b1 === 0) {
+                        var v10 = readBits(bits, st, 10);
+                        if (v10 < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+                        qm = 128 + v10;
+                    } else {
+                        var v16 = readBits(bits, st, 16);
+                        if (v16 < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+                        qm = 1152 + v16;
+                    }
+                }
+                if (qm < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+                tr[d] = qm + 1;
+            }
+        }
+        var payloadEnd = st.pos;
+        var expectedCrc = readBits(bits, st, 8);
+        if (expectedCrc < 0) return { ok: false, err: "Kod eksik veya bozuk." };
+        var rem = bits.length - st.pos;
+        if (rem < 0 || rem >= 5) return { ok: false, err: "Kod uzunlugu hatali (eksik veya fazla karakter)." };
+        for (var r = st.pos; r < bits.length; r++) {
+            if (bits[r] !== 0) return { ok: false, err: "Kod dogrulamasi basarisiz (hatali karakter)." };
+        }
+        var actualCrc = crc8Bits(bits.slice(0, payloadEnd));
+        if (actualCrc !== expectedCrc) {
+            return { ok: false, err: "Hatali kod! Bir veya daha fazla karakter yanlis yazilmis." };
+        }
+        return {
+            ok: true,
+            op: opBit === 1 ? "AL" : "VER",
+            isSend: opBit === 0,
+            tr: tr,
+            personHash: pHash
+        };
+    }
+
+    return { encode: encode, decode: decode, personHash10: personHash10, normPerson: normPerson };
+})();
+
+function FindPersonsByHash(pHash) {
+    var out = [];
+    if (pHash < 0) return out;
+    for (var i = 0; i < g_pCnt; i++) {
+        var nm = g_persons[i];
+        if (nm.toLowerCase() === g_ERHAN.toLowerCase()) continue;
+        if (KasaOfflineCode.personHash10(nm) === pHash) out.push(nm);
+    }
+    return out;
+}
+
+function ApplyMobileCode(rawCode, alreadyInModal) {
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    if (GetDayState() === "SONU") { alert("Dikkat: Sistem GUN SONU durumunda. Transfer islemi yapilamaz!"); return; }
+    var txt = String(rawCode || "").replace(/^\s+|\s+$/g, "");
+    if (txt === "") { alert("Lutfen mobilden aldiginiz kodu girin!"); return; }
+
+    var res = KasaOfflineCode.decode(txt);
+    if (!res.ok) {
+        alert("Mobil Kod Hatasi:\n" + res.err);
+        return;
+    }
+
+    if (!alreadyInModal) {
+        ShowTransfer(g_ERHAN, null);
+    }
+    g_fromMobileCode = true;
+
+    var rads = document.getElementsByName("tfrType");
+    for (var r = 0; r < rads.length; r++) {
+        if (rads[r].value === "SEND") rads[r].checked = res.isSend;
+        if (rads[r].value === "RECV") rads[r].checked = !res.isSend;
+    }
+
+    for (var k = 0; k < 7; k++) {
+        var el = document.getElementById("tr_" + k);
+        if (el) el.value = (k < 6 && res.tr[k] > 0) ? fmtCnt(res.tr[k]) : "0";
+    }
+
+    var sel = document.getElementById("tfrT");
+    var matches = FindPersonsByHash(res.personHash);
+    var personNote = "";
+    var needsPick = false;
+    if (sel) {
+        if (matches.length === 1) {
+            sel.value = matches[0];
+            sel.style.borderColor = "#059669";
+            sel.style.background = "#ecfdf5";
+            personNote = "Personel otomatik secildi: <b>" + matches[0] + "</b>";
+        } else if (matches.length > 1) {
+            sel.value = matches[0];
+            sel.style.borderColor = "#e67300";
+            sel.style.background = "#fff7ed";
+            personNote = "Birden fazla personel eslesti &mdash; dogru personeli kontrol edin.";
+            needsPick = true;
+        } else {
+            sel.style.borderColor = "#e67300";
+            sel.style.background = "#fff7ed";
+            personNote = res.personHash >= 0
+                ? "Mobildeki kisi adi listede eslesmedi &mdash; karsi kasayi secin."
+                : "Mobilde kisi girilmemis &mdash; karsi kasayi (personeli) secin.";
+            needsPick = true;
+        }
+    }
+
+    calcTfr();
+
+    var tot = 0;
+    for (var m = 0; m < 6; m++) tot += res.tr[m] * g_DENOMS[m];
+    var dirTxt = res.isSend ? "VER (Diger Kasaya Gonder)" : "AL (Diger Kasadan Al)";
+    var liveBox = document.getElementById("tfrLiveQr");
+    if (liveBox) {
+        liveBox.innerHTML = "<div style='padding:8px 10px;background:#ecfdf5;border:1px solid #059669;border-radius:4px;font-size:12px;color:#065f46;text-align:left'>" +
+            "<b>&#10004; Cevrimdisi Mobil Kod Cozuldu:</b> " + dirTxt + " &mdash; <b>" + fmtTR(tot) + " TL</b><br>" +
+            "<span style='font-size:11px;color:#333333'>" + personNote + "</span><br>" +
+            "<span style='font-size:11px;color:#555555'>Kontrol edip <b>Gerceklestir</b> butonuna basin (tekrar QR gosterilmez).</span>" +
+            "</div>";
+    }
+
+    var mcMain = document.getElementById("txtMobileCodeMain");
+    if (mcMain) mcMain.value = "";
+    var mcMod = document.getElementById("txtMobileCodeModal");
+    if (mcMod) mcMod.value = "";
+
+    setTimeout(function() {
+        if (needsPick && sel) sel.focus();
+        else {
+            var btn = document.getElementById("btnDoTfr");
+            if (btn) btn.focus();
+        }
+    }, 30);
+}
+
+function ApplyMobileCodeFromMain() {
+    var el = document.getElementById("txtMobileCodeMain");
+    if (!el) return;
+    ApplyMobileCode(el.value, false);
+}
+
+function ApplyMobileCodeInModal() {
+    var el = document.getElementById("txtMobileCodeModal");
+    if (!el) return;
+    ApplyMobileCode(el.value, true);
 }
 // =========================================================================
 
@@ -1599,6 +1890,10 @@ function RenderErhan() {
         html += "<div id='d_mykasa'>" + RenderDT(pfx, eC, canEditE, null, false) + editorDisplay + "</div>";
         if (canEditE) {
             html += "<div class='arow'><button class='bact btfr' onclick='ShowTransfer(\"Erhan\")'>Transfer</button><button class='bact bqr' onclick='ShowAnaKasaQr()'>QR (Kasa)</button><button class='bact bgs' onclick='ConfirmGunSonu()'>Gun Sonu</button></div>";
+            html += "<div style='display:flex;margin-top:8px;padding-top:8px;border-top:1px dashed #cccccc;align-items:center'>";
+            html += "<input type='text' id='txtMobileCodeMain' class='finp' style='padding:6px 8px;font-size:12px;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:1px;margin-right:6px' placeholder='Mobilden kod girin (Orn: 4K8M-2P9X)' onkeydown='if(event.keyCode==13)ApplyMobileCodeFromMain()'>";
+            html += "<button class='badd' style='padding:6px 10px;font-size:12px;background:#059669;color:#ffffff;border-color:#059669;white-space:nowrap' onclick='ApplyMobileCodeFromMain()'>Koddan Al</button>";
+            html += "</div>";
         }
         html += "</div></div>";
     }
@@ -3095,6 +3390,7 @@ function UpdateTransferLogLine(idx, tsStr, fromNm, toNm, tr) {
 function ShowTransfer(fromNm, editData) {
     if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
     if (GetDayState() === "SONU") { alert("Dikkat: Sistem GÜN SONU durumunda. Transfer işlemi yapılamaz!"); return; }
+    g_fromMobileCode = false;
     var isEdit = (editData !== null && typeof editData === "object");
     if (isEdit) {
         g_editTransferIdx = editData.idx;
@@ -3106,17 +3402,23 @@ function ShowTransfer(fromNm, editData) {
         g_pendingTfrTs = TS();
     }
     var html = "<div class='mtitle'>" + (isEdit ? "Transfer Duzenle (Saat " + editData.ts + ")" : "Ana Kasa Transfer Isleyisi") + "</div>";
+    if (!isEdit) {
+        html += "<div style='display:flex;margin-bottom:12px;padding:7px 8px;background:#f0fdf4;border:1px solid #86efac;border-radius:4px;align-items:center'>";
+        html += "<input type='text' id='txtMobileCodeModal' class='finp' style='padding:5px 8px;font-size:12px;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:1px;margin-right:6px' placeholder='Mobilden kod girin (Cevrimdisi)...' onkeydown='if(event.keyCode==13)ApplyMobileCodeInModal()'>";
+        html += "<button class='badd' style='padding:5px 10px;font-size:12px;background:#059669;color:#ffffff;border-color:#059669;white-space:nowrap' onclick='ApplyMobileCodeInModal()'>Kodu Coz</button>";
+        html += "</div>";
+    }
     html += "<div style='display:flex;margin-bottom:12px'>";
     html += "<label style='cursor:pointer;font-weight:bold;color:#004080;margin-right:20px'><input type='radio' name='tfrType' value='SEND' checked onchange='UpdateLiveTransferQr()' style='margin-right:5px'> Diger Kasaya Gonder</label>";
     html += "<label style='cursor:pointer;font-weight:bold;color:#cc0000'><input type='radio' name='tfrType' value='RECV' onchange='UpdateLiveTransferQr()' style='margin-right:5px'> Diger Kasadan Al</label>";
     html += "</div>";
-    html += "<label class='mlbl'>Karsi Kasa (Islem Yapilacak Kisi)</label><select class='msel' id='tfrT' onchange='UpdateLiveTransferQr()'>";
+    html += "<label class='mlbl'>Karsi Kasa (Islem Yapilacak Kisi)</label><select class='msel' id='tfrT' onchange='this.style.borderColor=\"\";this.style.background=\"\";UpdateLiveTransferQr()'>";
     for (var i = 0; i < g_pCnt; i++) if (g_persons[i].toLowerCase() !== g_ERHAN.toLowerCase()) html += "<option value='" + g_persons[i] + "'>" + g_persons[i] + "</option>";
     html += "</select><label class='mlbl'>Kupurler (Adet)</label><table class='trtbl'><tr><th style='text-align:left'>Kupur</th><th>Adet</th><th>Tutar</th></tr>";
     for (var i = 0; i < 7; i++) html += "<tr><td>" + g_DENOMS[i] + " TL</td><td><input class='trinp' id='tr_" + i + "' value='0' onfocus='this.value=this.value.replace(/\\./g,\"\");this.select();' oninput='calcTfr()' onblur='this.value=fmtCnt(parseFloat(this.value.replace(/\\./g,\"\").replace(/,/g,\".\"))||0);' ></td><td id='tra_" + i + "'>0,00</td></tr>";
     html += "<tr class='trtotr'><td colspan='2' style='text-align:right;padding-right:8px'>Toplam</td><td id='tr_tot'>0,00</td></tr></table>";
     html += "<div id='tfrLiveQr' style='text-align:center;margin-top:12px;'></div>";
-    html += "<div class='mbtns'><button class='mbok' onclick='DoTransfer()'>" + (isEdit ? "Guncelle" : "Gerceklestir") + "</button><button class='mbcancel' onclick='CloseModal()'>Iptal</button></div>";
+    html += "<div class='mbtns'><button id='btnDoTfr' class='mbok' onclick='DoTransfer()'>" + (isEdit ? "Guncelle" : "Gerceklestir") + "</button><button class='mbcancel' onclick='CloseModal()'>Iptal</button></div>";
     document.getElementById("divMI").innerHTML = html; document.getElementById("divModal").className = "";
     if (isEdit) {
         var rads = document.getElementsByName('tfrType');
@@ -3226,9 +3528,11 @@ function DoTransfer() {
         }
     }
     
+    var fromMob = g_fromMobileCode;
     g_pendingTfrTs = "";
     g_editTransferIdx = -1;
     g_editTransferOld = null;
+    g_fromMobileCode = false;
     var txId = MakeQrTxId(tfrTs);
 
     SaveCounts(g_ERHAN, eC, eV); 
@@ -3238,6 +3542,10 @@ function DoTransfer() {
         LogTransfer(fromNm, toNm, tr, tfrTs); 
     }
     CloseModal(); ShowTab(g_activeTab, false); BuildTabs(); 
+    if (fromMob) {
+        SetStatus("Mobil Kod Transferi Islendi: " + fromNm + " -> " + toNm + " - " + TS());
+        return;
+    }
     SetStatus((isEdit ? "Transfer Guncellendi: " : "Transfer: ") + fromNm + " -> " + toNm + " - " + TS());
 
     // Transfer tamamlandiginda/guncellendiginde mobil okutma icin buyuk QR kodunu otomatik goster
@@ -3409,6 +3717,7 @@ function DoGunBasi() {
 function CloseModal() {
     g_editTransferIdx = -1;
     g_editTransferOld = null;
+    g_fromMobileCode = false;
     document.getElementById("divModal").className = "hidden";
 }
 
