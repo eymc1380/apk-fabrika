@@ -259,7 +259,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "2.5";
+var G_APP_VERSION = "2.6";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -1890,10 +1890,11 @@ function RenderErhan() {
         html += "<div id='d_mykasa'>" + RenderDT(pfx, eC, canEditE, null, false) + editorDisplay + "</div>";
         if (canEditE) {
             html += "<div class='arow'><button class='bact btfr' onclick='ShowTransfer(\"Erhan\")'>Transfer</button><button class='bact bqr' onclick='ShowAnaKasaQr()'>QR (Kasa)</button><button class='bact bgs' onclick='ConfirmGunSonu()'>Gun Sonu</button></div>";
-            html += "<div style='display:flex;margin-top:8px;padding-top:8px;border-top:1px dashed #cccccc;align-items:center'>";
-            html += "<input type='text' id='txtMobileCodeMain' class='finp' style='padding:6px 8px;font-size:12px;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:1px;margin-right:6px' placeholder='Mobilden kod girin (Orn: 4K8M-2P9X)' onkeydown='if(event.keyCode==13)ApplyMobileCodeFromMain()'>";
-            html += "<button class='badd' style='padding:6px 10px;font-size:12px;background:#059669;color:#ffffff;border-color:#059669;white-space:nowrap' onclick='ApplyMobileCodeFromMain()'>Koddan Al</button>";
-            html += "</div>";
+            html += "<div style='margin-top:8px;padding-top:8px;border-top:1px dashed #cccccc'>";
+            html += "<table style='width:100%;border-collapse:collapse;table-layout:fixed'><tr>";
+            html += "<td style='padding:0 6px 0 0'><input type='text' id='txtMobileCodeMain' class='finp' style='width:100%;box-sizing:border-box;padding:6px 8px;font-size:12px;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:0.5px' placeholder='Mobilden kod girin...' onkeydown='if(event.keyCode==13)ApplyMobileCodeFromMain()'></td>";
+            html += "<td style='width:86px;padding:0;text-align:right;white-space:nowrap'><button class='badd' style='width:86px;padding:6px 6px;font-size:12px;background:#059669;color:#ffffff;border-color:#059669;white-space:nowrap' onclick='ApplyMobileCodeFromMain()'>Koddan Al</button></td>";
+            html += "</tr></table></div>";
         }
         html += "</div></div>";
     }
@@ -3403,10 +3404,11 @@ function ShowTransfer(fromNm, editData) {
     }
     var html = "<div class='mtitle'>" + (isEdit ? "Transfer Duzenle (Saat " + editData.ts + ")" : "Ana Kasa Transfer Isleyisi") + "</div>";
     if (!isEdit) {
-        html += "<div style='display:flex;margin-bottom:12px;padding:7px 8px;background:#f0fdf4;border:1px solid #86efac;border-radius:4px;align-items:center'>";
-        html += "<input type='text' id='txtMobileCodeModal' class='finp' style='padding:5px 8px;font-size:12px;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:1px;margin-right:6px' placeholder='Mobilden kod girin (Cevrimdisi)...' onkeydown='if(event.keyCode==13)ApplyMobileCodeInModal()'>";
-        html += "<button class='badd' style='padding:5px 10px;font-size:12px;background:#059669;color:#ffffff;border-color:#059669;white-space:nowrap' onclick='ApplyMobileCodeInModal()'>Kodu Coz</button>";
-        html += "</div>";
+        html += "<div style='margin-bottom:12px;padding:7px 8px;background:#f0fdf4;border:1px solid #86efac;border-radius:4px'>";
+        html += "<table style='width:100%;border-collapse:collapse;table-layout:fixed'><tr>";
+        html += "<td style='padding:0 6px 0 0'><input type='text' id='txtMobileCodeModal' class='finp' style='width:100%;box-sizing:border-box;padding:5px 8px;font-size:12px;font-family:Consolas,monospace;text-transform:uppercase;letter-spacing:0.5px' placeholder='Mobilden kod girin...' onkeydown='if(event.keyCode==13)ApplyMobileCodeInModal()'></td>";
+        html += "<td style='width:86px;padding:0;text-align:right;white-space:nowrap'><button class='badd' style='width:86px;padding:5px 6px;font-size:12px;background:#059669;color:#ffffff;border-color:#059669;white-space:nowrap' onclick='ApplyMobileCodeInModal()'>Kodu Coz</button></td>";
+        html += "</tr></table></div>";
     }
     html += "<div style='display:flex;margin-bottom:12px'>";
     html += "<label style='cursor:pointer;font-weight:bold;color:#004080;margin-right:20px'><input type='radio' name='tfrType' value='SEND' checked onchange='UpdateLiveTransferQr()' style='margin-right:5px'> Diger Kasaya Gonder</label>";
