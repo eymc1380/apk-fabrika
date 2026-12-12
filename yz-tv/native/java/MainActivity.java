@@ -283,10 +283,21 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void playNative(final String playlistJson, final int index) {
             runOnUiThread(() -> {
-                Intent i = new Intent(MainActivity.this, PlayerActivity.class);
-                i.putExtra(PlayerActivity.EXTRA_PLAYLIST, playlistJson);
-                i.putExtra(PlayerActivity.EXTRA_INDEX, index);
-                playerLauncher.launch(i);
+                try {
+                    Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                    String raw = playlistJson == null ? "[]" : playlistJson;
+                    if (raw.length() > 32768) {
+                        File cacheFile = new File(getCacheDir(), "active_playlist.json");
+                        try (FileOutputStream out = new FileOutputStream(cacheFile, false)) {
+                            out.write(raw.getBytes(StandardCharsets.UTF_8));
+                        }
+                        i.putExtra(PlayerActivity.EXTRA_PLAYLIST_FILE, cacheFile.getAbsolutePath());
+                    } else {
+                        i.putExtra(PlayerActivity.EXTRA_PLAYLIST, raw);
+                    }
+                    i.putExtra(PlayerActivity.EXTRA_INDEX, index);
+                    playerLauncher.launch(i);
+                } catch (Throwable ignored) { }
             });
         }
 

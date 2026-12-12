@@ -3,6 +3,7 @@ package com.erhan.yztv;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioManager;
@@ -94,6 +95,7 @@ import org.json.JSONObject;
 @OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_PLAYLIST = "playlist";
+    public static final String EXTRA_PLAYLIST_FILE = "playlist_file";
     public static final String EXTRA_INDEX = "index";
     public static final String EXTRA_CHANNEL_ID = "channel_id";
     public static final String EXTRA_URL_INDEX = "url_index";
@@ -205,7 +207,9 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        try {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        } catch (Throwable ignored) { }
 
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         if (audioManager != null) maxVolume = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
@@ -213,13 +217,21 @@ public class PlayerActivity extends AppCompatActivity {
 
         ttsHelper = new TtsHelper(this);
         loadSavedSettings();
-        parsePlaylist(getIntent().getStringExtra(EXTRA_PLAYLIST));
-        chIndex = Math.max(0, Math.min(getIntent().getIntExtra(EXTRA_INDEX, 0), channels.size() - 1));
+        String playlistPath = getIntent().getStringExtra(EXTRA_PLAYLIST_FILE);
+        String playlistJson = null;
+        if (playlistPath != null && !playlistPath.isEmpty()) {
+            playlistJson = readTextFileSafe(new File(playlistPath));
+        }
+        if (playlistJson == null || playlistJson.isEmpty()) {
+            playlistJson = getIntent().getStringExtra(EXTRA_PLAYLIST);
+        }
+        parsePlaylist(playlistJson);
         if (channels.isEmpty()) {
             Toast.makeText(this, "Oynatılacak kanal yok", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
+        chIndex = Math.max(0, Math.min(getIntent().getIntExtra(EXTRA_INDEX, 0), channels.size() - 1));
         buildUi();
         hideSystemBars();
         buildPlayer();
@@ -237,17 +249,26 @@ public class PlayerActivity extends AppCompatActivity {
         startChannel(chIndex);
     }
 
+    private String readTextFileSafe(File f) {
+        if (f == null || !f.exists()) return "";
+        try (FileInputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+            return bos.toString(StandardCharsets.UTF_8.name());
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     private void loadSavedSettings() {
         try {
             File f = new File(getFilesDir(), "yztv_state.json");
             if (!f.exists()) return;
-            FileInputStream in = new FileInputStream(f);
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
-            in.close();
-            JSONObject root = new JSONObject(bos.toString(StandardCharsets.UTF_8.name()));
+            String raw = readTextFileSafe(f);
+            if (raw.isEmpty()) return;
+            JSONObject root = new JSONObject(raw);
             JSONObject s = root.optJSONObject("settings");
             if (s != null) {
                 autoTrAudio = s.optBoolean("autoTrAudio", s.optBoolean("autoTr", true));
@@ -261,7 +282,7 @@ public class PlayerActivity extends AppCompatActivity {
                 geminiKey = s.optString("geminiKey", "").trim();
                 geminiModel = s.optString("geminiModel", "gemini-flash-latest").trim();
             }
-        } catch (Exception ignored) { }
+        } catch (Throwable ignored) { }
     }
 
     private void parsePlaylist(String json) {
@@ -286,7 +307,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 if (!ch.streams.isEmpty()) channels.add(ch);
             }
-        } catch (Exception ignored) { }
+        } catch (Throwable ignored) { }
     }
 
     private Button makeHudButton(String label) {
@@ -413,7 +434,12 @@ public class PlayerActivity extends AppCompatActivity {
         drawer = new ListView(this);
         drawer.setBackgroundColor(0xEE0B1120);
         drawer.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
-        drawer.setSelector(0x4422D3EE);
+        StateListDrawable drawerSel = new StateListDrawable();
+        drawerSel.addState(new int[] { android.R.attr.state_focused }, new ColorDrawable(0x6622D3EE));
+        drawerSel.addState(new int[] { android.R.attr.state_pressed }, new ColorDrawable(0x667C5CFF));
+        drawerSel.addState(new int[] { android.R.attr.state_activated }, new ColorDrawable(0x4422D3EE));
+        drawerSel.addState(new int[] { }, new ColorDrawable(Color.TRANSPARENT));
+        drawer.setSelector(drawerSel);
         drawer.setVisibility(View.GONE);
         List<String> titles = new ArrayList<>();
         for (int i = 0; i < channels.size(); i++) titles.add((i + 1) + ". " + channels.get(i).name);
@@ -667,20 +693,28 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        c.hide(WindowInsetsCompat.Type.systemBars());
-        c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        try {
+            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+            WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+            if (c != null) {
+                c.hide(WindowInsetsCompat.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } catch (Throwable ignored) { }
     }
 
     private void buildPlayer() {
-        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
-        DefaultLoadControl load = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15000, 50000, 1500, 3000)
-            .build();
-        exo = new ExoPlayer.Builder(this, renderers).setLoadControl(load).build();
+        try {
+            DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
+                .setEnableDecoderFallback(true)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+            DefaultLoadControl load = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(15000, 50000, 1500, 3000)
+                .build();
+            exo = new ExoPlayer.Builder(this, renderers).setLoadControl(load).build();
+        } catch (Throwable t) {
+            exo = new ExoPlayer.Builder(this).build();
+        }
         applyTrackPreferences();
         exo.setPlayWhenReady(true);
         exo.addListener(new Player.Listener() {
@@ -944,37 +978,57 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void playCurrent() {
+        if (exo == null || channels.isEmpty()) return;
+        chIndex = Math.max(0, Math.min(chIndex, channels.size() - 1));
+        Channel ch = channels.get(chIndex);
+        if (ch.streams.isEmpty()) return;
+        streamIndex = Math.max(0, Math.min(streamIndex, ch.streams.size() - 1));
         currentVideoRes = "";
         currentAudioInfo = "";
-        Channel ch = channels.get(chIndex);
         Stream s = ch.streams.get(streamIndex);
         btnLink.setVisibility(ch.streams.size() > 1 ? View.VISIBLE : View.GONE);
         if (ch.streams.size() > 1) btnLink.setText("🔗 Link " + (streamIndex + 1) + "/" + ch.streams.size());
         updateOsdOverlay(false);
 
-        Map<String, String> headers = new HashMap<>();
-        if (s.ref != null && !s.ref.isEmpty()) {
-            headers.put("Referer", s.ref);
-            try {
-                Uri r = Uri.parse(s.ref);
-                headers.put("Origin", r.getScheme() + "://" + r.getHost());
-            } catch (Exception ignored) { }
+        try {
+            Map<String, String> headers = new HashMap<>();
+            if (s.ref != null && !s.ref.isEmpty()) {
+                headers.put("Referer", s.ref);
+                try {
+                    Uri r = Uri.parse(s.ref);
+                    if (r.getScheme() != null && r.getHost() != null) {
+                        headers.put("Origin", r.getScheme() + "://" + r.getHost());
+                    }
+                } catch (Throwable ignored) { }
+            }
+            String effectiveUa = (s.ua != null && !s.ua.isEmpty()) ? s.ua : (retriedWithAltUa ? UA_VLC : UA_BROWSER);
+            DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(effectiveUa)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(12000)
+                .setReadTimeoutMs(20000)
+                .setDefaultRequestProperties(headers);
+            DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
+                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
+                    | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+                .setConstantBitrateSeekingEnabled(true);
+            DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http), extractors);
+            exo.setMediaSource(msf.createMediaSource(buildItem(ch.name, s.url)));
+            exo.prepare();
+            exo.play();
+        } catch (Throwable t) {
+            if (streamIndex + 1 < ch.streams.size()) {
+                streamIndex++;
+                retriedOnce = false;
+                retriedWithAltUa = false;
+                forcedHls = false;
+                playCurrent();
+            } else {
+                showOverlay(ch.name + "\nAçılamadı: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName())
+                    + "\nYukarı/Aşağı kanal değiştirin veya üstten 🎬 Motor ile başka oynatıcı deneyin.");
+                ui.removeCallbacks(hideOverlay);
+            }
         }
-        String effectiveUa = (s.ua != null && !s.ua.isEmpty()) ? s.ua : (retriedWithAltUa ? UA_VLC : UA_BROWSER);
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-            .setUserAgent(effectiveUa)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12000)
-            .setReadTimeoutMs(20000)
-            .setDefaultRequestProperties(headers);
-        DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
-            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
-                | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
-            .setConstantBitrateSeekingEnabled(true);
-        DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http), extractors);
-        exo.setMediaSource(msf.createMediaSource(buildItem(ch.name, s.url)));
-        exo.prepare();
-        exo.play();
     }
 
     private MediaItem buildItem(String name, String url) {
