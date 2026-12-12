@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.5.2';
+  const APP_VERSION = '1.5.3';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -437,6 +437,24 @@
     } catch { /* yoksay */ }
   }
 
+  function sanitizeChannelsList(arr) {
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    for (const ch of arr) {
+      if (!ch || typeof ch !== 'object') continue;
+      const urls = Array.isArray(ch.urls)
+        ? ch.urls.filter(u => u && typeof u.url === 'string' && u.url.trim())
+        : [];
+      if (!urls.length) continue;
+      ch.urls = urls;
+      ch.name = String(ch.name || 'Kanal').trim() || 'Kanal';
+      ch.id = ch.id || ('ch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+      ch.updatedAt = ch.updatedAt || ch.addedAt || Date.now();
+      out.push(ch);
+    }
+    return out;
+  }
+
   async function loadAllStorage() {
     let rawState = HAS_NATIVE ? (window.YZNative.readFile('yztv_state.json') || '') : '';
     if (!rawState) {
@@ -445,7 +463,7 @@
     if (rawState) {
       try {
         const parsed = JSON.parse(rawState);
-        if (Array.isArray(parsed.channels)) state.channels = parsed.channels;
+        if (Array.isArray(parsed.channels)) state.channels = sanitizeChannelsList(parsed.channels);
         if (Array.isArray(parsed.tombstones)) state.tombstones = parsed.tombstones;
         if (Array.isArray(parsed.sources) && parsed.sources.length) state.sources = parsed.sources;
         if (parsed.settings) {
@@ -454,7 +472,7 @@
             state.settings.autoTrAudio = !!parsed.settings.autoTr;
           }
         }
-        if (parsed.activeGroup) state.activeGroup = parsed.activeGroup;
+        state.activeGroup = 'Tümü';
         if (parsed.sortMode) state.sortMode = parsed.sortMode;
         if (parsed.lastChannelId) state.lastChannelId = parsed.lastChannelId;
         if (parsed.lastSyncAt) state.lastSyncAt = parsed.lastSyncAt;
@@ -480,9 +498,8 @@
       } catch { /* yoksay */ }
     }
     state.schemaVersion = 2;
-    state.channels.forEach(ch => {
-      if (!ch.updatedAt) ch.updatedAt = ch.addedAt || Date.now();
-    });
+    state.activeGroup = 'Tümü';
+    state.channels = sanitizeChannelsList(state.channels);
     if (!state.deviceId) {
       state.deviceId = HAS_NATIVE && window.YZNative.getSyncInfo
         ? (safeJsonParse(window.YZNative.getSyncInfo()).deviceId || genDevId())
@@ -569,7 +586,7 @@
     const remSrc = Array.isArray(remoteObj.sources) ? remoteObj.sources : [];
 
     if (mode === 'replace') {
-      state.channels = remCh.map(c => ({ ...c, updatedAt: c.updatedAt || c.addedAt || Date.now() }));
+      state.channels = sanitizeChannelsList(remCh.map(c => ({ ...c, updatedAt: c.updatedAt || c.addedAt || Date.now() })));
       state.tombstones = remTombs;
       if (remSrc.length) {
         const urls = new Set(state.sources.map(s => s.url));
@@ -641,7 +658,7 @@
 
     const changed = added > 0 || updated > 0 || deleted > 0 || srcChanged;
     if (changed) {
-      state.channels = [...byKey.values()];
+      state.channels = sanitizeChannelsList([...byKey.values()]);
       state.tombstones = nextTombs;
       state.lastSyncAt = Date.now();
       saveState({ skipLan: true });
@@ -1177,9 +1194,10 @@
 
     let touched = 0;
     for (const arr of groups.values()) {
-      const res = saveChannelCandidate(arr[0], arr.slice(1, 4));
+      const res = saveChannelCandidate(arr[0], arr.slice(1, 4), true);
       if (res.addedUrl) touched++;
     }
+    saveState();
     renderChannels();
     renderSearchResults();
     return touched || groups.size;
@@ -1213,7 +1231,77 @@
     return removedName;
   }
 
-  function saveChannelCandidate(cand, extraBackups = []) {
+  function saveChannelCandidatesBatch(items) {
+    if (!Array.isArray(items) || !items.length) return 0;
+    const byName = new Map();
+    const byUrl = new Map();
+    for (const ch of state.channels) {
+      const k = cleanChannelName(ch.name);
+      if (k && !byName.has(k)) byName.set(k, ch);
+      if (Array.isArray(ch.urls)) {
+        for (const u of ch.urls) {
+          if (u?.url && !byUrl.has(u.url)) byUrl.set(u.url, ch);
+        }
+      }
+    }
+    let added = 0;
+    const now = Date.now();
+    const makeUrlObj = (c) => ({
+      url: c.u,
+      ua: c.ua || c.probe?.recommendedUa || '',
+      ref: c.ref || '',
+      ok: c.probe ? c.probe.ok : null,
+      ms: c.probe ? c.probe.ms : 0,
+      engine: c.probe?.engine || '',
+      lastCheck: c.probe ? now : 0
+    });
+    const toInsert = [];
+    for (let idx = 0; idx < items.length; idx++) {
+      const cand = items[idx];
+      if (!cand || !cand.u) continue;
+      const cleanTarget = cleanChannelName(cand.n);
+      const existing = (cleanTarget && byName.get(cleanTarget)) || byUrl.get(cand.u);
+      const candEngine = cand.probe?.engine || suggestEngineFromProbe(detectStreamKind(cand.u), !HAS_NATIVE, !!(cand.ua || cand.ref));
+      if (existing) {
+        if (!existing.logo && cand.l) existing.logo = cand.l;
+        if ((!existing.engine || (!existing.engineLocked && cand.probe?.ok === true)) && candEngine) {
+          existing.engine = candEngine;
+        }
+        if (!existing.urls.some(u => u.url === cand.u)) {
+          const uo = makeUrlObj(cand);
+          if (uo.ok === true) existing.urls.unshift(uo);
+          else existing.urls.push(uo);
+          existing.updatedAt = now;
+          byUrl.set(cand.u, existing);
+          added++;
+        }
+      } else {
+        const created = {
+          id: 'ch_' + now + '_' + idx + '_' + Math.random().toString(36).slice(2, 5),
+          name: prettyChannelInfo(cand.n).title,
+          logo: cand.l || '',
+          group: cand.g || 'Genel',
+          engine: candEngine || 'auto',
+          urls: [makeUrlObj(cand)],
+          favorite: false,
+          addedAt: now,
+          updatedAt: now,
+          source: cand.sn || 'Manuel'
+        };
+        toInsert.push(created);
+        if (cleanTarget) byName.set(cleanTarget, created);
+        byUrl.set(cand.u, created);
+        added++;
+      }
+    }
+    if (toInsert.length) {
+      state.channels.unshift(...toInsert.reverse());
+    }
+    saveState();
+    return added;
+  }
+
+  function saveChannelCandidate(cand, extraBackups = [], skipSave = false) {
     const cleanTarget = cleanChannelName(cand.n);
     const makeUrlObj = (c) => ({
       url: c.u,
@@ -1267,7 +1355,7 @@
       addedUrl = true;
     }
 
-    saveState();
+    if (!skipSave) saveState();
     return { channel: existing, addedUrl };
   }
 
@@ -1753,16 +1841,22 @@
     if (tabId === 'sync') refreshSyncPage();
   }
 
+  const CH_RENDER_BATCH = 150;
+  let renderedListCache = [];
+  let channelRenderLimit = CH_RENDER_BATCH;
+  let channelGridBound = false;
+
   function getFilteredChannels() {
-    const q = cleanChannelName($('#chFilter').value);
+    state.activeGroup = 'Tümü';
+    const q = cleanChannelName($('#chFilter')?.value || '');
     const filtered = state.channels.filter(ch => {
-      if (state.activeGroup === 'Favoriler' && !ch.favorite) return false;
-      if (state.activeGroup !== 'Tümü' && state.activeGroup !== 'Favoriler' && ch.group !== state.activeGroup) return false;
-      if (q && !cleanChannelName(ch.name + ' ' + ch.group).includes(q)) return false;
+      if (!ch || !Array.isArray(ch.urls) || !ch.urls.length) return false;
+      if (state.sortMode === 'fav' && !ch.favorite) return false;
+      if (q && !cleanChannelName(ch.name || '').includes(q)) return false;
       return true;
     });
-    if (state.sortMode === 'az') return filtered.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-    return filtered.sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+    if (state.sortMode === 'az') return filtered.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'tr'));
+    return filtered.sort((a, b) => ((b.favorite ? 1 : 0) - (a.favorite ? 1 : 0)) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
   }
 
   function renderResumeBar() {
@@ -1771,7 +1865,7 @@
     const last = state.lastChannelId && state.channels.find(c => c.id === state.lastChannelId);
     if (!last) { bar.hidden = true; return; }
     bar.hidden = false;
-    bar.innerHTML = `<span>Son izlenen: <b>${esc(last.name)}</b> <span class="muted small">(${esc(last.group || 'Genel')})</span></span>
+    bar.innerHTML = `<span>Son izlenen: <b>${esc(last.name)}</b></span>
       <button class="primary" id="btnResumeLast">▶ Devam Et</button>`;
     $('#btnResumeLast').onclick = () => {
       const list = getFilteredChannels();
@@ -1781,75 +1875,135 @@
     };
   }
 
+  function buildChannelCardHtml(ch, idx) {
+    const urls = Array.isArray(ch.urls) ? ch.urls : [];
+    const okAny = urls.some(u => u.ok === true);
+    const badAll = urls.length > 0 && urls.every(u => u.ok === false);
+    const dotCls = okAny ? 'ok' : (badAll ? 'bad' : '');
+    const star = ch.favorite ? '★ ' : '';
+    const engName = ENGINE_SHORT[ch.engine] || '';
+    const engPill = engName && ch.engine !== 'auto' ? `<span class="badge eng">${esc(engName)}</span>` : '';
+    const statusTxt = okAny ? 'Hazır' : (badAll ? 'Kırık' : (urls.length > 1 ? `${urls.length} link` : 'Yayın'));
+    return `
+      <div class="ch-card" tabindex="0" role="button" data-idx="${idx}" data-id="${esc(ch.id)}">
+        <button class="menu" data-menu="${esc(ch.id)}" title="Seçenekler">⋮</button>
+        <div class="logo">${logoHtml(ch.logo, ch.name)}</div>
+        <div class="name">${star}${esc(ch.name)}</div>
+        <div class="meta"><span><span class="dot ${dotCls}"></span>${statusTxt}</span>${engPill}</div>
+      </div>`;
+  }
+
+  function updateChannelMoreUi(shown, total) {
+    const wrap = $('#channelMoreWrap');
+    const btn = $('#btnChannelMore');
+    if (!wrap || !btn) return;
+    if (total > shown) {
+      wrap.hidden = false;
+      const step = Math.min(CH_RENDER_BATCH, total - shown);
+      btn.textContent = `📺 ${shown.toLocaleString('tr-TR')} / ${total.toLocaleString('tr-TR')} kanal gösteriliyor · +${step} Daha Yükle`;
+    } else {
+      wrap.hidden = true;
+    }
+  }
+
+  function bindChannelGridDelegation(grid) {
+    if (channelGridBound || !grid) return;
+    channelGridBound = true;
+    let lpTimer = null;
+    let longPressed = false;
+
+    grid.onclick = (e) => {
+      const menuBtn = e.target.closest('[data-menu]');
+      if (menuBtn) {
+        e.stopPropagation();
+        openChannelMenu(menuBtn.dataset.menu);
+        return;
+      }
+      if (longPressed) { longPressed = false; return; }
+      const card = e.target.closest('.ch-card');
+      if (card) playChannelList(renderedListCache, Number(card.dataset.idx));
+    };
+
+    grid.oncontextmenu = (e) => {
+      const card = e.target.closest('.ch-card');
+      if (!card) return;
+      e.preventDefault();
+      openChannelMenu(card.dataset.id);
+    };
+
+    grid.onkeydown = (e) => {
+      if (e.target.closest('[data-menu]')) return;
+      const card = e.target.closest('.ch-card');
+      if (!card) return;
+      const idx = Number(card.dataset.idx);
+      const id = card.dataset.id;
+      if (e.key === 'Enter' || e.key === ' ') {
+        if (e.repeat) { e.preventDefault(); openChannelMenu(id); return; }
+        e.preventDefault();
+        playChannelList(renderedListCache, idx);
+      } else if (e.key === 'ContextMenu' || e.key === 'm' || e.key === 'M' || e.key === 'i' || e.key === 'I' || e.key === 'F10') {
+        e.preventDefault();
+        openChannelMenu(id);
+      }
+    };
+
+    grid.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('[data-menu]')) return;
+      const card = e.target.closest('.ch-card');
+      if (!card) return;
+      longPressed = false;
+      clearTimeout(lpTimer);
+      const id = card.dataset.id;
+      lpTimer = setTimeout(() => { longPressed = true; openChannelMenu(id); }, 550);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => grid.addEventListener(ev, () => clearTimeout(lpTimer)));
+
+    const appendNextBatch = () => {
+      const current = grid.querySelectorAll('.ch-card').length;
+      if (current >= renderedListCache.length) {
+        updateChannelMoreUi(renderedListCache.length, renderedListCache.length);
+        return;
+      }
+      const nextLimit = Math.min(renderedListCache.length, current + CH_RENDER_BATCH);
+      channelRenderLimit = Math.max(channelRenderLimit, nextLimit);
+      const html = renderedListCache.slice(current, nextLimit).map((ch, i) => buildChannelCardHtml(ch, current + i)).join('');
+      grid.insertAdjacentHTML('beforeend', html);
+      updateChannelMoreUi(nextLimit, renderedListCache.length);
+    };
+
+    const moreBtn = $('#btnChannelMore');
+    if (moreBtn) moreBtn.onclick = appendNextBatch;
+
+    window.addEventListener('scroll', () => {
+      if (!$('#page-channels')?.classList.contains('active')) return;
+      if (window.scrollY < 120) return;
+      if (renderedListCache.length <= grid.querySelectorAll('.ch-card').length) return;
+      const totalH = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+      const nearBottom = (window.innerHeight + window.scrollY) >= (totalH - 450);
+      if (nearBottom) appendNextBatch();
+    }, { passive: true });
+  }
+
   function renderChannels() {
     $('#tabChCount').textContent = state.channels.length;
     renderResumeBar();
-    const groups = ['Tümü'];
-    if (state.channels.some(c => c.favorite)) groups.push('Favoriler');
-    const seenG = new Set();
-    state.channels.forEach(c => { if (c.group && !seenG.has(c.group)) { seenG.add(c.group); groups.push(c.group); } });
-    if (!groups.includes(state.activeGroup)) state.activeGroup = 'Tümü';
-
-    $('#groupChips').innerHTML = groups.map(g =>
-      `<button class="chip ${state.activeGroup === g ? 'active' : ''}" data-group="${esc(g)}">${esc(g)}</button>`
-    ).join('');
-    $$('#groupChips .chip').forEach(btn => {
-      btn.onclick = () => { state.activeGroup = btn.dataset.group; renderChannels(); };
-    });
 
     const list = getFilteredChannels();
+    renderedListCache = list;
     const grid = $('#channelGrid');
+    bindChannelGridDelegation(grid);
+
     $('#channelEmpty').hidden = state.channels.length > 0;
     if (state.channels.length > 0 && list.length === 0) {
       grid.innerHTML = `<div class="muted">Filtreye uyan kanal yok.</div>`;
+      updateChannelMoreUi(0, 0);
       return;
     }
 
-    grid.innerHTML = list.map((ch, idx) => {
-      const okAny = ch.urls.some(u => u.ok === true);
-      const badAll = ch.urls.length && ch.urls.every(u => u.ok === false);
-      const dotCls = okAny ? 'ok' : (badAll ? 'bad' : '');
-      const star = ch.favorite ? '★ ' : '';
-      const engName = ENGINE_SHORT[ch.engine] || '';
-      const engPill = engName && ch.engine !== 'auto' ? `<span class="badge eng">${esc(engName)}</span>` : '';
-      return `
-        <div class="ch-card" tabindex="0" role="button" data-idx="${idx}" data-id="${esc(ch.id)}">
-          <button class="menu" data-menu="${esc(ch.id)}" title="Seçenekler">⋮</button>
-          <div class="logo">${logoHtml(ch.logo, ch.name)}</div>
-          <div class="name">${star}${esc(ch.name)}</div>
-          <div class="meta"><span><span class="dot ${dotCls}"></span>${esc(ch.group || 'Genel')}</span>${engPill}</div>
-        </div>`;
-    }).join('');
-
-    $$('.ch-card').forEach(card => {
-      const idx = Number(card.dataset.idx);
-      const id = card.dataset.id;
-      let lpTimer = null;
-      let longPressed = false;
-      card.onclick = (e) => {
-        if (longPressed) { longPressed = false; return; }
-        if (!e.target.closest('[data-menu]')) playChannelList(list, idx);
-      };
-      card.oncontextmenu = (e) => { e.preventDefault(); openChannelMenu(id); };
-      card.onkeydown = (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          if (e.repeat) { e.preventDefault(); openChannelMenu(id); return; }
-          e.preventDefault();
-          playChannelList(list, idx);
-        } else if (e.key === 'ContextMenu' || e.key === 'm' || e.key === 'M' || e.key === 'i' || e.key === 'I' || e.key === 'F10') {
-          e.preventDefault();
-          openChannelMenu(id);
-        }
-      };
-      card.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('[data-menu]')) return;
-        longPressed = false;
-        clearTimeout(lpTimer);
-        lpTimer = setTimeout(() => { longPressed = true; openChannelMenu(id); }, 550);
-      });
-      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => card.addEventListener(ev, () => clearTimeout(lpTimer)));
-      card.querySelector('[data-menu]').onclick = (e) => { e.stopPropagation(); openChannelMenu(id); };
-    });
+    const limit = Math.max(CH_RENDER_BATCH, channelRenderLimit);
+    const slice = list.slice(0, limit);
+    grid.innerHTML = slice.map((ch, idx) => buildChannelCardHtml(ch, idx)).join('');
+    updateChannelMoreUi(slice.length, list.length);
   }
 
   function openChannelMenu(id) {
@@ -2208,9 +2362,9 @@
     $$('.tab').forEach(b => { b.onclick = () => switchTab(b.dataset.tab); });
     $$('[data-goto]').forEach(b => { b.onclick = () => switchTab(b.dataset.goto); });
 
-    $('#chFilter').oninput = () => renderChannels();
+    $('#chFilter').oninput = () => { channelRenderLimit = CH_RENDER_BATCH; renderChannels(); };
     $('#chSort').value = state.sortMode || 'default';
-    $('#chSort').onchange = () => { state.sortMode = $('#chSort').value; saveState(); renderChannels(); };
+    $('#chSort').onchange = () => { state.sortMode = $('#chSort').value; channelRenderLimit = CH_RENDER_BATCH; saveState(); renderChannels(); };
 
     $('#btnTestAll').onclick = async () => {
       if (!state.channels.length) return;
@@ -2495,7 +2649,9 @@
     $('#iImport').onclick = () => {
       const chosen = importPreview.filter(x => x._sel);
       if (!chosen.length) return toast('En az 1 kanal seçin');
-      chosen.forEach(c => saveChannelCandidate(c));
+      saveChannelCandidatesBatch(chosen);
+      channelRenderLimit = CH_RENDER_BATCH;
+      window.scrollTo(0, 0);
       renderChannels();
       toast(`💾 ${chosen.length} kanal kaydedildi`);
       switchTab('channels');
@@ -2700,7 +2856,7 @@
       if (!txt || !String(txt).trim()) return toast('Dosya boş');
       if (txt.trim().startsWith('#EXTM3U') || txt.includes('#EXTINF')) {
         const items = parseM3U(txt, 'file-restore', 'Dosya');
-        items.forEach(c => saveChannelCandidate(c));
+        saveChannelCandidatesBatch(items);
         renderChannels();
         renderFolderBackups();
         toast(`✔ ${items.length} kanal dosyadan eklendi`);
@@ -3005,7 +3161,7 @@
         if (!txt) return toast('Yedek dosyası okunamadı');
         if (f.name.endsWith('.m3u')) {
           const items = parseM3U(txt, 'folder-m3u', 'Klasör');
-          items.forEach(c => saveChannelCandidate(c));
+          saveChannelCandidatesBatch(items);
           renderChannels();
           return toast(`✔ ${items.length} kanal eklendi`);
         }
@@ -3059,7 +3215,7 @@
     try {
       const merged = JSON.parse(mergedJson);
       const stats = safeJsonParse(statsJson);
-      if (Array.isArray(merged.channels)) state.channels = merged.channels;
+      if (Array.isArray(merged.channels)) state.channels = sanitizeChannelsList(merged.channels);
       if (Array.isArray(merged.tombstones)) state.tombstones = merged.tombstones;
       if (Array.isArray(merged.sources) && merged.sources.length) state.sources = merged.sources;
       state.lastSyncAt = merged.lastSyncAt || Date.now();
@@ -3087,7 +3243,7 @@
     if (raw) {
       const disk = safeJsonParse(raw);
       if ((disk.lastSyncAt || 0) > (state.lastSyncAt || 0) && Array.isArray(disk.channels)) {
-        state.channels = disk.channels;
+        state.channels = sanitizeChannelsList(disk.channels);
         if (Array.isArray(disk.tombstones)) state.tombstones = disk.tombstones;
         if (Array.isArray(disk.sources) && disk.sources.length) state.sources = disk.sources;
         state.lastSyncAt = disk.lastSyncAt;

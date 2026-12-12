@@ -46,6 +46,7 @@
         <input id="chFilter" type="search" placeholder="Kayıtlı kanallarda ara…">
         <select id="chSort" class="compact-sel" title="Sırala">
           <option value="default">Favori &amp; Yeni</option>
+          <option value="fav">★ Sadece Favoriler</option>
           <option value="az">Ad: A → Z</option>
         </select>
         <button id="btnTestAll" class="ghost">🩺 Link &amp; Motor Test</button>
@@ -53,8 +54,10 @@
       </div>
       <div class="progress" id="chUpdateProgress" hidden><div class="bar"></div><span></span></div>
       <div class="ai-note" id="chUpdateNote" hidden></div>
-      <div class="chips" id="groupChips"></div>
       <div class="grid" id="channelGrid"></div>
+      <div id="channelMoreWrap" class="more-wrap" hidden>
+        <button id="btnChannelMore" class="ghost wide"></button>
+      </div>
       <div class="empty" id="channelEmpty">
         <div class="big">📡</div>
         <h3>Kanal listeniz henüz boş</h3>

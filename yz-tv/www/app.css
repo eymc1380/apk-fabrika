@@ -85,11 +85,12 @@ summary { cursor: pointer; padding: 6px 0; }
   padding: 1px 7px; border-radius: 999px; font-variant-numeric: tabular-nums;
 }
 
-main { padding: 16px 18px 40px; max-width: 1420px; margin: 0 auto; }
+main { padding: 12px 18px 40px; max-width: 1420px; margin: 0 auto; }
 .page { display: none; }
 .page.active { display: block; }
-.toolbar, .searchbar, .row { display: flex; gap: 10px; align-items: center; margin: 10px 0; }
+.toolbar, .searchbar, .row { display: flex; gap: 8px; align-items: center; margin: 8px 0 12px; }
 .toolbar button, .toolbar select { white-space: nowrap; flex-shrink: 0; }
+.more-wrap { margin: 14px 0 4px; }
 .compact-sel { width: auto; }
 .s-name { max-width: 220px; }
 .row.between { justify-content: space-between; }
@@ -288,11 +289,13 @@ main { padding: 16px 18px 40px; max-width: 1420px; margin: 0 auto; }
 }
 
 @media (max-width: 720px) {
-  .topbar { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
-  main { padding: 12px; }
-  .toolbar { flex-wrap: wrap; }
-  .toolbar input { min-width: 100%; }
-  .grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
+  .topbar { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
+  .brand-sub { display: none; }
+  main { padding: 8px 10px 36px; }
+  .toolbar { flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+  .toolbar input { min-width: 100%; padding: 8px 11px; }
+  .toolbar button, .toolbar select { padding: 7px 10px; font-size: 13px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
   .res { flex-wrap: wrap; }
   .cards2 { grid-template-columns: 1fr; }
   .s-name { max-width: none; width: 100%; }
