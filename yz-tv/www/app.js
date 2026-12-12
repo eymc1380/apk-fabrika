@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.5.3';
+  const APP_VERSION = '1.5.4';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -2004,6 +2004,16 @@
     const slice = list.slice(0, limit);
     grid.innerHTML = slice.map((ch, idx) => buildChannelCardHtml(ch, idx)).join('');
     updateChannelMoreUi(slice.length, list.length);
+
+    const sweepBtn = $('#btnSweepBroken');
+    if (sweepBtn) {
+      const deadCount = state.channels.filter(c => Array.isArray(c.urls) && (!c.urls.length || c.urls.every(u => u.ok === false))).length;
+      const brokenAnyCount = deadCount || state.channels.filter(c => Array.isArray(c.urls) && c.urls.some(u => u.ok === false)).length;
+      sweepBtn.hidden = brokenAnyCount === 0;
+      if (brokenAnyCount > 0) {
+        sweepBtn.textContent = deadCount > 0 ? `🧹 Bozukları Süpür (${deadCount})` : `🧹 Kırık Linkleri Temizle (${brokenAnyCount})`;
+      }
+    }
   }
 
   function openChannelMenu(id) {
@@ -2366,34 +2376,181 @@
     $('#chSort').value = state.sortMode || 'default';
     $('#chSort').onchange = () => { state.sortMode = $('#chSort').value; channelRenderLimit = CH_RENDER_BATCH; saveState(); renderChannels(); };
 
+    let testAllRunning = false;
+    let testAllCancel = false;
     $('#btnTestAll').onclick = async () => {
+      if (testAllRunning) {
+        testAllCancel = true;
+        const b = $('#btnTestAll');
+        if (b) { b.disabled = true; b.textContent = 'Durduruluyor…'; }
+        return;
+      }
       if (!state.channels.length) return;
-      toast('Linkler ve çalışan motorlar test ediliyor…');
-      const queue = [...state.channels];
-      const run = async () => {
-        while (queue.length) {
-          const ch = queue.shift();
-          let anyOk = false;
-          for (const u of ch.urls) {
-            const r = await verifyAndPickBestEngine(u.url, u.ua, u.ref);
-            u.ok = r.ok; u.ms = r.ms; u.lastCheck = Date.now();
-            if (r.recommendedUa && !u.ua) u.ua = r.recommendedUa;
-            if (r.ok && r.engine) {
-              u.engine = r.engine;
-              if (!ch.engineLocked) ch.engine = r.engine;
-              anyOk = true;
-            }
-          }
-          if (!anyOk && !ch.engineLocked) ch.engine = 'auto';
-          ch.updatedAt = Date.now();
-          ch.urls.sort((a, b) => (b.ok === true ? 1 : 0) - (a.ok === true ? 1 : 0));
-          renderChannels();
+      testAllRunning = true;
+      testAllCancel = false;
+      const btn = $('#btnTestAll');
+      if (btn) {
+        btn.textContent = '⏹ Testi Durdur';
+        btn.classList.remove('ghost');
+        btn.classList.add('danger');
+      }
+
+      const prog = $('#chUpdateProgress');
+      const bar = prog?.querySelector('.bar');
+      const pTxt = prog?.querySelector('span');
+      const noteEl = $('#chUpdateNote');
+      if (noteEl) noteEl.hidden = true;
+      const setProg = (msg, pct) => {
+        if (prog) {
+          prog.hidden = false;
+          if (bar) bar.style.width = Math.max(4, Math.min(100, pct)) + '%';
+          if (pTxt) pTxt.textContent = msg;
         }
       };
-      await Promise.all([run(), run(), run()]);
-      saveState();
-      toast('✔ Tüm link ve motor kontrolleri bitti');
+
+      const total = state.channels.length;
+      const queue = [...state.channels];
+      const deadSet = new Set();
+      let tested = 0;
+      let removedChannels = 0;
+      let removedLinks = 0;
+      let keptChannels = 0;
+      let pendingFlush = 0;
+
+      const flushDead = () => {
+        if (!deadSet.size && pendingFlush === 0) return;
+        if (deadSet.size) {
+          const next = [];
+          for (const c of state.channels) {
+            if (deadSet.has(c)) {
+              recordTombstone(c);
+              if (state.lastChannelId === c.id) state.lastChannelId = '';
+            } else {
+              next.push(c);
+            }
+          }
+          state.channels = next;
+          deadSet.clear();
+        }
+        pendingFlush = 0;
+        renderChannels();
+      };
+
+      setProg(`0/${total} kanal test ediliyor (çalışmayanlar otomatik silinir)…`, 4);
+      try {
+        const workerCount = Math.min(6, Math.max(1, queue.length));
+        const workers = Array.from({ length: workerCount }, async () => {
+          while (!testAllCancel && queue.length) {
+            const ch = queue.shift();
+            if (!ch) break;
+            const urls = Array.isArray(ch.urls) ? ch.urls : [];
+            const keptUrls = [];
+            let chLinksDropped = 0;
+            let anyOk = false;
+            let interrupted = false;
+
+            for (const u of urls) {
+              if (testAllCancel) { interrupted = true; break; }
+              const r = await verifyAndPickBestEngine(u.url, u.ua, u.ref);
+              u.ok = r.ok;
+              u.ms = r.ms;
+              u.lastCheck = Date.now();
+              if (r.recommendedUa && !u.ua) u.ua = r.recommendedUa;
+              if (r.ok && r.engine) {
+                u.engine = r.engine;
+                if (!ch.engineLocked) ch.engine = r.engine;
+                anyOk = true;
+              }
+              if (r.ok === false) {
+                chLinksDropped++;
+              } else {
+                keptUrls.push(u);
+              }
+            }
+            if (interrupted) continue;
+
+            removedLinks += chLinksDropped;
+            ch.urls = keptUrls;
+            if (!ch.urls.length) {
+              deadSet.add(ch);
+              removedChannels++;
+            } else {
+              if (!anyOk && !ch.engineLocked) ch.engine = 'auto';
+              ch.updatedAt = Date.now();
+              ch.urls.sort((a, b) => (b.ok === true ? 1 : 0) - (a.ok === true ? 1 : 0));
+              keptChannels++;
+            }
+            pendingFlush++;
+            tested++;
+            setProg(
+              `Test: ${tested}/${total} · 🗑️ ${removedChannels} çalışmayan silindi · ✔ ${keptChannels} sağlam`,
+              Math.round((tested / Math.max(1, total)) * 96) + 4
+            );
+            if (pendingFlush >= 6 || deadSet.size >= 3) flushDead();
+          }
+        });
+        await Promise.all(workers);
+        flushDead();
+        saveState();
+        renderChannels();
+        renderSearchResults();
+        const msg = testAllCancel
+          ? `⏹ Test durduruldu: ${removedChannels} çalışmayan kanal süpürüldü (${state.channels.length} kanal kaldı)`
+          : (removedChannels > 0 || removedLinks > 0)
+            ? `🧹 Süpürme bitti: ${removedChannels} çalışmayan kanal ve ${removedLinks} kırık link silindi; ${state.channels.length} sağlam kanal kaldı`
+            : `✔ Tüm kanallar (${state.channels.length}) çalışıyor; bozuk kanal yok`;
+        if (noteEl) {
+          noteEl.hidden = false;
+          noteEl.textContent = msg;
+        }
+        toast(msg);
+      } finally {
+        if (prog) prog.hidden = true;
+        testAllRunning = false;
+        testAllCancel = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🩺 Test Et & Bozukları Sil';
+          btn.classList.remove('danger');
+          btn.classList.add('ghost');
+        }
+      }
     };
+
+    if ($('#btnSweepBroken')) {
+      $('#btnSweepBroken').onclick = () => {
+        if (!state.channels.length) return;
+        let removedChannels = 0;
+        let removedLinks = 0;
+        const next = [];
+        for (const ch of state.channels) {
+          const urls = Array.isArray(ch.urls) ? ch.urls : [];
+          const kept = urls.filter(u => u && u.ok !== false);
+          removedLinks += Math.max(0, urls.length - kept.length);
+          if (!kept.length) {
+            recordTombstone(ch);
+            if (state.lastChannelId === ch.id) state.lastChannelId = '';
+            removedChannels++;
+          } else {
+            if (kept.length !== urls.length) {
+              ch.urls = kept;
+              ch.updatedAt = Date.now();
+            }
+            next.push(ch);
+          }
+        }
+        state.channels = next;
+        saveState();
+        renderChannels();
+        renderSearchResults();
+        const msg = `🧹 Süpürüldü: ${removedChannels} çalışmayan kanal ve ${removedLinks} kırık link silindi (${state.channels.length} kanal kaldı)`;
+        if ($('#chUpdateNote')) {
+          $('#chUpdateNote').hidden = false;
+          $('#chUpdateNote').textContent = msg;
+        }
+        toast(msg);
+      };
+    }
 
     async function updateSavedChannelsWithAi() {
       if (!state.channels.length) return toast('Önce kanallarınıza en az 1 kanal ekleyin');
