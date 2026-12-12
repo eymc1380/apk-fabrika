@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dış TV ekranı gövdesi -->
+    <path
+        android:fillColor="#7c5cff"
+        android:pathData="M24,28 L84,28 Q90,28 90,34 L90,72 Q90,78 84,78 L24,78 Q18,78 18,72 L18,34 Q18,28 24,28 Z" />
+    <!-- İç koyu ekran -->
+    <path
+        android:fillColor="#0e1526"
+        android:pathData="M25,33 L83,33 Q85,33 85,35 L85,71 Q85,73 83,73 L25,73 Q23,73 23,71 L23,35 Q23,33 25,33 Z" />
+    <!-- TV ayağı -->
+    <path
+        android:fillColor="#5b8cff"
+        android:pathData="M43,78 L65,78 L69,84 L39,84 Z" />
+    <!-- Oynat üçgeni -->
+    <path
+        android:fillColor="#22d3ee"
+        android:pathData="M43,43 L68,53 L43,63 Z" />
+    <!-- Sağ üst YZ kıvılcım yıldızı -->
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M73,37 L74.8,41.2 L79,43 L74.8,44.8 L73,49 L71.2,44.8 L67,43 L71.2,41.2 Z" />
+</vector>

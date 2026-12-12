@@ -1,0 +1,18 @@
+{
+  "name": "yz-tv",
+  "version": "1.0.0",
+  "description": "YZ destekli akıllı M3U tarayıcı ve çoklu oynatıcı motorlu Android / Android TV uygulaması",
+  "scripts": {
+    "copy-libs": "node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync('www/lib',{recursive:true});[['node_modules/hls.js/dist/hls.min.js','www/lib/hls.min.js'],['node_modules/shaka-player/dist/shaka-player.compiled.js','www/lib/shaka-player.compiled.js'],['node_modules/dashjs/dist/modern/umd/dash.all.min.js','www/lib/dash.all.min.js'],['node_modules/mpegts.js/dist/mpegts.js','www/lib/mpegts.js']].forEach(([s,d])=>fs.copyFileSync(s,d));\"",
+    "postinstall": "npm run copy-libs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "dashjs": "^5.3.0",
+    "hls.js": "^1.7.5",
+    "mpegts.js": "^1.8.2",
+    "shaka-player": "^5.3.8"
+  }
+}

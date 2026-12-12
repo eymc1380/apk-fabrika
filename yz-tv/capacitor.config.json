@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.yztv",
+  "appName": "YZ TV",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

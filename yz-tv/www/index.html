@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>YZ TV</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand"><span class="logo-dot">YZ</span><span>TV</span></div>
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="channels">📺 Kanallarım</button>
+      <button class="tab" data-tab="search">✨ YZ Ara</button>
+      <button class="tab" data-tab="add">➕ Ekle</button>
+      <button class="tab" data-tab="sources">🗂️ Kaynaklar</button>
+      <button class="tab" data-tab="settings">⚙️ Ayarlar</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- KANALLARIM -->
+    <section class="page active" id="page-channels">
+      <div class="toolbar">
+        <input id="chFilter" type="search" placeholder="Kayıtlı kanallarda filtrele…">
+        <button id="btnTestAll" class="ghost">🩺 Linkleri test et</button>
+      </div>
+      <div class="chips" id="groupChips"></div>
+      <div class="grid" id="channelGrid"></div>
+      <div class="empty" id="channelEmpty">
+        <div class="big">📡</div>
+        <p>Henüz kayıtlı kanal yok.</p>
+        <p class="muted">“YZ Ara” sekmesinde kanal adını yazın; yapay zekâ M3U kaynaklarını tarayıp çalışan linki bulsun ve kaydetsin.</p>
+        <button class="primary" data-goto="search">✨ Kanal ara</button>
+      </div>
+    </section>
+
+    <!-- YZ ARA -->
+    <section class="page" id="page-search">
+      <form class="searchbar" id="searchForm" autocomplete="off">
+        <input id="searchInput" type="search" placeholder="Kanal adı yazın: TRT 1, haber kanalları, belgesel, NASA TV…" enterkeyhint="search">
+        <button class="primary" type="submit">✨ Ara</button>
+      </form>
+      <div class="ai-status" id="aiStatus"></div>
+      <div class="progress" id="searchProgress" hidden><div class="bar"></div><span></span></div>
+      <div class="ai-note" id="aiNote" hidden></div>
+      <div class="results" id="results"></div>
+    </section>
+
+    <!-- EKLE -->
+    <section class="page" id="page-add">
+      <div class="cards2">
+        <div class="card">
+          <h3>Tek kanal ekle</h3>
+          <label>Kanal adı<input id="mName" placeholder="Örn: TRT 1"></label>
+          <label>Yayın linki (m3u8, mpd, ts, mp4, rtmp, rtsp…)<input id="mUrl" placeholder="https://…/playlist.m3u8"></label>
+          <label>Logo (isteğe bağlı)<input id="mLogo" placeholder="https://…/logo.png"></label>
+          <label>Grup (isteğe bağlı)<input id="mGroup" placeholder="Ulusal, Haber, Spor…"></label>
+          <details>
+            <summary>Gelişmiş: User-Agent / Referer</summary>
+            <label>User-Agent<input id="mUa" placeholder="Boş bırakılabilir"></label>
+            <label>Referer<input id="mRef" placeholder="Boş bırakılabilir"></label>
+          </details>
+          <div class="row">
+            <button class="ghost" id="mTest">🩺 Test et</button>
+            <button class="ghost" id="mPlay">▶ Dene</button>
+            <button class="primary" id="mSave">💾 Kaydet</button>
+          </div>
+          <div class="muted small" id="mResult"></div>
+        </div>
+        <div class="card">
+          <h3>M3U listesi içe aktar</h3>
+          <label>M3U adresi<input id="iUrl" placeholder="https://…/liste.m3u"></label>
+          <label>…veya M3U içeriğini yapıştırın<textarea id="iText" rows="5" placeholder="#EXTM3U&#10;#EXTINF:-1 tvg-logo=&quot;…&quot; group-title=&quot;Haber&quot;,Kanal Adı&#10;https://…/index.m3u8"></textarea></label>
+          <div class="row">
+            <button class="ghost" id="iParse">📄 Listeyi oku</button>
+            <button class="ghost" id="iAsSource">🗂️ Kaynak olarak ekle</button>
+          </div>
+          <div id="importBox" hidden>
+            <div class="row between">
+              <input id="iFilter" type="search" placeholder="Listede filtrele…">
+              <button class="ghost" id="iSelAll">Tümünü seç</button>
+            </div>
+            <div class="import-list" id="importList"></div>
+            <button class="primary wide" id="iImport">💾 Seçilenleri kaydet</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KAYNAKLAR -->
+    <section class="page" id="page-sources">
+      <div class="card">
+        <h3>Taranacak M3U kaynakları</h3>
+        <p class="muted small">YZ araması yalnızca burada açık olan listelerde arama yapar. Hazır gelenler, herkese açık ve yasal olarak paylaşılan listelerdir (iptv-org, Free-TV). Kendi listelerinizi de ekleyebilirsiniz.</p>
+        <div id="sourceList"></div>
+        <div class="row">
+          <input id="sName" placeholder="Kaynak adı">
+          <input id="sUrl" placeholder="https://…/liste.m3u" class="grow">
+          <button class="primary" id="sAdd">➕ Ekle</button>
+        </div>
+        <div class="row">
+          <button class="ghost" id="sRefresh">🔄 Tümünü şimdi güncelle</button>
+          <span class="muted small" id="sInfo"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- AYARLAR -->
+    <section class="page" id="page-settings">
+      <div class="cards2">
+        <div class="card">
+          <h3>Yapay zekâ</h3>
+          <p class="muted small">Anahtar yoksa uygulama yerel akıllı aramayı kullanır (bulanık eşleştirme, Türkçe karakter ve eş anlamlı desteği). Gemini API anahtarı girerseniz YZ, kanalın farklı adlarını tahmin eder ve sonuçları niyetinize göre sıralar.</p>
+          <label>Gemini API anahtarı<input id="setKey" type="password" placeholder="AIza…"></label>
+          <label>Model<input id="setModel" list="geminiModels" placeholder="gemini-2.5-flash"></label>
+          <datalist id="geminiModels">
+            <option value="gemini-2.5-flash">
+            <option value="gemini-flash-latest">
+            <option value="gemini-2.5-pro">
+            <option value="gemini-2.0-flash">
+          </datalist>
+          <div class="row">
+            <button class="ghost" id="setTestAi">🧪 YZ'yi test et</button>
+            <button class="ghost" id="setGetKey">🔑 Ücretsiz anahtar al</button>
+          </div>
+          <div class="muted small" id="aiTestResult"></div>
+        </div>
+        <div class="card">
+          <h3>Oynatma ve arama</h3>
+          <label>Varsayılan oynatıcı motoru
+            <select id="setEngine"></select>
+          </label>
+          <label>Öncelikli ülke (ISO kodu)<input id="setCountry" maxlength="2" placeholder="TR"></label>
+          <label class="check"><input type="checkbox" id="setAutoSave"> Bulunan en iyi kanalı otomatik kaydet</label>
+          <label class="check"><input type="checkbox" id="setAutoTest"> Arama sonuçlarındaki linkleri otomatik test et</label>
+          <label>Test edilecek link sayısı<input id="setTestCount" type="number" min="3" max="40"></label>
+        </div>
+        <div class="card">
+          <h3>Yedekleme</h3>
+          <div class="row wrap">
+            <button class="ghost" id="bExport">📤 Yedeği göster</button>
+            <button class="ghost" id="bExportM3u">📺 M3U olarak dışa aktar</button>
+            <button class="ghost" id="bImport">📥 Yedekten geri yükle</button>
+          </div>
+          <textarea id="backupText" rows="6" placeholder="Yedek JSON / M3U burada görünür veya geri yüklemek için buraya yapıştırın" hidden></textarea>
+          <div class="row" id="backupActions" hidden>
+            <button class="ghost" id="bCopy">📋 Kopyala</button>
+            <button class="primary" id="bApply">✔ Geri yükle</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Desteklenen oynatıcı motorları</h3>
+          <ul class="engines" id="engineInfo"></ul>
+          <p class="muted small" id="versionInfo"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Web oynatıcı -->
+<div id="player" hidden>
+  <video id="video" playsinline controls autoplay></video>
+  <div class="player-bar" id="playerBar">
+    <button id="pClose" class="ghost">✕</button>
+    <div class="p-title" id="pTitle"></div>
+    <select id="pEngine"></select>
+    <button id="pPrev" class="ghost">▲</button>
+    <button id="pNext" class="ghost">▼</button>
+  </div>
+  <div class="p-msg" id="pMsg"></div>
+</div>
+
+<!-- Modal -->
+<div id="modal" hidden><div class="modal-box" id="modalBox"></div></div>
+<div id="toast"></div>
+
+<script src="lib/hls.min.js"></script>
+<script src="lib/shaka-player.compiled.js"></script>
+<script src="lib/dash.all.min.js"></script>
+<script src="lib/mpegts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
