@@ -90,7 +90,9 @@ public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_URL_INDEX = "url_index";
     public static final String EXTRA_SWITCH_ENGINE = "switch_engine";
     public static final String EXTRA_SAVED_ENGINE = "saved_engine";
-    private static final String UA_DEFAULT = "VLC/3.0.20 LibVLC/3.0.20";
+    private static final String UA_BROWSER =
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    private static final String UA_VLC = "VLC/3.0.20 LibVLC/3.0.20";
 
     private static final String[] ENGINE_IDS = { "native", "hls", "shaka", "dash", "mpegts", "html5", "external" };
     private static final String[] ENGINE_NAMES = {
@@ -123,6 +125,7 @@ public class PlayerActivity extends AppCompatActivity {
     private int chIndex = 0;
     private int streamIndex = 0;
     private boolean retriedOnce = false;
+    private boolean retriedWithAltUa = false;
     private boolean forcedHls = false;
     private int resizeIdx = 0;
     private String savedChannelIdResult = "";
@@ -535,6 +538,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (ch.streams.size() < 2) return;
         streamIndex = (streamIndex + 1) % ch.streams.size();
         retriedOnce = false;
+        retriedWithAltUa = false;
         forcedHls = false;
         playCurrent();
     }
@@ -784,6 +788,7 @@ public class PlayerActivity extends AppCompatActivity {
         chIndex = idx;
         streamIndex = 0;
         retriedOnce = false;
+        retriedWithAltUa = false;
         forcedHls = false;
         clearSpeechQueue();
         subBanner.setVisibility(View.GONE);
@@ -809,8 +814,9 @@ public class PlayerActivity extends AppCompatActivity {
                 headers.put("Origin", r.getScheme() + "://" + r.getHost());
             } catch (Exception ignored) { }
         }
+        String effectiveUa = (s.ua != null && !s.ua.isEmpty()) ? s.ua : (retriedWithAltUa ? UA_VLC : UA_BROWSER);
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-            .setUserAgent(s.ua != null && !s.ua.isEmpty() ? s.ua : UA_DEFAULT)
+            .setUserAgent(effectiveUa)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(12000)
             .setReadTimeoutMs(20000)
@@ -848,11 +854,19 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         Channel ch = channels.get(chIndex);
-        String url = ch.streams.get(streamIndex).url.toLowerCase();
+        Stream cur = ch.streams.get(streamIndex);
+        String url = cur.url.toLowerCase();
+        boolean hasCustomUa = cur.ua != null && !cur.ua.isEmpty();
         boolean looksHls = url.contains(".m3u8") || url.contains("/hls/");
         boolean isHttp = url.startsWith("http");
+        if (!retriedWithAltUa && !hasCustomUa && isHttp) {
+            retriedWithAltUa = true;
+            playCurrent();
+            return;
+        }
         if (!forcedHls && !looksHls && isHttp) {
             forcedHls = true;
+            retriedWithAltUa = false;
             playCurrent();
             return;
         }
@@ -860,19 +874,20 @@ public class PlayerActivity extends AppCompatActivity {
             retriedOnce = true;
             showOverlay(ch.name + "\nYeniden bağlanılıyor…");
             ui.postDelayed(() -> {
-                if (exo != null) playCurrent();
+                if (exo != null && !destroyed) playCurrent();
             }, 900);
             return;
         }
         if (streamIndex + 1 < ch.streams.size()) {
             streamIndex++;
             retriedOnce = false;
+            retriedWithAltUa = false;
             forcedHls = false;
             playCurrent();
             return;
         }
         showOverlay(ch.name + "\nAçılamadı: " + e.getErrorCodeName()
-            + "\nYukarı/Aşağı ile kanal değiştirin veya geri dönüp başka motor deneyin.");
+            + "\nYukarı/Aşağı kanal değiştirin veya üstten 🎬 Motor ile başka oynatıcı deneyin.");
         ui.removeCallbacks(hideOverlay);
     }
 

@@ -27,12 +27,16 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import org.json.JSONObject;
 
@@ -43,7 +47,8 @@ import org.json.JSONObject;
  */
 public class MainActivity extends BridgeActivity {
     private static final String UA_DEFAULT =
-        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 YZTV/1.0";
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    private static final String UA_VLC = "VLC/3.0.20 LibVLC/3.0.20";
 
     private final ExecutorService net = Executors.newFixedThreadPool(8);
     private final Map<String, String> results = new ConcurrentHashMap<>();
@@ -100,7 +105,7 @@ public class MainActivity extends BridgeActivity {
             net.execute(() -> deliver(reqId, http("POST", url, headersJson, body, 60000, -1)));
         }
 
-        /** Akışın gerçekten yanıt verip vermediğini kontrol eder (HTTP için ilk 4 KB, RTSP/RTMP için TCP port testi). */
+        /** Akışın gerçekten yanıt verip vermediğini kontrol eder (HLS alt listesi/segmenti dahil). */
         @JavascriptInterface
         public void probe(final String reqId, final String url, final String headersJson) {
             net.execute(() -> {
@@ -110,7 +115,7 @@ public class MainActivity extends BridgeActivity {
                     || lower.startsWith("mms://")) {
                     deliver(reqId, tcpProbe(url));
                 } else {
-                    deliver(reqId, http("GET", url, headersJson, null, 9000, 4096));
+                    deliver(reqId, probeHttp(url, headersJson));
                 }
             });
         }
@@ -307,13 +312,149 @@ public class MainActivity extends BridgeActivity {
         return res.toString();
     }
 
+    /** HLS alt liste / segment doğrulaması ve Chrome/VLC User-Agent geri dönüşü ile akışı test eder. */
+    private String probeHttp(String urlStr, String headersJson) {
+        try {
+            JSONObject hdrs = (headersJson == null || headersJson.isEmpty()) ? new JSONObject() : new JSONObject(headersJson);
+            boolean hasCustomUa = hdrs.has("User-Agent") && !hdrs.optString("User-Agent", "").trim().isEmpty();
+            String usedUa = "";
+
+            JSONObject r = httpJson("GET", urlStr, hdrs, null, 8500, 16384);
+            int st = r.optInt("status", 0);
+            if ((st == 400 || st == 401 || st == 403) && !hasCustomUa) {
+                JSONObject vlcHdrs = new JSONObject(hdrs.toString());
+                vlcHdrs.put("User-Agent", UA_VLC);
+                JSONObject r2 = httpJson("GET", urlStr, vlcHdrs, null, 8500, 16384);
+                int st2 = r2.optInt("status", 0);
+                if (st2 >= 200 && st2 < 400) {
+                    r = r2;
+                    hdrs = vlcHdrs;
+                    usedUa = UA_VLC;
+                    st = st2;
+                }
+            }
+
+            if (st >= 200 && st < 400) {
+                if (!usedUa.isEmpty()) r.put("recommendedUa", usedUa);
+                String body = r.optString("body", "");
+                String trimmed = body.trim();
+                String finalUrl = r.optString("finalUrl", urlStr);
+                if (trimmed.startsWith("#EXTM3U")) {
+                    List<String> children = extractHlsUris(body, finalUrl, 3);
+                    if (children.isEmpty()) {
+                        r.put("chainOk", false);
+                        r.put("chainError", "Boş HLS çalma listesi");
+                    } else {
+                        boolean chainOk = false;
+                        boolean allCors = r.optBoolean("cors", false);
+                        String lastErr = "";
+                        int tries = Math.min(2, children.size());
+                        for (int i = 0; i < tries; i++) {
+                            String childUrl = children.get(i);
+                            JSONObject chRes = httpJson("GET", childUrl, hdrs, null, 7000, 16384);
+                            int chSt = chRes.optInt("status", 0);
+                            if ((chSt == 401 || chSt == 403) && !hasCustomUa && usedUa.isEmpty()) {
+                                JSONObject vlcHdrs = new JSONObject(hdrs.toString());
+                                vlcHdrs.put("User-Agent", UA_VLC);
+                                JSONObject chAlt = httpJson("GET", childUrl, vlcHdrs, null, 7000, 16384);
+                                if (chAlt.optInt("status", 0) >= 200 && chAlt.optInt("status", 0) < 400) {
+                                    chRes = chAlt;
+                                    hdrs = vlcHdrs;
+                                    usedUa = UA_VLC;
+                                    r.put("recommendedUa", usedUa);
+                                    chSt = chRes.optInt("status", 0);
+                                }
+                            }
+                            String chCt = chRes.optString("contentType", "").toLowerCase(Locale.US);
+                            String chBody = chRes.optString("body", "");
+                            if (chSt >= 200 && chSt < 400 && !chCt.contains("text/html") && !looksLikeHtmlOrJson(chBody)) {
+                                if (chBody.trim().startsWith("#EXTM3U")) {
+                                    List<String> segs = extractHlsUris(chBody, chRes.optString("finalUrl", childUrl), 2);
+                                    if (segs.isEmpty()) {
+                                        lastErr = "Alt HLS listesi boş";
+                                    } else {
+                                        JSONObject segRes = httpJson("GET", segs.get(0), hdrs, null, 6000, 512);
+                                        int segSt = segRes.optInt("status", 0);
+                                        String segCt = segRes.optString("contentType", "").toLowerCase(Locale.US);
+                                        String segBody = segRes.optString("body", "");
+                                        if (segSt >= 200 && segSt < 400 && segRes.optInt("byteLen", 0) > 0
+                                            && !segCt.contains("text/html") && !looksLikeHtmlOrJson(segBody)) {
+                                            chainOk = true;
+                                            allCors = allCors && chRes.optBoolean("cors", false) && segRes.optBoolean("cors", false);
+                                            break;
+                                        }
+                                        lastErr = segSt > 0 ? ("Segment HTTP " + segSt) : segRes.optString("error", "Segment erişilemiyor");
+                                    }
+                                } else if (chRes.optInt("byteLen", 0) > 0) {
+                                    chainOk = true;
+                                    allCors = allCors && chRes.optBoolean("cors", false);
+                                    break;
+                                } else {
+                                    lastErr = "Boş akış segmenti";
+                                }
+                            } else {
+                                lastErr = chSt > 0 ? ("Alt akış HTTP " + chSt) : chRes.optString("error", "Alt akış erişilemiyor");
+                            }
+                        }
+                        r.put("chainOk", chainOk);
+                        r.put("cors", chainOk && allCors);
+                        if (!chainOk && !lastErr.isEmpty()) r.put("chainError", lastErr);
+                    }
+                }
+            }
+            return r.toString();
+        } catch (Exception e) {
+            return http("GET", urlStr, headersJson, null, 8500, 16384);
+        }
+    }
+
+    private static List<String> extractHlsUris(String m3uBody, String baseUrl, int limit) {
+        List<String> out = new ArrayList<>();
+        if (m3uBody == null || m3uBody.isEmpty()) return out;
+        String mapUri = null;
+        String[] lines = m3uBody.split("\\r?\\n");
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            if (line.startsWith("#EXT-X-MAP:") && mapUri == null) {
+                Matcher m = Pattern.compile("URI=\"([^\"]+)\"").matcher(line);
+                if (m.find()) {
+                    try { mapUri = new URL(new URL(baseUrl), m.group(1).trim()).toString(); } catch (Exception ignored) { }
+                }
+                continue;
+            }
+            if (line.startsWith("#")) continue;
+            try {
+                out.add(new URL(new URL(baseUrl), line).toString());
+                if (out.size() >= limit) break;
+            } catch (Exception ignored) { }
+        }
+        if (out.isEmpty() && mapUri != null) out.add(mapUri);
+        return out;
+    }
+
+    private static boolean looksLikeHtmlOrJson(String s) {
+        if (s == null) return false;
+        String t = s.trim().toLowerCase(Locale.US);
+        return t.startsWith("<!doctype") || t.startsWith("<html") || t.startsWith("{") || t.startsWith("[");
+    }
+
     /** Yönlendirmeleri (http↔https dahil) takip eden basit HTTP istemcisi. Sonucu JSON döndürür. */
     private String http(String method, String urlStr, String headersJson, String body, int timeout, int maxBytes) {
+        try {
+            JSONObject headers = (headersJson == null || headersJson.isEmpty()) ? new JSONObject() : new JSONObject(headersJson);
+            return httpJson(method, urlStr, headers, body, timeout, maxBytes).toString();
+        } catch (Exception e) {
+            return httpJson(method, urlStr, new JSONObject(), body, timeout, maxBytes).toString();
+        }
+    }
+
+    private JSONObject httpJson(String method, String urlStr, JSONObject headers, String body, int timeout, int maxBytes) {
         JSONObject res = new JSONObject();
         long t0 = System.currentTimeMillis();
         HttpURLConnection c = null;
         try {
-            JSONObject headers = (headersJson == null || headersJson.isEmpty()) ? new JSONObject() : new JSONObject(headersJson);
+            if (headers == null) headers = new JSONObject();
             String current = urlStr;
             int status = 0;
             for (int hop = 0; hop < 8; hop++) {
@@ -325,6 +466,7 @@ public class MainActivity extends BridgeActivity {
                 c.setRequestProperty("User-Agent", UA_DEFAULT);
                 c.setRequestProperty("Accept", "*/*");
                 c.setRequestProperty("Accept-Encoding", "gzip");
+                if (maxBytes > 0) c.setRequestProperty("Connection", "close");
                 Iterator<String> keys = headers.keys();
                 while (keys.hasNext()) {
                     String k = keys.next();
@@ -348,9 +490,11 @@ public class MainActivity extends BridgeActivity {
             }
             InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
             String text = "";
+            int byteLen = 0;
             if (in != null) {
                 if ("gzip".equalsIgnoreCase(c.getContentEncoding())) in = new GZIPInputStream(in);
                 byte[] data = readAll(in, maxBytes);
+                byteLen = data.length;
                 try { in.close(); } catch (Exception ignored) { }
                 text = new String(data, StandardCharsets.UTF_8);
             }
@@ -359,6 +503,7 @@ public class MainActivity extends BridgeActivity {
             res.put("finalUrl", current);
             res.put("contentType", c.getContentType() == null ? "" : c.getContentType());
             res.put("cors", acao != null && !acao.trim().isEmpty());
+            res.put("byteLen", byteLen);
             res.put("body", text);
         } catch (Exception e) {
             try {
@@ -369,7 +514,7 @@ public class MainActivity extends BridgeActivity {
             if (c != null) c.disconnect();
         }
         try { res.put("ms", System.currentTimeMillis() - t0); } catch (Exception ignored) { }
-        return res.toString();
+        return res;
     }
 
     private static byte[] readAll(InputStream in, int maxBytes) throws Exception {

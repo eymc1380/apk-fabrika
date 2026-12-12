@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.4.0';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -190,17 +190,27 @@
     if (kind === 'dash') return ['dash', 'shaka', 'html5'];
     if (kind === 'ss') return ['shaka', 'html5'];
     if (kind === 'mpegts' || kind === 'flv') return ['mpegts', 'html5'];
-    if (kind === 'media') return ['html5', 'hls'];
+    if (kind === 'media') return ['html5', 'hls', 'mpegts'];
     if (kind === 'rtsp' || kind === 'rtmp') return [];
+    if (kind === 'unknown') return ['hls', 'mpegts', 'shaka', 'html5'];
     return ['hls', 'shaka', 'html5'];
   }
 
   function suggestEngineFromProbe(kind, corsOk, hasCustomHeaders) {
     if (kind === 'rtsp' || kind === 'rtmp') return 'native';
-    if (HAS_NATIVE && (!corsOk || hasCustomHeaders)) return 'native';
+    if (HAS_NATIVE) return 'native';
     const web = candidateWebEngines(kind);
     if (web.length) return web[0];
-    return HAS_NATIVE ? 'native' : 'html5';
+    return 'html5';
+  }
+
+  function looksLikeNonStreamBody(body, kind) {
+    const t = (body || '').trim().toLowerCase();
+    if (!t) return false;
+    if (t.startsWith('<!doctype') || t.startsWith('<html') || t.startsWith('<head') || t.startsWith('<body')) return true;
+    if (t.startsWith('{') || t.startsWith('[')) return true;
+    if (t.startsWith('<') && kind !== 'dash' && kind !== 'ss') return true;
+    return false;
   }
 
   async function probeStream(url, ua = '', ref = '') {
@@ -220,17 +230,27 @@
       if (r.status < 200 || r.status >= 400) return { ok: false, reason: 'HTTP ' + r.status, ms: r.ms || 0, kind: 'unknown', engine: '' };
       const ct = (r.contentType || '').toLowerCase();
       const body = (r.body || '').trim();
-      const head = body.slice(0, 400).toLowerCase();
-      if (ct.includes('text/html') || head.startsWith('<!doctype') || head.startsWith('<html')) {
-        return { ok: false, reason: 'HTML sayfası döndü (yayın değil)', ms: r.ms || 0, kind: 'html', engine: '' };
-      }
       const kind = detectStreamKind(r.finalUrl || url, ct, r.body || '');
-      const valid = kind !== 'unknown' || ct.includes('octet-stream') || body.length > 0;
+      if (ct.includes('text/html') || looksLikeNonStreamBody(body, kind)) {
+        return { ok: false, reason: 'Yayın dışı yanıt (HTML/JSON/Metin)', ms: r.ms || 0, kind: 'html', engine: '' };
+      }
+      if (r.chainOk === false) {
+        return { ok: false, reason: r.chainError || 'Alt akış / segment erişilemiyor', ms: r.ms || 0, kind: kind === 'unknown' ? 'hls' : kind, engine: '' };
+      }
+      const valid = kind !== 'unknown' || ct.includes('octet-stream') || ct.includes('mp2t');
       if (valid) {
         const eng = suggestEngineFromProbe(kind, !!r.cors, !!(ua || ref));
-        return { ok: true, reason: 'Canlı akış doğrulandı', ms: r.ms || 0, kind, cors: !!r.cors, engine: eng };
+        return {
+          ok: true,
+          reason: 'Canlı akış doğrulandı',
+          ms: r.ms || 0,
+          kind,
+          cors: !!r.cors,
+          recommendedUa: r.recommendedUa || '',
+          engine: eng
+        };
       }
-      return { ok: false, reason: 'Boş yanıt', ms: r.ms || 0, kind: 'unknown', engine: '' };
+      return { ok: false, reason: 'Geçerli akış formatı değil', ms: r.ms || 0, kind: 'unknown', engine: '' };
     }
 
     if (/^(rtsp|rtmp|rtmps|mms):\/\//i.test(lower)) {
@@ -245,20 +265,36 @@
       const ms = Math.round(performance.now() - t0);
       if (!r.ok) return { ok: false, reason: 'HTTP ' + r.status, ms, kind: 'unknown', engine: '' };
       const ct = (r.headers.get('content-type') || '').toLowerCase();
-      const txt = ct.includes('video/') || ct.includes('octet-stream') ? '' : (await r.text()).slice(0, 800);
-      if (ct.includes('text/html') || txt.trim().toLowerCase().startsWith('<html') || txt.trim().toLowerCase().startsWith('<!doctype')) {
-        return { ok: false, reason: 'HTML döndü', ms, kind: 'html', engine: '' };
-      }
+      const txt = ct.includes('video/') || ct.includes('octet-stream') || ct.includes('mp2t') ? '' : (await r.text()).slice(0, 4096);
       const kind = detectStreamKind(r.url || url, ct, txt);
-      return { ok: true, reason: 'Doğrulandı', ms, kind, cors: true, engine: suggestEngineFromProbe(kind, true, false) };
+      if (ct.includes('text/html') || looksLikeNonStreamBody(txt, kind)) {
+        return { ok: false, reason: 'Yayın dışı yanıt (HTML/JSON/Metin)', ms, kind: 'html', engine: '' };
+      }
+      if (txt.trim().startsWith('#EXTM3U')) {
+        const childLine = txt.split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith('#'));
+        if (!childLine) return { ok: false, reason: 'Boş HLS çalma listesi', ms, kind: 'hls', engine: '' };
+        try {
+          const childUrl = new URL(childLine, r.url || url).href;
+          const c2 = new AbortController();
+          const tm2 = setTimeout(() => c2.abort(), 4500);
+          const cr = await fetch(childUrl, { signal: c2.signal });
+          clearTimeout(tm2);
+          if (!cr.ok) return { ok: false, reason: 'Alt akış HTTP ' + cr.status, ms, kind: 'hls', engine: '' };
+        } catch {
+          /* Çapraz alan alt akış hatası canlı oynatmada yakalanır */
+        }
+      }
+      const valid = kind !== 'unknown' || ct.includes('octet-stream') || ct.includes('mp2t');
+      if (!valid) return { ok: false, reason: 'Geçerli akış formatı değil', ms, kind: 'unknown', engine: '' };
+      return { ok: true, reason: 'Akış erişilebilir', ms, kind, cors: true, engine: suggestEngineFromProbe(kind, true, false) };
     } catch {
       const kind = detectStreamKind(url);
       return { ok: null, reason: 'Tarayıcı CORS (APK test eder)', ms: Math.round(performance.now() - t0), kind, cors: false, engine: HAS_NATIVE ? 'native' : suggestEngineFromProbe(kind, false, false) };
     }
   }
 
-  /** Verilen motorla akışın gerçekten çözülüp oynayabildiğini kısa süre test eder. */
-  function probeWebPlayback(url, engineId, timeoutMs = 4000) {
+  /** Verilen motorla akışın gerçekten segment yükleyip kare/ses çözebildiğini test eder. */
+  function probeWebPlayback(url, engineId, timeoutMs = 5500) {
     return new Promise((resolve) => {
       if (!url || engineId === 'native' || engineId === 'external') {
         return resolve({ ok: false, engine: engineId });
@@ -266,7 +302,7 @@
       const v = document.createElement('video');
       v.muted = true;
       v.playsInline = true;
-      v.preload = 'metadata';
+      v.preload = 'auto';
 
       let settled = false;
       let instCleanup = null;
@@ -274,18 +310,28 @@
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        v.onloadeddata = null;
+        v.oncanplay = null;
+        v.onplaying = null;
+        v.onerror = null;
         if (instCleanup) { try { instCleanup(); } catch { /* yoksay */ } }
         try { v.pause(); v.removeAttribute('src'); v.load(); } catch { /* yoksay */ }
         resolve({ ok, engine: engineId });
       };
       const timer = setTimeout(() => done(false), timeoutMs);
 
+      const onDecodedReady = () => { if (!v.error) done(true); };
+      v.onloadeddata = onDecodedReady;
+      v.oncanplay = onDecodedReady;
+      v.onplaying = onDecodedReady;
+      v.onerror = () => done(false);
+
       try {
         if (engineId === 'hls') {
           if (typeof Hls === 'undefined' || !Hls.isSupported()) return done(false);
-          const hls = new Hls({ enableWorker: true });
+          const hls = new Hls({ enableWorker: false, lowLatencyMode: true, manifestLoadingMaxRetry: 1, fragLoadingMaxRetry: 1 });
           instCleanup = () => hls.destroy();
-          hls.on(Hls.Events.MANIFEST_PARSED, () => done(true));
+          hls.on(Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); });
           hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) done(false); });
           hls.loadSource(url);
           hls.attachMedia(v);
@@ -295,26 +341,31 @@
           const sp = new shaka.Player();
           instCleanup = () => sp.destroy();
           sp.addEventListener('error', () => done(false));
-          sp.attach(v).then(() => sp.load(url)).then(() => done(true)).catch(() => done(false));
+          sp.attach(v)
+            .then(() => sp.load(url))
+            .then(() => {
+              v.play().catch(() => {});
+              if (v.readyState >= 2 && !v.error) done(true);
+            })
+            .catch(() => done(false));
         } else if (engineId === 'dash') {
           if (typeof dashjs === 'undefined') return done(false);
           const dp = dashjs.MediaPlayer().create();
           instCleanup = () => dp.destroy();
-          dp.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => done(true));
+          dp.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => { v.play().catch(() => {}); });
           dp.on(dashjs.MediaPlayer.events.ERROR, () => done(false));
-          dp.initialize(v, url, false);
+          dp.initialize(v, url, true);
         } else if (engineId === 'mpegts') {
           if (typeof mpegts === 'undefined' || !mpegts.isSupported()) return done(false);
           const mp = mpegts.createPlayer({ type: /\.flv(\?|$)/i.test(url) ? 'flv' : 'mpegts', isLive: true, url });
           instCleanup = () => { mp.unload(); mp.detachMediaElement(); mp.destroy(); };
-          mp.on(mpegts.Events.MEDIA_INFO, () => done(true));
           mp.on(mpegts.Events.ERROR, () => done(false));
           mp.attachMediaElement(v);
           mp.load();
+          Promise.resolve(mp.play()).catch(() => {});
         } else {
-          v.onloadedmetadata = () => done(true);
-          v.onerror = () => done(false);
           v.src = url;
+          v.play().catch(() => {});
         }
       } catch {
         done(false);
@@ -322,24 +373,25 @@
     });
   }
 
-  /** Tek bir linki tam test eder ve çalışan motoru bularak döndürür. */
+  /** Tek bir linki tam test eder ve gerçekten oynatan motoru bularak döndürür. */
   async function verifyAndPickBestEngine(url, ua = '', ref = '', existingProbe = null) {
     const p = existingProbe || await probeStream(url, ua, ref);
     if (p.ok === false) return { ...p, engine: '' };
 
     const kind = p.kind || detectStreamKind(url);
-    const webList = candidateWebEngines(kind);
+    if (HAS_NATIVE) {
+      return { ...p, ok: true, engine: 'native', verified: true };
+    }
+    if (p.ok === null) {
+      return { ...p, engine: candidateWebEngines(kind)[0] || 'html5' };
+    }
 
-    if ((!HAS_NATIVE || (p.cors && !ua && !ref)) && webList.length) {
-      for (const eng of webList) {
-        const res = await probeWebPlayback(url, eng, 3800);
-        if (res.ok) return { ...p, ok: true, engine: eng };
-      }
+    const webList = candidateWebEngines(kind);
+    for (const eng of webList) {
+      const res = await probeWebPlayback(url, eng, 5000);
+      if (res.ok) return { ...p, ok: true, reason: 'Canlı oynatma doğrulandı', engine: eng, verified: true };
     }
-    if (HAS_NATIVE && (p.ok === true || kind === 'rtsp' || kind === 'rtmp')) {
-      return { ...p, engine: 'native' };
-    }
-    return { ...p, engine: p.engine || (webList[0] || (HAS_NATIVE ? 'native' : 'html5')) };
+    return { ...p, ok: false, reason: 'Web oynatıcı akışı çözemedi (CORS / Codec)', engine: '' };
   }
 
   // ---------------- Kalıcı Depolama ----------------
@@ -397,8 +449,25 @@
         if (parsed.sortMode) state.sortMode = parsed.sortMode;
         if (parsed.lastChannelId) state.lastChannelId = parsed.lastChannelId;
         if (Array.isArray(parsed.history)) state.history = parsed.history;
+        if (HAS_NATIVE && (!parsed.schemaVersion || parsed.schemaVersion < 2)) {
+          state.channels.forEach(ch => {
+            if (!ch.engineLocked && ch.engine && ch.engine !== 'auto' && ch.engine !== 'external') {
+              ch.engine = 'native';
+            }
+            if (Array.isArray(ch.urls)) {
+              ch.urls.forEach(u => {
+                if (!ch.engineLocked && u.engine && u.engine !== 'auto' && u.engine !== 'external') {
+                  u.engine = 'native';
+                }
+              });
+            }
+          });
+          state.schemaVersion = 2;
+          saveState();
+        }
       } catch { /* yoksay */ }
     }
+    state.schemaVersion = 2;
     if (HAS_NATIVE) {
       const rawCache = window.YZNative.readFile('yztv_cache.json');
       if (rawCache) {
@@ -825,7 +894,11 @@
           const item = queue.shift();
           item.probe = { testing: true };
           renderSearchResults();
-          item.probe = await probeStream(item.u, item.ua, item.ref);
+          let pr = await probeStream(item.u, item.ua, item.ref);
+          if (!HAS_NATIVE && pr.ok === true) {
+            pr = await verifyAndPickBestEngine(item.u, item.ua, item.ref, pr);
+          }
+          item.probe = pr;
           done++;
           setProg(`Linkler & motorlar test ediliyor (${done}/${limit})…`, 60 + Math.round((done / limit) * 35));
           renderSearchResults();
@@ -905,7 +978,7 @@
     const cleanTarget = cleanChannelName(cand.n);
     const makeUrlObj = (c) => ({
       url: c.u,
-      ua: c.ua || '',
+      ua: c.ua || c.probe?.recommendedUa || '',
       ref: c.ref || '',
       ok: c.probe ? c.probe.ok : null,
       ms: c.probe ? c.probe.ms : 0,
@@ -921,7 +994,9 @@
 
     if (existing) {
       if (!existing.logo && cand.l) existing.logo = cand.l;
-      if (!existing.engine && candEngine) existing.engine = candEngine;
+      if ((!existing.engine || (!existing.engineLocked && cand.probe?.ok === true)) && candEngine) {
+        existing.engine = candEngine;
+      }
       for (const item of [cand, ...extraBackups]) {
         if (!existing.urls.some(u => u.url === item.u)) {
           const uo = makeUrlObj(item);
@@ -970,8 +1045,9 @@
       renderResumeBar();
     }
     const settingEng = state.settings.engine || 'auto';
-    const savedEng = (ch.engine && ch.engine !== 'auto') ? ch.engine : '';
-    const chosen = forcedEngine || (settingEng !== 'auto' ? settingEng : (savedEng || 'auto'));
+    const savedUrlEng = (ch.urls[0]?.engine && ch.urls[0].engine !== 'auto') ? ch.urls[0].engine : '';
+    const savedChEng = (ch.engine && ch.engine !== 'auto') ? ch.engine : '';
+    const chosen = forcedEngine || (settingEng !== 'auto' ? settingEng : (savedChEng || savedUrlEng || 'auto'));
     const firstUrl = ch.urls[0]?.url || '';
 
     if (chosen === 'external') {
@@ -989,13 +1065,14 @@
       if (chosen === 'native') toast('Media3 yalnızca Android APK üzerinde çalışır; web motoruna geçiliyor.');
     }
 
-    openWebPlayer(list, index, forcedEngine || 'auto', 0, chosen === 'auto' ? null : chosen);
+    const reqMode = forcedEngine || (settingEng !== 'auto' ? settingEng : 'auto');
+    openWebPlayer(list, index, reqMode, 0, chosen === 'auto' ? null : chosen);
   }
 
   window.onYZPlayerAction = (channelId, urlIndex, switchEngine, savedEngine) => {
     const ch = channelId ? state.channels.find(c => c.id === channelId) : null;
     if (savedEngine && ch) {
-      rememberWorkingEngine(ch, urlIndex || 0, savedEngine, true);
+      rememberWorkingEngine(ch, urlIndex || 0, savedEngine, true, true);
       toast(`💾 ${ch.name}: ${ENGINE_SHORT[savedEngine] || savedEngine} kaydedildi`);
     }
     if (switchEngine && ch) {
@@ -1007,10 +1084,15 @@
   };
 
   function destroyWebEngine() {
-    if (activePlayer && typeof activePlayer.cleanup === 'function') {
-      try { activePlayer.cleanup(); } catch { /* yoksay */ }
+    if (activePlayer) {
+      activePlayer.disposed = true;
+      clearTimeout(activePlayer.stallTimer);
+      if (typeof activePlayer.cleanup === 'function') {
+        try { activePlayer.cleanup(); } catch { /* yoksay */ }
+      }
     }
     const v = $('#video');
+    v.oncanplay = null;
     v.onplaying = null;
     v.onerror = null;
     v.pause();
@@ -1020,13 +1102,17 @@
     $('#pSubs').hidden = true;
   }
 
-  function rememberWorkingEngine(ch, urlIndex, engineId, forceSave = false) {
+  function rememberWorkingEngine(ch, urlIndex, engineId, forceSave = false, lock = false) {
     if (!ch || !ch.id) return;
     const saved = state.channels.find(c => c.id === ch.id);
     if (!saved) return;
     let changed = false;
     if ((forceSave || !saved.engine || saved.engine === 'auto') && saved.engine !== engineId) {
       saved.engine = engineId;
+      changed = true;
+    }
+    if (lock && !saved.engineLocked) {
+      saved.engineLocked = true;
       changed = true;
     }
     if (saved.urls[urlIndex] && (forceSave || !saved.urls[urlIndex].engine) && saved.urls[urlIndex].engine !== engineId) {
@@ -1126,13 +1212,17 @@
     showPlayerBarTemporarily();
 
     const kind = detectStreamKind(stream.url);
-    const savedUrlEngine = (stream.engine && stream.engine !== 'auto' && stream.engine !== 'native') ? stream.engine : '';
-    const savedChEngine = (ch.engine && ch.engine !== 'auto' && ch.engine !== 'native') ? ch.engine : '';
+    const savedUrlEngine = (stream.engine && stream.engine !== 'auto') ? stream.engine : '';
+    const savedChEngine = (ch.engine && ch.engine !== 'auto') ? ch.engine : '';
     let engine = forceSingleEngine;
     if (!engine) {
-      engine = requestedEngine === 'auto'
-        ? (savedUrlEngine || savedChEngine || detectWebEngine(stream.url))
-        : requestedEngine;
+      if (requestedEngine === 'auto') {
+        engine = HAS_NATIVE
+          ? (savedChEngine || savedUrlEngine || 'native')
+          : ((savedUrlEngine && savedUrlEngine !== 'native') ? savedUrlEngine : ((savedChEngine && savedChEngine !== 'native') ? savedChEngine : detectWebEngine(stream.url)));
+      } else {
+        engine = requestedEngine;
+      }
     }
     if (engine === 'native' && !HAS_NATIVE) engine = detectWebEngine(stream.url);
 
@@ -1154,17 +1244,47 @@
     if (/^(rtsp|rtmp|rtmps|mms):\/\//i.test(stream.url)) {
       msgEl.innerHTML = `${esc(stream.url.split(':')[0].toUpperCase())} akışları tarayıcıda doğrudan oynatılamaz.`
         + (HAS_NATIVE ? ` <button class="primary" onclick="window._yzFallbackNative()">Media3 ile Aç</button>` : '');
-      activePlayer = { list, index, requestedEngine, activeEngine: engine, urlIndex, triedEngines, cleanup: null };
+      activePlayer = { list, index, requestedEngine, activeEngine: engine, urlIndex, triedEngines, disposed: false, stallTimer: null, cleanup: null };
       return;
     }
 
-    const nextCascade = [...triedEngines, engine];
+    const nextCascade = triedEngines.includes(engine) ? [...triedEngines] : [...triedEngines, engine];
+    const session = {
+      list,
+      index,
+      requestedEngine,
+      activeEngine: engine,
+      urlIndex,
+      triedEngines: nextCascade,
+      disposed: false,
+      stallTimer: null,
+      cleanup: null
+    };
+    activePlayer = session;
+
+    let settled = false;
+    let hasDecoded = false;
+    const isDeadSession = () => session.disposed || activePlayer !== session || settled;
 
     const onStreamFatal = (detail) => {
+      if (isDeadSession()) return;
+      settled = true;
+      clearTimeout(session.stallTimer);
+      if (typeof session.cleanup === 'function') {
+        try { session.cleanup(); } catch { /* yoksay */ }
+        session.cleanup = null;
+      }
       if (requestedEngine === 'auto') {
         const pool = candidateWebEngines(kind).filter(e => !nextCascade.includes(e));
         if (pool.length) {
           openWebPlayer(list, index, 'auto', urlIndex, pool[0], nextCascade);
+          return;
+        }
+        if (HAS_NATIVE) {
+          rememberWorkingEngine(ch, urlIndex, 'native', true);
+          toast('Web motoru açamadı; Media3 (Yerel) başlatılıyor…');
+          closeWebPlayer();
+          window.YZNative.playNative(JSON.stringify(list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }))), index);
           return;
         }
       }
@@ -1176,23 +1296,43 @@
         + (HAS_NATIVE ? `<button class="primary" id="btnTryNative">Media3 (Yerel) ile Aç</button>` : 'Üstten başka oynatıcı motoru deneyebilirsiniz.');
       const bn = $('#btnTryNative');
       if (bn) bn.onclick = () => {
-        rememberWorkingEngine(ch, urlIndex, 'native');
+        rememberWorkingEngine(ch, urlIndex, 'native', true);
         closeWebPlayer();
         window.YZNative.playNative(JSON.stringify(list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }))), index);
       };
     };
 
+    session.stallTimer = setTimeout(() => {
+      if (!hasDecoded) onStreamFatal('Akış zaman aşımına uğradı');
+    }, 7000);
+
+    v.oncanplay = () => {
+      if (isDeadSession()) return;
+      hasDecoded = true;
+      clearTimeout(session.stallTimer);
+    };
     v.onplaying = () => {
-      if (requestedEngine === 'auto') rememberWorkingEngine(ch, urlIndex, engine, false);
+      if (isDeadSession()) return;
+      hasDecoded = true;
+      clearTimeout(session.stallTimer);
+      if (requestedEngine === 'auto') rememberWorkingEngine(ch, urlIndex, engine, true);
     };
 
-    let cleanup = null;
     try {
       if (engine === 'hls') {
         if (typeof Hls !== 'undefined' && Hls.isSupported()) {
-          const hls = new Hls({ enableWorker: true, lowLatencyMode: true, fragLoadingMaxRetry: 3 });
+          const hls = new Hls({
+            enableWorker: false,
+            lowLatencyMode: true,
+            manifestLoadingMaxRetry: 1,
+            levelLoadingMaxRetry: 1,
+            fragLoadingMaxRetry: 1,
+            fragLoadingRetryDelay: 350
+          });
+          session.cleanup = () => hls.destroy();
           let mediaRecover = 0;
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (isDeadSession()) return;
             if (state.settings.autoTrAudio) {
               const trA = hls.audioTracks.findIndex(t => isTurkishTrack(t.lang, t.name));
               if (trA >= 0) hls.audioTrack = trA;
@@ -1214,7 +1354,7 @@
             hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, syncTracks);
           });
           hls.on(Hls.Events.ERROR, (_, data) => {
-            if (!data.fatal) return;
+            if (!data.fatal || isDeadSession()) return;
             if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecover < 2) {
               mediaRecover++;
               hls.recoverMediaError();
@@ -1225,8 +1365,8 @@
           hls.loadSource(stream.url);
           hls.attachMedia(v);
           v.play().catch(() => {});
-          cleanup = () => hls.destroy();
         } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
+          v.onerror = () => onStreamFatal('Yerleşik HLS hatası');
           v.src = stream.url;
           v.play().catch(() => {});
         } else {
@@ -1235,11 +1375,16 @@
       } else if (engine === 'shaka') {
         shaka.polyfill.installAll();
         const sp = new shaka.Player();
-        await sp.attach(v);
+        sp.configure({
+          manifest: { retryParameters: { maxAttempts: 1, baseDelay: 300 } },
+          streaming: { retryParameters: { maxAttempts: 1, baseDelay: 300 } }
+        });
+        session.cleanup = () => sp.destroy();
         sp.addEventListener('error', (ev) => onStreamFatal('Shaka #' + (ev?.detail?.code || 'hata')));
-        cleanup = () => sp.destroy();
-        activePlayer = { list, index, requestedEngine, activeEngine: engine, urlIndex, triedEngines: nextCascade, cleanup };
+        await sp.attach(v);
+        if (isDeadSession()) { try { sp.destroy(); } catch { /* yoksay */ } return; }
         await sp.load(stream.url);
+        if (isDeadSession()) { try { sp.destroy(); } catch { /* yoksay */ } return; }
         const aTracks = sp.getAudioTracks();
         const tTracks = sp.getTextTracks();
         if (state.settings.autoTrAudio) {
@@ -1259,11 +1404,12 @@
           (idx) => { sp.selectTextTrack(Number(idx) < 0 ? null : tTracks[Number(idx)]); }
         );
         v.play().catch(() => {});
-        return;
       } else if (engine === 'dash') {
         const dp = dashjs.MediaPlayer().create();
+        session.cleanup = () => dp.destroy();
         dp.on(dashjs.MediaPlayer.events.ERROR, (e) => onStreamFatal('dash.js: ' + (e?.error?.message || 'hata')));
         dp.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
+          if (isDeadSession()) return;
           if (state.settings.autoTrAudio) {
             const trA = dp.getTracksFor('audio').find(t => isTurkishTrack(t.lang, t.labels?.[0]?.text));
             if (trA) dp.setCurrentTrack(trA);
@@ -1276,16 +1422,15 @@
           }
         });
         dp.initialize(v, stream.url, true);
-        cleanup = () => dp.destroy();
       } else if (engine === 'mpegts') {
         if (typeof mpegts !== 'undefined' && mpegts.isSupported()) {
           const isFlv = /\.flv(\?|$)/i.test(stream.url);
           const mp = mpegts.createPlayer({ type: isFlv ? 'flv' : 'mpegts', isLive: true, url: stream.url });
+          session.cleanup = () => { mp.unload(); mp.detachMediaElement(); mp.destroy(); };
           mp.on(mpegts.Events.ERROR, (t, d) => onStreamFatal('mpegts: ' + t + ' ' + (d || '')));
           mp.attachMediaElement(v);
           mp.load();
-          mp.play();
-          cleanup = () => { mp.unload(); mp.detachMediaElement(); mp.destroy(); };
+          Promise.resolve(mp.play()).catch(() => {});
         } else {
           onStreamFatal('MSE desteklenmiyor');
         }
@@ -1297,8 +1442,6 @@
     } catch (e) {
       onStreamFatal(e.message || String(e));
     }
-
-    activePlayer = { list, index, requestedEngine, activeEngine: engine, urlIndex, triedEngines: nextCascade, cleanup };
   }
 
   function closeWebPlayer() {
@@ -1481,13 +1624,22 @@
     $('#mFav').onclick = () => { ch.favorite = !ch.favorite; saveState(); renderChannels(); modal.hidden = true; };
     $('#mAutoEng').onclick = async () => {
       $('#mAutoEng').textContent = 'Test ediliyor…';
+      let foundOk = false;
       for (const u of ch.urls) {
         const r = await verifyAndPickBestEngine(u.url, u.ua, u.ref);
-        u.ok = r.ok; u.ms = r.ms; u.engine = r.engine || u.engine; u.lastCheck = Date.now();
-        if (r.ok && r.engine) { ch.engine = r.engine; break; }
+        u.ok = r.ok; u.ms = r.ms; u.lastCheck = Date.now();
+        if (r.recommendedUa && !u.ua) u.ua = r.recommendedUa;
+        if (r.ok && r.engine) {
+          u.engine = r.engine;
+          ch.engine = r.engine;
+          ch.engineLocked = false;
+          foundOk = true;
+          break;
+        }
       }
+      if (!foundOk && !ch.engineLocked) ch.engine = 'auto';
       saveState(); renderChannels(); openChannelMenu(id);
-      toast(`Seçilen motor: ${ENGINE_SHORT[ch.engine] || 'Otomatik'}`);
+      toast(foundOk ? `✔ Seçilen motor: ${ENGINE_SHORT[ch.engine] || 'Otomatik'}` : '✖ Yayın doğrulanamadı');
     };
     $('#mDelete').onclick = () => {
       state.channels = state.channels.filter(c => c.id !== id);
@@ -1514,6 +1666,7 @@
     box.querySelectorAll('[data-eng]').forEach(b => {
       b.onclick = () => {
         ch.engine = b.dataset.eng;
+        ch.engineLocked = b.dataset.eng !== 'auto';
         saveState(); renderChannels(); modal.hidden = true;
         playChannelList([ch], 0, b.dataset.eng);
       };
@@ -1523,8 +1676,13 @@
         const u = ch.urls[Number(b.dataset.testU)];
         b.textContent = '…';
         const r = await verifyAndPickBestEngine(u.url, u.ua, u.ref);
-        u.ok = r.ok; u.ms = r.ms; u.engine = r.engine || u.engine; u.lastCheck = Date.now();
-        if (r.ok && r.engine) ch.engine = r.engine;
+        u.ok = r.ok; u.ms = r.ms; u.lastCheck = Date.now();
+        if (r.recommendedUa && !u.ua) u.ua = r.recommendedUa;
+        if (r.ok && r.engine) {
+          u.engine = r.engine;
+          ch.engine = r.engine;
+          ch.engineLocked = false;
+        }
         saveState(); renderChannels(); openChannelMenu(id);
         toast(`${r.reason}${r.engine ? ' · ' + (ENGINE_SHORT[r.engine] || r.engine) : ''}`);
       };
@@ -1775,11 +1933,18 @@
       const run = async () => {
         while (queue.length) {
           const ch = queue.shift();
+          let anyOk = false;
           for (const u of ch.urls) {
             const r = await verifyAndPickBestEngine(u.url, u.ua, u.ref);
-            u.ok = r.ok; u.ms = r.ms; u.engine = r.engine || u.engine; u.lastCheck = Date.now();
-            if (r.ok && r.engine) ch.engine = r.engine;
+            u.ok = r.ok; u.ms = r.ms; u.lastCheck = Date.now();
+            if (r.recommendedUa && !u.ua) u.ua = r.recommendedUa;
+            if (r.ok && r.engine) {
+              u.engine = r.engine;
+              if (!ch.engineLocked) ch.engine = r.engine;
+              anyOk = true;
+            }
           }
+          if (!anyOk && !ch.engineLocked) ch.engine = 'auto';
           ch.urls.sort((a, b) => (b.ok === true ? 1 : 0) - (a.ok === true ? 1 : 0));
           renderChannels();
         }
@@ -1823,8 +1988,8 @@
       const m = readManual();
       if (!m.n || !m.u) return toast('Kanal adı ve yayın linki gerekli');
       if (!lastManualProbe) {
-        $('#mResult').textContent = 'Uygun motor algılanıyor…';
-        lastManualProbe = await probeStream(m.u, m.ua, m.ref);
+        $('#mResult').textContent = 'Uygun motor doğrulanıyor…';
+        lastManualProbe = await verifyAndPickBestEngine(m.u, m.ua, m.ref);
       }
       const res = saveChannelCandidate({ ...m, probe: lastManualProbe });
       lastManualProbe = null;
@@ -2049,11 +2214,12 @@
       const chosen = $('#pEngine').value;
       const engToSave = (chosen && chosen !== 'auto') ? chosen : (activePlayer.activeEngine || 'auto');
       if (ch.id && state.channels.some(c => c.id === ch.id)) {
-        rememberWorkingEngine(ch, activePlayer.urlIndex, engToSave, true);
+        rememberWorkingEngine(ch, activePlayer.urlIndex, engToSave, true, engToSave !== 'auto');
       } else {
         const u = ch.urls[activePlayer.urlIndex] || ch.urls[0];
         if (u) {
-          saveChannelCandidate({ n: ch.name, l: ch.logo, g: ch.group, u: u.url, ua: u.ua, ref: u.ref, probe: { ok: true, ms: 0, engine: engToSave } });
+          const res = saveChannelCandidate({ n: ch.name, l: ch.logo, g: ch.group, u: u.url, ua: u.ua, ref: u.ref, probe: { ok: true, ms: 0, engine: engToSave } });
+          if (engToSave !== 'auto') { res.channel.engineLocked = true; saveState(); }
           renderChannels();
         }
       }
