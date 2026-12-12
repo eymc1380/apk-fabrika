@@ -135,12 +135,12 @@
           <h3>Yapay zekâ</h3>
           <p class="muted small">Anahtar yoksa yerel akıllı arama çalışır. Gemini API anahtarı girerseniz YZ, kanal adlarını genişletir ve sonuçları niyetinize göre sıralar.</p>
           <label>Gemini API anahtarı<input id="setKey" type="password" placeholder="AIza…"></label>
-          <label>Model<input id="setModel" list="geminiModels" placeholder="gemini-2.5-flash"></label>
+          <label>Model<input id="setModel" list="geminiModels" placeholder="gemini-flash-latest"></label>
           <datalist id="geminiModels">
-            <option value="gemini-2.5-flash">
             <option value="gemini-flash-latest">
+            <option value="gemini-3.5-flash-lite">
             <option value="gemini-2.5-pro">
-            <option value="gemini-2.0-flash">
+            <option value="gemini-2.5-flash">
           </datalist>
           <div class="row wrap">
             <button class="ghost" id="setTestAi">🧪 YZ'yi test et</button>
@@ -149,7 +149,7 @@
           <div class="muted small" id="aiTestResult"></div>
         </div>
         <div class="card">
-          <h3>Oynatma, seslendirme &amp; otomatik kayıt</h3>
+          <h3>Oynatma &amp; otomatik kayıt</h3>
           <label>Varsayılan oynatıcı motoru
             <select id="setEngine"></select>
           </label>
@@ -162,9 +162,51 @@
           <label>Öncelikli ülke (ISO kodu)<input id="setCountry" maxlength="2" placeholder="TR"></label>
           <label class="check"><input type="checkbox" id="setAutoSave"> Bulunan kanalları otomatik kaydet</label>
           <label class="check"><input type="checkbox" id="setAutoTest"> Arama sırasında linkleri &amp; motorları otomatik test et</label>
-          <label class="check"><input type="checkbox" id="setAutoTr"> Otomatik Türkçe ses ve Türkçe altyazı seç</label>
-          <label class="check"><input type="checkbox" id="setTtsSub"> Altyazıları otomatik Türkçe seslendir (TTS)</label>
+          <label class="check"><input type="checkbox" id="setAutoTrAudio"> Otomatik Türkçe ses dili seç</label>
+          <label class="check"><input type="checkbox" id="setAutoTrSub"> Otomatik Türkçe altyazı göster (seslendirmeden bağımsız)</label>
           <label>Aramada test edilecek en fazla link<input id="setTestCount" type="number" min="3" max="100"></label>
+        </div>
+        <div class="card">
+          <h3>Türkçe seslendirme motoru (TTS)</h3>
+          <p class="muted small">Altyazı gösteriminden bağımsız çalışır. Daha doğal ses için Gemini İnsan Sesi veya cihazınızdaki HD ağ sesini seçebilirsiniz.</p>
+          <label class="check"><input type="checkbox" id="setTtsSub"> Altyazıları Türkçe seslendir</label>
+          <label>Seslendirme motoru
+            <select id="setTtsEngine">
+              <option value="auto">Otomatik (Gemini İnsan Sesi varsa onu, yoksa Cihaz HD)</option>
+              <option value="gemini">Gemini Stüdyo İnsan Sesi (Doğal AI)</option>
+              <option value="android">Cihaz TTS Motoru (Google HD / Yüklü Motorlar)</option>
+            </select>
+          </label>
+          <label>Gemini insan sesi tonu
+            <select id="setGeminiVoice">
+              <option value="Aoede">Aoede · Doğal &amp; Akıcı (Kadın)</option>
+              <option value="Kore">Kore · Net &amp; Dengeli (Kadın)</option>
+              <option value="Leda">Leda · Genç &amp; Yumuşak (Kadın)</option>
+              <option value="Zephyr">Zephyr · Aydınlık (Kadın)</option>
+              <option value="Charon">Charon · Belgesel &amp; Anlatıcı (Erkek)</option>
+              <option value="Puck">Puck · Enerjik (Erkek)</option>
+              <option value="Fenrir">Fenrir · Güçlü (Erkek)</option>
+              <option value="Sadaltager">Sadaltager · Bilgili &amp; Sakin (Erkek)</option>
+            </select>
+          </label>
+          <label>Cihaz TTS motoru (Android yüklü motorlar)
+            <select id="setAndroidTtsPkg">
+              <option value="">Varsayılan sistem motoru</option>
+            </select>
+          </label>
+          <label>Cihaz Türkçe sesi
+            <select id="setAndroidTtsVoice">
+              <option value="auto">Otomatik (En yüksek kaliteli HD/Ağ sesi)</option>
+            </select>
+          </label>
+          <label>Konuşma hızı (<span id="ttsRateLabel">1.08x</span>)
+            <input id="setTtsRate" type="range" min="0.85" max="1.40" step="0.05">
+          </label>
+          <div class="row wrap">
+            <button class="ghost" id="btnTestTts">🔊 Sesi Dinle (Test)</button>
+            <button class="ghost" id="btnRefreshTts">🔄 Cihaz Seslerini Yenile</button>
+          </div>
+          <div class="muted small" id="ttsTestResult"></div>
         </div>
         <div class="card">
           <h3>Yedekleme &amp; paylaşım</h3>
@@ -199,6 +241,7 @@
     <div class="p-title" id="pTitle"></div>
     <select id="pAudio" hidden title="Ses dili"></select>
     <select id="pSubs" hidden title="Altyazı"></select>
+    <button id="pTts" class="ghost" title="Altyazıyı seslendir">🗣️</button>
     <select id="pEngine"></select>
     <button id="pFit" class="ghost" title="Ekran sığdırma">⛶</button>
     <button id="pPrev" class="ghost">▲</button>

@@ -45,6 +45,7 @@ input, select, textarea {
   border-radius: 11px; padding: 10px 13px; outline: none; transition: border-color .15s;
 }
 input:focus, select:focus, textarea:focus { border-color: var(--accent2); }
+input[type=range] { padding: 0; border: none; background: transparent; accent-color: var(--accent); cursor: pointer; }
 textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; }
 label { display: block; margin: 11px 0; color: var(--muted); font-size: 13px; }
 label input, label select, label textarea { margin-top: 6px; color: var(--text); font-size: 15px; }

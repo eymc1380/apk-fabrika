@@ -32,14 +32,20 @@
 
   const DEFAULT_SETTINGS = {
     geminiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-flash-latest',
     engine: 'auto',
     autoSaveMode: 'all',
     country: 'TR',
     autoSave: true,
     autoTest: true,
-    autoTr: true,
+    autoTrAudio: true,
+    autoTrSub: false,
     ttsSub: false,
+    ttsEngine: 'auto',
+    androidTtsPkg: '',
+    androidTtsVoice: 'auto',
+    geminiVoice: 'Aoede',
+    ttsRate: 1.08,
     testCount: 30
   };
 
@@ -381,7 +387,12 @@
         const parsed = JSON.parse(rawState);
         if (Array.isArray(parsed.channels)) state.channels = parsed.channels;
         if (Array.isArray(parsed.sources) && parsed.sources.length) state.sources = parsed.sources;
-        if (parsed.settings) state.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+        if (parsed.settings) {
+          state.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+          if (parsed.settings.autoTr !== undefined && parsed.settings.autoTrAudio === undefined) {
+            state.settings.autoTrAudio = !!parsed.settings.autoTr;
+          }
+        }
         if (parsed.activeGroup) state.activeGroup = parsed.activeGroup;
         if (parsed.sortMode) state.sortMode = parsed.sortMode;
         if (parsed.lastChannelId) state.lastChannelId = parsed.lastChannelId;
@@ -1034,8 +1045,58 @@
     return l.startsWith('tr') || l === 'tur' || n.includes('turk') || n.includes('turkish');
   }
 
+  let lastWebCue = '';
+  let webCueTimer = null;
+  function syncWebPlayerTtsButton() {
+    const btn = $('#pTts');
+    if (!btn) return;
+    btn.classList.toggle('primary', !!state.settings.ttsSub);
+    btn.classList.toggle('ghost', !state.settings.ttsSub);
+    btn.textContent = state.settings.ttsSub ? '🗣️ Açık' : '🗣️';
+  }
+
+  function speakWebCue(text, force = false) {
+    if ((!state.settings.ttsSub && !force) || !('speechSynthesis' in window)) return;
+    const clean = (text || '').replace(/\s+/g, ' ').trim();
+    if (!clean || (!force && clean === lastWebCue)) return;
+    lastWebCue = clean;
+    const v = $('#video');
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = 'tr-TR';
+    u.rate = Number(state.settings.ttsRate) || 1.08;
+    const trVoice = window.speechSynthesis.getVoices().find(x => (x.lang || '').toLowerCase().startsWith('tr'));
+    if (trVoice) u.voice = trVoice;
+    u.onstart = () => { if (v && !force) v.volume = Math.min(v.volume, 0.25); };
+    u.onend = u.onerror = () => {
+      if (v && !force && !window.speechSynthesis.pending) v.volume = 1.0;
+    };
+    window.speechSynthesis.speak(u);
+  }
+
+  function attachWebCueWatcher(videoEl) {
+    const bindTrack = (tr) => {
+      if (!tr || tr._yzBound) return;
+      tr._yzBound = true;
+      tr.oncuechange = () => {
+        if (!state.settings.ttsSub) return;
+        const active = tr.activeCues ? [...tr.activeCues].map(c => c.text || '').join(' ').trim() : '';
+        if (!active) return;
+        clearTimeout(webCueTimer);
+        webCueTimer = setTimeout(() => speakWebCue(active), 180);
+      };
+    };
+    const scan = () => {
+      if (!videoEl.textTracks) return;
+      for (let i = 0; i < videoEl.textTracks.length; i++) bindTrack(videoEl.textTracks[i]);
+    };
+    scan();
+    if (videoEl.textTracks) videoEl.textTracks.onaddtrack = scan;
+  }
+
   async function openWebPlayer(list, index, requestedEngine = 'auto', urlIndex = 0, forceSingleEngine = null, triedEngines = []) {
     destroyWebEngine();
+    lastWebCue = '';
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     const playerEl = $('#player');
     const v = $('#video');
     const ch = list[index];
@@ -1043,6 +1104,8 @@
     if (!stream) return;
 
     playerEl.hidden = false;
+    syncWebPlayerTtsButton();
+    attachWebCueWatcher(v);
     showPlayerBarTemporarily();
 
     const kind = detectStreamKind(stream.url);
@@ -1111,11 +1174,15 @@
           const hls = new Hls({ enableWorker: true, lowLatencyMode: true, fragLoadingMaxRetry: 3 });
           let mediaRecover = 0;
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
-            if (state.settings.autoTr) {
+            if (state.settings.autoTrAudio) {
               const trA = hls.audioTracks.findIndex(t => isTurkishTrack(t.lang, t.name));
               if (trA >= 0) hls.audioTrack = trA;
+            }
+            if (state.settings.autoTrSub) {
               const trS = hls.subtitleTracks.findIndex(t => isTurkishTrack(t.lang, t.name));
               if (trS >= 0) hls.subtitleTrack = trS;
+            } else {
+              hls.subtitleTrack = -1;
             }
             const syncTracks = () => populateWebTracks(
               hls.audioTracks.map((t, i) => ({ id: i, label: t.name || t.lang, active: hls.audioTrack === i })),
@@ -1154,11 +1221,13 @@
         cleanup = () => sp.destroy();
         activePlayer = { list, index, requestedEngine, activeEngine: engine, urlIndex, triedEngines: nextCascade, cleanup };
         await sp.load(stream.url);
-        if (state.settings.autoTr) {
-          sp.selectAudioLanguage('tr');
+        if (state.settings.autoTrAudio) sp.selectAudioLanguage('tr');
+        if (state.settings.autoTrSub) {
           const txtLangs = sp.getTextLanguages();
           const trLang = txtLangs.find(l => l.toLowerCase().startsWith('tr'));
           if (trLang) { sp.selectTextLanguage(trLang); sp.setTextTrackVisibility(true); }
+        } else {
+          sp.setTextTrackVisibility(false);
         }
         const aLangs = sp.getAudioLanguages();
         const tLangs = sp.getTextLanguages();
@@ -1174,11 +1243,15 @@
         const dp = dashjs.MediaPlayer().create();
         dp.on(dashjs.MediaPlayer.events.ERROR, (e) => onStreamFatal('dash.js: ' + (e?.error?.message || 'hata')));
         dp.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
-          if (state.settings.autoTr) {
+          if (state.settings.autoTrAudio) {
             const trA = dp.getTracksFor('audio').find(t => isTurkishTrack(t.lang, t.labels?.[0]?.text));
             if (trA) dp.setCurrentTrack(trA);
+          }
+          if (state.settings.autoTrSub) {
             const trT = dp.getTracksFor('text').find(t => isTurkishTrack(t.lang, t.labels?.[0]?.text));
             if (trT) dp.setCurrentTrack(trT);
+          } else {
+            dp.enableText(false);
           }
         });
         dp.initialize(v, stream.url, true);
@@ -1209,6 +1282,7 @@
 
   function closeWebPlayer() {
     destroyWebEngine();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     activePlayer = null;
     $('#player').hidden = true;
   }
@@ -1556,20 +1630,51 @@
     });
   }
 
+  async function refreshDeviceTts(enginePkg = '', notify = false) {
+    const pkgSel = $('#setAndroidTtsPkg');
+    const voiceSel = $('#setAndroidTtsVoice');
+    if (!pkgSel || !voiceSel) return;
+
+    if (HAS_NATIVE && typeof window.YZNative.getTtsInfo === 'function') {
+      const info = await nativeCall('getTtsInfo', enginePkg || '');
+      if (Array.isArray(info.engines)) {
+        pkgSel.innerHTML = `<option value="">Varsayılan sistem motoru</option>` +
+          info.engines.map(e => `<option value="${esc(e.name)}">${esc(e.label || e.name)}</option>`).join('');
+        pkgSel.value = state.settings.androidTtsPkg || '';
+      }
+      if (Array.isArray(info.voices)) {
+        voiceSel.innerHTML = `<option value="auto">Otomatik (En yüksek kaliteli HD/Ağ sesi)</option>` +
+          info.voices.map(v => `<option value="${esc(v.name)}">${esc(v.label)}</option>`).join('');
+        voiceSel.value = state.settings.androidTtsVoice || 'auto';
+      }
+      if (notify) toast(`Cihazda ${(info.voices || []).length} Türkçe ses bulundu`);
+    } else if ('speechSynthesis' in window) {
+      const voices = window.speechSynthesis.getVoices().filter(v => (v.lang || '').toLowerCase().startsWith('tr'));
+      voiceSel.innerHTML = `<option value="auto">Otomatik (Tarayıcı Türkçe Sesi)</option>` +
+        voices.map(v => `<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+      if (notify) toast(`Tarayıcıda ${voices.length} Türkçe ses bulundu`);
+    }
+  }
+
   function renderSettings() {
     const engineOpts = ENGINES.map(e => `<option value="${e.id}">${esc(e.label)}</option>`).join('');
     $('#setEngine').innerHTML = engineOpts;
     $('#pEngine').innerHTML = engineOpts;
 
     $('#setKey').value = state.settings.geminiKey || '';
-    $('#setModel').value = state.settings.geminiModel || 'gemini-2.5-flash';
+    $('#setModel').value = state.settings.geminiModel || 'gemini-flash-latest';
     $('#setEngine').value = state.settings.engine || 'auto';
     $('#setAutoSaveMode').value = state.settings.autoSaveMode || 'all';
     $('#setCountry').value = state.settings.country || 'TR';
     $('#setAutoSave').checked = !!state.settings.autoSave;
     $('#setAutoTest').checked = !!state.settings.autoTest;
-    $('#setAutoTr').checked = state.settings.autoTr !== false;
+    $('#setAutoTrAudio').checked = state.settings.autoTrAudio !== false;
+    $('#setAutoTrSub').checked = !!state.settings.autoTrSub;
     $('#setTtsSub').checked = !!state.settings.ttsSub;
+    $('#setTtsEngine').value = state.settings.ttsEngine || 'auto';
+    $('#setGeminiVoice').value = state.settings.geminiVoice || 'Aoede';
+    $('#setTtsRate').value = state.settings.ttsRate || 1.08;
+    $('#ttsRateLabel').textContent = (Number(state.settings.ttsRate) || 1.08).toFixed(2) + 'x';
     $('#setTestCount').value = state.settings.testCount || 30;
 
     $('#engineInfo').innerHTML = ENGINES.map(e =>
@@ -1781,20 +1886,49 @@
     // Ayarlar
     const saveSettingsFromUi = () => {
       state.settings.geminiKey = $('#setKey').value.trim();
-      state.settings.geminiModel = $('#setModel').value.trim() || 'gemini-2.5-flash';
+      state.settings.geminiModel = $('#setModel').value.trim() || 'gemini-flash-latest';
       state.settings.engine = $('#setEngine').value;
       state.settings.autoSaveMode = $('#setAutoSaveMode').value;
       state.settings.country = ($('#setCountry').value.trim() || 'TR').toUpperCase();
       state.settings.autoSave = $('#setAutoSave').checked;
       state.settings.autoTest = $('#setAutoTest').checked;
-      state.settings.autoTr = $('#setAutoTr').checked;
+      state.settings.autoTrAudio = $('#setAutoTrAudio').checked;
+      state.settings.autoTrSub = $('#setAutoTrSub').checked;
       state.settings.ttsSub = $('#setTtsSub').checked;
+      state.settings.ttsEngine = $('#setTtsEngine').value;
+      state.settings.geminiVoice = $('#setGeminiVoice').value;
+      state.settings.androidTtsPkg = $('#setAndroidTtsPkg').value;
+      state.settings.androidTtsVoice = $('#setAndroidTtsVoice').value;
+      state.settings.ttsRate = Number($('#setTtsRate').value) || 1.08;
+      $('#ttsRateLabel').textContent = state.settings.ttsRate.toFixed(2) + 'x';
       state.settings.testCount = Math.max(3, Math.min(100, Number($('#setTestCount').value) || 30));
       saveState();
       renderAiStatus();
     };
     ['#setKey', '#setModel', '#setCountry', '#setTestCount'].forEach(id => $(id).onchange = saveSettingsFromUi);
-    ['#setEngine', '#setAutoSaveMode', '#setAutoSave', '#setAutoTest', '#setAutoTr', '#setTtsSub'].forEach(id => $(id).onchange = saveSettingsFromUi);
+    ['#setEngine', '#setAutoSaveMode', '#setAutoSave', '#setAutoTest', '#setAutoTrAudio', '#setAutoTrSub',
+      '#setTtsSub', '#setTtsEngine', '#setGeminiVoice', '#setAndroidTtsVoice'].forEach(id => $(id).onchange = saveSettingsFromUi);
+    $('#setTtsRate').oninput = saveSettingsFromUi;
+    $('#setAndroidTtsPkg').onchange = () => {
+      saveSettingsFromUi();
+      refreshDeviceTts(state.settings.androidTtsPkg);
+    };
+
+    $('#btnRefreshTts').onclick = () => refreshDeviceTts(state.settings.androidTtsPkg, true);
+    $('#btnTestTts').onclick = async () => {
+      saveSettingsFromUi();
+      const sample = 'Merhaba, bu YZ TV seslendirme testi. Cümleler kesilmeden ve doğal bir tonda okunur.';
+      $('#ttsTestResult').textContent = 'Seslendiriliyor…';
+      if (HAS_NATIVE && typeof window.YZNative.testTts === 'function') {
+        const r = await nativeCall('testTts', sample, JSON.stringify(state.settings));
+        $('#ttsTestResult').textContent = r.ok ? '✔ Test tamamlandı.' : ('✖ Seslendirilemedi: ' + (r.error || 'Motor hazır değil'));
+      } else if ('speechSynthesis' in window) {
+        speakWebCue(sample, true);
+        $('#ttsTestResult').textContent = '✔ Tarayıcı sesiyle test edildi.';
+      } else {
+        $('#ttsTestResult').textContent = 'Bu ortamda ses motoru bulunamadı.';
+      }
+    };
 
     $('#setTestAi').onclick = async () => {
       saveSettingsFromUi();
@@ -1875,6 +2009,14 @@
 
     // Web oynatıcı kontrolleri
     $('#pClose').onclick = closeWebPlayer;
+    $('#pTts').onclick = () => {
+      state.settings.ttsSub = !state.settings.ttsSub;
+      $('#setTtsSub').checked = state.settings.ttsSub;
+      saveState();
+      syncWebPlayerTtsButton();
+      if (!state.settings.ttsSub && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+      toast(state.settings.ttsSub ? '🗣️ Altyazı seslendirme açıldı' : 'Seslendirme kapatıldı');
+    };
     $('#pEngine').onchange = () => {
       if (!activePlayer) return;
       const val = $('#pEngine').value;
@@ -1923,6 +2065,7 @@
     renderQuickChips();
     renderSources();
     renderChannels();
+    refreshDeviceTts(state.settings.androidTtsPkg);
   }
 
   init();

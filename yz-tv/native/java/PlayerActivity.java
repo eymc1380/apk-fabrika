@@ -8,7 +8,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -60,12 +59,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -74,11 +74,10 @@ import org.json.JSONObject;
 
 /**
  * Media3 ExoPlayer tabanlı yerel oynatıcı.
- * - HLS, MPEG-DASH, SmoothStreaming, RTSP, RTMP, MPEG-TS, MKV, MP4/WebM/AAC/MP3
- * - Otomatik Türkçe ses ve Türkçe altyazı tercihi
- * - İsteğe bağlı Türkçe altyazı seslendirme (TTS) ve Gemini ile anlık TR çeviri
- * - Ekranda dikey sürükleme: sol taraf parlaklık, sağ taraf ses kontrolü
- * - Kanal çekmecesi, ekran oranı döngüsü, yedek link ve TV kumandasıyla sayısal zap
+ * - TR ses dili ve TR altyazı gösterimi birbirinden tamamen bağımsız kontrol edilir
+ * - Senkron altyazı seslendirme kuyruğu: cümleleri yarım kesmez, biriken satırlarda akıllı hızlanır ve yayın sesini kısar (ducking)
+ * - Doğal ses motorları: Gemini Studio İnsan Sesi (gemini-3.8-flash-lite-tts) veya Cihaz HD/Ağ TTS motoru
+ * - Ekranda sürükleme: sol yarı parlaklık, sağ yarı medya sesi
  */
 @OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
@@ -109,10 +108,17 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean forcedHls = false;
     private int resizeIdx = 0;
 
-    private boolean autoTr = true;
+    // Bağımsız TR ses, TR altyazı ve seslendirme ayarları
+    private boolean autoTrAudio = true;
+    private boolean subVisible = false;
     private boolean ttsEnabled = false;
+    private String ttsEngine = "auto";
+    private String androidTtsPkg = "";
+    private String androidTtsVoice = "auto";
+    private String geminiVoice = "Aoede";
+    private float ttsRate = 1.08f;
     private String geminiKey = "";
-    private String geminiModel = "gemini-2.5-flash";
+    private String geminiModel = "gemini-flash-latest";
 
     private ExoPlayer exo;
     private PlayerView playerView;
@@ -122,18 +128,23 @@ public class PlayerActivity extends AppCompatActivity {
     private LinearLayout hudBar;
     private Button btnAspect;
     private Button btnLink;
+    private Button btnSub;
     private Button btnTts;
     private ListView drawer;
 
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
-    private String lastSpokenCue = "";
-    private final ExecutorService translateExec = Executors.newSingleThreadExecutor();
+    private TtsHelper ttsHelper;
+    private final Object queueLock = new Object();
+    private final Deque<String> speechQueue = new ArrayDeque<>();
+    private boolean speechWorkerRunning = false;
+    private volatile boolean destroyed = false;
+    private String pendingCueRaw = "";
+    private String lastCommittedCue = "";
+    private final ExecutorService speechExec = Executors.newSingleThreadExecutor();
     private final Map<String, String> translateCache = Collections.synchronizedMap(
-        new LinkedHashMap<String, String>(80, 0.75f, true) {
+        new LinkedHashMap<String, String>(100, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
-                return size() > 80;
+                return size() > 100;
             }
         });
 
@@ -142,7 +153,7 @@ public class PlayerActivity extends AppCompatActivity {
     private int touchSlop = 24;
     private float startX, startY;
     private boolean gestureDragging = false;
-    private int gestureMode = 0; // 1 = brightness, 2 = volume
+    private int gestureMode = 0;
     private float startBrightness = 0.6f;
     private float startVolumeFloat = 0.5f;
 
@@ -152,6 +163,7 @@ public class PlayerActivity extends AppCompatActivity {
     private final Runnable hideGesture = () -> gestureHud.setVisibility(View.GONE);
     private final Runnable hideSubBanner = () -> subBanner.setVisibility(View.GONE);
     private final Runnable commitDigits = this::applyNumericZap;
+    private final Runnable commitPendingCue = this::commitDebouncedCue;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -163,6 +175,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (audioManager != null) maxVolume = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
 
+        ttsHelper = new TtsHelper(this);
         loadSavedSettings();
         parsePlaylist(getIntent().getStringExtra(EXTRA_PLAYLIST));
         chIndex = Math.max(0, Math.min(getIntent().getIntExtra(EXTRA_INDEX, 0), channels.size() - 1));
@@ -174,7 +187,6 @@ public class PlayerActivity extends AppCompatActivity {
         buildUi();
         hideSystemBars();
         buildPlayer();
-        if (ttsEnabled) initTts();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -202,10 +214,16 @@ public class PlayerActivity extends AppCompatActivity {
             JSONObject root = new JSONObject(bos.toString(StandardCharsets.UTF_8.name()));
             JSONObject s = root.optJSONObject("settings");
             if (s != null) {
-                autoTr = s.optBoolean("autoTr", true);
+                autoTrAudio = s.optBoolean("autoTrAudio", s.optBoolean("autoTr", true));
+                subVisible = s.optBoolean("autoTrSub", false);
                 ttsEnabled = s.optBoolean("ttsSub", false);
+                ttsEngine = s.optString("ttsEngine", "auto").trim();
+                androidTtsPkg = s.optString("androidTtsPkg", "").trim();
+                androidTtsVoice = s.optString("androidTtsVoice", "auto").trim();
+                geminiVoice = s.optString("geminiVoice", "Aoede").trim();
+                ttsRate = (float) s.optDouble("ttsRate", 1.08);
                 geminiKey = s.optString("geminiKey", "").trim();
-                geminiModel = s.optString("geminiModel", "gemini-2.5-flash").trim();
+                geminiModel = s.optString("geminiModel", "gemini-flash-latest").trim();
             }
         } catch (Exception ignored) { }
     }
@@ -237,17 +255,17 @@ public class PlayerActivity extends AppCompatActivity {
         Button b = new Button(this);
         b.setText(label);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(13);
+        b.setTextSize(12);
         b.setAllCaps(false);
-        b.setPadding(22, 10, 22, 10);
+        b.setPadding(20, 10, 20, 10);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xBD10182B);
-        bg.setCornerRadius(20);
+        bg.setCornerRadius(18);
         bg.setStroke(2, 0x777C5CFF);
         b.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(6, 0, 6, 0);
+        lp.setMargins(5, 0, 5, 0);
         b.setLayoutParams(lp);
         return b;
     }
@@ -265,7 +283,6 @@ public class PlayerActivity extends AppCompatActivity {
         root.addView(playerView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Sol üst kanal bilgi kutusu
         overlay = new TextView(this);
         overlay.setTextColor(Color.WHITE);
         overlay.setTextSize(18);
@@ -280,7 +297,6 @@ public class PlayerActivity extends AppCompatActivity {
         lp.setMargins(28, 28, 28, 28);
         root.addView(overlay, lp);
 
-        // Orta parlaklık/ses sürükleme göstergesi
         gestureHud = new TextView(this);
         gestureHud.setTextColor(Color.WHITE);
         gestureHud.setTextSize(20);
@@ -296,7 +312,6 @@ public class PlayerActivity extends AppCompatActivity {
         glp.gravity = Gravity.CENTER;
         root.addView(gestureHud, glp);
 
-        // Alt Türkçe çeviri altyazı bandı (yalnızca anlık çeviride gösterilir)
         subBanner = new TextView(this);
         subBanner.setTextColor(Color.WHITE);
         subBanner.setTextSize(17);
@@ -310,11 +325,12 @@ public class PlayerActivity extends AppCompatActivity {
         slp.setMargins(32, 0, 32, 110);
         root.addView(subBanner, slp);
 
-        // Sağ üst hızlı kontroller
         hudBar = new LinearLayout(this);
         hudBar.setOrientation(LinearLayout.HORIZONTAL);
         Button btnList = makeHudButton("📺 Kanallar");
         btnList.setOnClickListener(v -> toggleDrawer());
+        btnSub = makeHudButton(subVisible ? "💬 Altyazı: Açık" : "💬 Altyazı");
+        btnSub.setOnClickListener(v -> toggleSubtitles());
         btnTts = makeHudButton(ttsEnabled ? "🗣️ Seslendir: Açık" : "🗣️ Seslendir");
         btnTts.setOnClickListener(v -> toggleTts());
         btnAspect = makeHudButton("⛶ " + RESIZE_LABELS[resizeIdx]);
@@ -322,19 +338,19 @@ public class PlayerActivity extends AppCompatActivity {
         btnLink = makeHudButton("🔗 Link");
         btnLink.setOnClickListener(v -> nextBackupLink());
         hudBar.addView(btnList);
+        hudBar.addView(btnSub);
         hudBar.addView(btnTts);
         hudBar.addView(btnAspect);
         hudBar.addView(btnLink);
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.gravity = Gravity.TOP | Gravity.END;
-        hlp.setMargins(20, 24, 20, 24);
+        hlp.setMargins(18, 24, 18, 24);
         root.addView(hudBar, hlp);
 
         playerView.setControllerVisibilityListener(
             (PlayerView.ControllerVisibilityListener) visibility -> hudBar.setVisibility(visibility));
 
-        // Sol yan kanal çekmecesi
         drawer = new ListView(this);
         drawer.setBackgroundColor(0xEB0E1526);
         drawer.setVisibility(View.GONE);
@@ -362,30 +378,57 @@ public class PlayerActivity extends AppCompatActivity {
         setContentView(root);
     }
 
-    private void initTts() {
-        if (tts != null) return;
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
-                int res = tts.setLanguage(new Locale("tr", "TR"));
-                ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED;
-                if (!ttsReady) tts.setLanguage(Locale.getDefault());
-                ttsReady = true;
-            }
-        });
+    private void applyTrackPreferences() {
+        if (exo == null) return;
+        TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+        if (autoTrAudio) {
+            b.setPreferredAudioLanguages("tr", "tur", "tr-TR");
+        } else {
+            b.setPreferredAudioLanguages();
+        }
+        boolean needTextCues = subVisible || ttsEnabled;
+        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !needTextCues);
+        if (needTextCues) {
+            b.setPreferredTextLanguages("tr", "tur", "tr-TR").setSelectUndeterminedTextLanguage(true);
+        }
+        exo.setTrackSelectionParameters(b.build());
+
+        if (playerView.getSubtitleView() != null) {
+            playerView.getSubtitleView().setVisibility(subVisible ? View.VISIBLE : View.GONE);
+        }
+        if (!subVisible) {
+            subBanner.setVisibility(View.GONE);
+        }
+    }
+
+    private void toggleSubtitles() {
+        subVisible = !subVisible;
+        btnSub.setText(subVisible ? "💬 Altyazı: Açık" : "💬 Altyazı");
+        applyTrackPreferences();
+        showOverlay(subVisible ? "Altyazı gösterimi açıldı" : "Altyazı gösterimi kapatıldı");
+        ui.postDelayed(hideOverlay, 1500);
     }
 
     private void toggleTts() {
         ttsEnabled = !ttsEnabled;
         btnTts.setText(ttsEnabled ? "🗣️ Seslendir: Açık" : "🗣️ Seslendir");
-        if (ttsEnabled) {
-            initTts();
-            showOverlay("Türkçe altyazı seslendirme açıldı");
-        } else {
-            if (tts != null) tts.stop();
-            subBanner.setVisibility(View.GONE);
-            showOverlay("Altyazı seslendirme kapatıldı");
+        if (!ttsEnabled) {
+            clearSpeechQueue();
+            setStreamVolume(1.0f);
         }
-        ui.postDelayed(hideOverlay, 1600);
+        applyTrackPreferences();
+        showOverlay(ttsEnabled ? "Türkçe seslendirme açıldı" : "Türkçe seslendirme kapatıldı");
+        ui.postDelayed(hideOverlay, 1500);
+    }
+
+    private void clearSpeechQueue() {
+        ui.removeCallbacks(commitPendingCue);
+        synchronized (queueLock) {
+            speechQueue.clear();
+        }
+        pendingCueRaw = "";
+        lastCommittedCue = "";
+        if (ttsHelper != null) ttsHelper.stopCurrent();
     }
 
     private void toggleDrawer() {
@@ -431,14 +474,7 @@ public class PlayerActivity extends AppCompatActivity {
             .setBufferDurationsMs(15000, 50000, 1500, 3000)
             .build();
         exo = new ExoPlayer.Builder(this, renderers).setLoadControl(load).build();
-        if (autoTr) {
-            TrackSelectionParameters tsp = exo.getTrackSelectionParameters().buildUpon()
-                .setPreferredAudioLanguages("tr", "tur", "tr-TR")
-                .setPreferredTextLanguages("tr", "tur", "tr-TR")
-                .setSelectUndeterminedTextLanguage(false)
-                .build();
-            exo.setTrackSelectionParameters(tsp);
-        }
+        applyTrackPreferences();
         exo.setPlayWhenReady(true);
         exo.addListener(new Player.Listener() {
             @Override
@@ -486,6 +522,7 @@ public class PlayerActivity extends AppCompatActivity {
         playerView.setPlayer(zapping);
     }
 
+    // ---------------- Senkron Altyazı Seslendirme Kuyruğu & Akıllı Çakışma Temizleme ----------------
     private void handleSubtitleCues(CueGroup cueGroup) {
         if (!ttsEnabled || cueGroup == null || cueGroup.cues == null || cueGroup.cues.isEmpty()) return;
         StringBuilder sb = new StringBuilder();
@@ -495,32 +532,114 @@ public class PlayerActivity extends AppCompatActivity {
                 sb.append(c.text.toString().replace('\n', ' ').trim());
             }
         }
-        String raw = sb.toString().trim();
-        if (raw.isEmpty() || raw.equals(lastSpokenCue)) return;
-        lastSpokenCue = raw;
+        String raw = sb.toString().replaceAll("\\s+", " ").trim();
+        if (raw.isEmpty()) return;
+        pendingCueRaw = raw;
+        ui.removeCallbacks(commitPendingCue);
+        ui.postDelayed(commitPendingCue, 180);
+    }
 
-        boolean looksTurkish = raw.matches(".*[çğıöşüÇĞİÖŞÜ].*");
-        if (looksTurkish || geminiKey.isEmpty()) {
-            speakTurkish(raw);
+    private void commitDebouncedCue() {
+        if (!ttsEnabled || destroyed) return;
+        String raw = pendingCueRaw;
+        if (raw.isEmpty()) return;
+
+        // Kayan (rolling) altyazıda eski satır tekrarlanırsa veya satır sadece eksilirse atla/kırp
+        if (raw.equals(lastCommittedCue) || (lastCommittedCue.length() > 6 && lastCommittedCue.contains(raw))) {
             return;
         }
-        String cached = translateCache.get(raw);
-        if (cached != null) {
-            showSubTranslation(cached);
-            speakTurkish(cached);
-            return;
+        String toSpeak = raw;
+        if (!lastCommittedCue.isEmpty() && raw.startsWith(lastCommittedCue)) {
+            toSpeak = raw.substring(lastCommittedCue.length()).trim();
+        } else if (!lastCommittedCue.isEmpty()) {
+            toSpeak = stripWordOverlap(lastCommittedCue, raw);
         }
-        translateExec.execute(() -> {
-            String tr = translateToTurkish(raw);
-            if (tr == null || tr.isEmpty()) tr = raw;
-            translateCache.put(raw, tr);
-            final String out = tr;
-            ui.post(() -> {
-                if (ttsEnabled) {
-                    showSubTranslation(out);
-                    speakTurkish(out);
+        lastCommittedCue = raw;
+        if (toSpeak.length() < 2) return;
+
+        synchronized (queueLock) {
+            // Çok fazla birikirse en eski başlanmamış satırı düşür, mevcut konuşmayı KESME
+            while (speechQueue.size() >= 3) {
+                speechQueue.pollFirst();
+            }
+            speechQueue.addLast(toSpeak);
+            if (!speechWorkerRunning) {
+                speechWorkerRunning = true;
+                speechExec.execute(this::runSpeechLoop);
+            }
+        }
+    }
+
+    private static String stripWordOverlap(String prev, String next) {
+        String[] pw = prev.split(" ");
+        String[] nw = next.split(" ");
+        int maxOverlap = Math.min(pw.length, nw.length);
+        for (int k = maxOverlap; k >= 2; k--) {
+            boolean match = true;
+            for (int i = 0; i < k; i++) {
+                if (!pw[pw.length - k + i].equalsIgnoreCase(nw[i])) { match = false; break; }
+            }
+            if (match) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = k; i < nw.length; i++) {
+                    if (sb.length() > 0) sb.append(' ');
+                    sb.append(nw[i]);
                 }
-            });
+                return sb.toString().trim();
+            }
+        }
+        return next;
+    }
+
+    private void runSpeechLoop() {
+        setStreamVolume(0.24f);
+        try {
+            while (!destroyed && ttsEnabled) {
+                String nextText;
+                int remaining;
+                synchronized (queueLock) {
+                    nextText = speechQueue.pollFirst();
+                    if (nextText == null) {
+                        speechWorkerRunning = false;
+                        break;
+                    }
+                    remaining = speechQueue.size();
+                }
+
+                String spoken = nextText;
+                boolean looksTurkish = nextText.matches(".*[çğıöşüÇĞİÖŞÜ].*");
+                if (!looksTurkish && !geminiKey.isEmpty()) {
+                    String cached = translateCache.get(nextText);
+                    if (cached != null) {
+                        spoken = cached;
+                    } else {
+                        String tr = translateToTurkish(nextText);
+                        if (tr != null && !tr.isEmpty()) {
+                            translateCache.put(nextText, tr);
+                            spoken = tr;
+                        }
+                    }
+                }
+                if (!ttsEnabled || destroyed) break;
+
+                if (subVisible && !spoken.equals(nextText)) {
+                    final String show = spoken;
+                    ui.post(() -> showSubTranslation(show));
+                }
+
+                // Kuyruk birikmişse cümleyi kesmeden hızı hafifçe artırarak yetiş
+                float effectiveRate = remaining >= 1 ? Math.min(1.45f, ttsRate + 0.18f) : ttsRate;
+                ttsHelper.speakBlocking(spoken, ttsEngine, androidTtsPkg, androidTtsVoice, effectiveRate, geminiKey, geminiVoice);
+            }
+        } finally {
+            synchronized (queueLock) { speechWorkerRunning = false; }
+            setStreamVolume(1.0f);
+        }
+    }
+
+    private void setStreamVolume(float vol) {
+        ui.post(() -> {
+            if (exo != null) exo.setVolume(vol);
         });
     }
 
@@ -531,34 +650,23 @@ public class PlayerActivity extends AppCompatActivity {
         ui.postDelayed(hideSubBanner, 4500);
     }
 
-    private void speakTurkish(String text) {
-        if (tts != null && ttsReady && text != null && !text.isEmpty()) {
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "yz_cue");
-        }
-    }
-
     private String translateToTurkish(String text) {
         HttpURLConnection c = null;
         try {
-            String model = geminiModel.isEmpty() ? "gemini-2.5-flash" : geminiModel;
+            String model = geminiModel.isEmpty() ? "gemini-flash-latest" : geminiModel;
             String url = "https://generativelanguage.googleapis.com/v1beta/models/"
                 + URLEncoder.encode(model, "UTF-8")
                 + ":generateContent?key=" + URLEncoder.encode(geminiKey, "UTF-8");
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(4000);
-            c.setReadTimeout(5000);
+            c.setConnectTimeout(3500);
+            c.setReadTimeout(4500);
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             c.setDoOutput(true);
             JSONObject payload = new JSONObject();
-            JSONArray contents = new JSONArray();
-            JSONObject item = new JSONObject();
-            JSONArray parts = new JSONArray();
-            parts.put(new JSONObject().put("text",
-                "Şu TV altyazı satırını doğal ve kısa şekilde Türkçeye çevir, sadece çeviriyi yaz:\n" + text));
-            item.put("parts", parts);
-            contents.put(item);
-            payload.put("contents", contents);
+            payload.put("contents", new JSONArray().put(new JSONObject()
+                .put("parts", new JSONArray().put(new JSONObject()
+                    .put("text", "Şu TV altyazısını doğal ve kısa Türkçeye çevir, yalnız çeviriyi yaz:\n" + text)))));
             OutputStream os = c.getOutputStream();
             os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
             os.close();
@@ -597,8 +705,7 @@ public class PlayerActivity extends AppCompatActivity {
         streamIndex = 0;
         retriedOnce = false;
         forcedHls = false;
-        lastSpokenCue = "";
-        if (tts != null) tts.stop();
+        clearSpeechQueue();
         subBanner.setVisibility(View.GONE);
         playCurrent();
     }
@@ -815,16 +922,19 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        clearSpeechQueue();
         if (exo != null) exo.pause();
     }
 
     @Override
     protected void onDestroy() {
+        destroyed = true;
         ui.removeCallbacksAndMessages(null);
-        translateExec.shutdownNow();
-        if (tts != null) {
-            try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { }
-            tts = null;
+        clearSpeechQueue();
+        speechExec.shutdownNow();
+        if (ttsHelper != null) {
+            ttsHelper.shutdown();
+            ttsHelper = null;
         }
         if (exo != null) {
             exo.release();

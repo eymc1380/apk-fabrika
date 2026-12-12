@@ -211,6 +211,37 @@ public class MainActivity extends BridgeActivity {
                 return "";
             }
         }
+
+        @JavascriptInterface
+        public void getTtsInfo(final String reqId, final String enginePkg) {
+            net.execute(() -> deliver(reqId, TtsHelper.inspectDeviceTts(MainActivity.this, enginePkg)));
+        }
+
+        @JavascriptInterface
+        public void testTts(final String reqId, final String text, final String optsJson) {
+            net.execute(() -> {
+                TtsHelper h = new TtsHelper(MainActivity.this);
+                JSONObject res = new JSONObject();
+                try {
+                    JSONObject o = (optsJson == null || optsJson.isEmpty()) ? new JSONObject() : new JSONObject(optsJson);
+                    boolean ok = h.speakBlocking(
+                        text,
+                        o.optString("ttsEngine", "auto"),
+                        o.optString("androidTtsPkg", ""),
+                        o.optString("androidTtsVoice", "auto"),
+                        (float) o.optDouble("ttsRate", 1.08),
+                        o.optString("geminiKey", ""),
+                        o.optString("geminiVoice", "Aoede")
+                    );
+                    res.put("ok", ok);
+                } catch (Exception e) {
+                    try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+                } finally {
+                    h.shutdown();
+                }
+                deliver(reqId, res.toString());
+            });
+        }
     }
 
     private void deliver(String reqId, String resultJson) {
