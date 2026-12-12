@@ -301,9 +301,11 @@ public class MainActivity extends BridgeActivity {
                 try { in.close(); } catch (Exception ignored) { }
                 text = new String(data, StandardCharsets.UTF_8);
             }
+            String acao = c.getHeaderField("Access-Control-Allow-Origin");
             res.put("status", status);
             res.put("finalUrl", current);
             res.put("contentType", c.getContentType() == null ? "" : c.getContentType());
+            res.put("cors", acao != null && !acao.trim().isEmpty());
             res.put("body", text);
         } catch (Exception e) {
             try {
