@@ -1,5 +1,6 @@
 package com.erhan.yztv;
 
+import android.Manifest;
 import android.app.UiModeManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -7,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -53,6 +55,10 @@ public class MainActivity extends BridgeActivity {
     private final ExecutorService net = Executors.newFixedThreadPool(8);
     private final Map<String, String> results = new ConcurrentHashMap<>();
     private ActivityResultLauncher<Intent> playerLauncher;
+    private ActivityResultLauncher<Intent> filePickerLauncher;
+    private ActivityResultLauncher<String[]> permLauncher;
+    private volatile String pendingFileReqId = "";
+    private volatile String pendingPermReqId = "";
     private LanSyncManager lanSync;
 
     @Override
@@ -66,29 +72,31 @@ public class MainActivity extends BridgeActivity {
         ws.setMediaPlaybackRequiresUserGesture(false);
         webView.addJavascriptInterface(new Bridge(), "YZNative");
 
-        lanSync = new LanSyncManager(this, new LanSyncManager.Callback() {
-            @Override
-            public void onStateSyncedFromPeer(String mergedStateJson, String peerName, String statsJson) {
-                String js = "window.onYZLanSyncState && window.onYZLanSyncState("
-                    + JSONObject.quote(mergedStateJson) + ", "
-                    + JSONObject.quote(peerName) + ", "
-                    + JSONObject.quote(statsJson) + ");";
-                webView.post(() -> webView.evaluateJavascript(js, null));
-            }
+        try {
+            lanSync = new LanSyncManager(this, new LanSyncManager.Callback() {
+                @Override
+                public void onStateSyncedFromPeer(String mergedStateJson, String peerName, String statsJson) {
+                    String js = "window.onYZLanSyncState && window.onYZLanSyncState("
+                        + JSONObject.quote(mergedStateJson) + ", "
+                        + JSONObject.quote(peerName) + ", "
+                        + JSONObject.quote(statsJson) + ");";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                }
 
-            @Override
-            public void onPeersChanged(String peersJson) {
-                String js = "window.onYZPeersChanged && window.onYZPeersChanged(" + JSONObject.quote(peersJson) + ");";
-                webView.post(() -> webView.evaluateJavascript(js, null));
-            }
+                @Override
+                public void onPeersChanged(String peersJson) {
+                    String js = "window.onYZPeersChanged && window.onYZPeersChanged(" + JSONObject.quote(peersJson) + ");";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                }
 
-            @Override
-            public void onApkProgress(int pct, String message) {
-                String js = "window.onYZApkProgress && window.onYZApkProgress(" + pct + ", " + JSONObject.quote(message) + ");";
-                webView.post(() -> webView.evaluateJavascript(js, null));
-            }
-        });
-        lanSync.start();
+                @Override
+                public void onApkProgress(int pct, String message) {
+                    String js = "window.onYZApkProgress && window.onYZApkProgress(" + pct + ", " + JSONObject.quote(message) + ");";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                }
+            });
+            lanSync.start();
+        } catch (Throwable ignored) { }
 
         playerLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -106,6 +114,50 @@ public class MainActivity extends BridgeActivity {
                         + JSONObject.quote(savedEng != null ? savedEng : "") + ");";
                     webView.post(() -> webView.evaluateJavascript(js, null));
                 }
+            }
+        );
+
+        filePickerLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                final String reqId = pendingFileReqId;
+                pendingFileReqId = "";
+                if (reqId.isEmpty()) return;
+                if (result.getResultCode() == RESULT_OK && result.getData() != null && result.getData().getData() != null) {
+                    final Uri uri = result.getData().getData();
+                    net.execute(() -> {
+                        JSONObject o = new JSONObject();
+                        try (InputStream in = getContentResolver().openInputStream(uri)) {
+                            if (in != null) {
+                                byte[] data = readAll(in, 16 * 1024 * 1024);
+                                o.put("ok", true);
+                                o.put("body", new String(data, StandardCharsets.UTF_8));
+                            } else {
+                                o.put("ok", false);
+                                o.put("error", "Dosya açılamadı");
+                            }
+                        } catch (Throwable e) {
+                            try { o.put("ok", false); o.put("error", e.getMessage()); } catch (Exception ignored) { }
+                        }
+                        deliver(reqId, o.toString());
+                    });
+                } else {
+                    deliver(reqId, "{\"ok\":false,\"canceled\":true}");
+                }
+            }
+        );
+
+        permLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestMultiplePermissions(),
+            map -> {
+                final String reqId = pendingPermReqId;
+                pendingPermReqId = "";
+                if (reqId.isEmpty()) return;
+                boolean ok = true;
+                for (Boolean b : map.values()) {
+                    if (b == null || !b) ok = false;
+                }
+                deliver(reqId, "{\"granted\":" + ok + "}");
             }
         );
 
@@ -283,61 +335,121 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public String getSyncInfo() {
-            return lanSync != null ? lanSync.getDeviceInfoJson().toString() : "{}";
+            try { return lanSync != null ? lanSync.getDeviceInfoJson().toString() : "{}"; }
+            catch (Throwable t) { return "{}"; }
         }
 
         @JavascriptInterface
         public String setDeviceName(String name) {
-            if (lanSync != null) lanSync.setDeviceName(name);
+            try { if (lanSync != null) lanSync.setDeviceName(name); } catch (Throwable ignored) { }
             return getSyncInfo();
         }
 
         @JavascriptInterface
         public String getPeers() {
-            return lanSync != null ? lanSync.getPeersJson() : "[]";
+            try { return lanSync != null ? lanSync.getPeersJson() : "[]"; }
+            catch (Throwable t) { return "[]"; }
         }
 
         @JavascriptInterface
         public void scanPeers(final String reqId) {
             net.execute(() -> {
-                String p = lanSync != null ? lanSync.scanPeersSync() : "[]";
-                deliver(reqId, "{\"peers\":" + p + "}");
+                try {
+                    String p = lanSync != null ? lanSync.scanPeersSync() : "[]";
+                    deliver(reqId, "{\"peers\":" + p + "}");
+                } catch (Throwable t) {
+                    deliver(reqId, "{\"peers\":[]}");
+                }
             });
         }
 
         @JavascriptInterface
         public void addManualPeer(final String reqId, final String host, final int port) {
-            net.execute(() -> deliver(reqId, lanSync != null ? lanSync.addManualPeer(host, port).toString() : "{}"));
+            net.execute(() -> {
+                try { deliver(reqId, lanSync != null ? lanSync.addManualPeer(host, port).toString() : "{}"); }
+                catch (Throwable t) { deliver(reqId, "{\"ok\":false}"); }
+            });
         }
 
         @JavascriptInterface
         public void syncPeer(final String reqId, final String ip, final int port, final String mode) {
-            net.execute(() -> deliver(reqId, lanSync != null ? lanSync.syncWithPeer(ip, port, mode).toString() : "{}"));
+            net.execute(() -> {
+                try { deliver(reqId, lanSync != null ? lanSync.syncWithPeer(ip, port, mode).toString() : "{}"); }
+                catch (Throwable t) { deliver(reqId, "{\"ok\":false}"); }
+            });
         }
 
         @JavascriptInterface
         public void installPeerApk(final String reqId, final String ip, final int port) {
-            net.execute(() -> deliver(reqId, lanSync != null ? lanSync.downloadAndInstallApk(ip, port).toString() : "{}"));
+            net.execute(() -> {
+                try { deliver(reqId, lanSync != null ? lanSync.downloadAndInstallApk(ip, port).toString() : "{}"); }
+                catch (Throwable t) { deliver(reqId, "{\"ok\":false}"); }
+            });
         }
 
         @JavascriptInterface
         public String saveFolderBackup(String stateJson, String m3uText, boolean isAuto) {
-            return lanSync != null ? lanSync.saveFolderBackup(stateJson, m3uText, isAuto).toString() : "{\"ok\":false}";
+            try { return lanSync != null ? lanSync.saveFolderBackup(stateJson, m3uText, isAuto).toString() : "{\"ok\":false}"; }
+            catch (Throwable t) { return "{\"ok\":false}"; }
         }
 
         @JavascriptInterface
         public String listFolderBackups() {
-            return lanSync != null ? lanSync.listFolderBackups().toString() : "{\"ok\":false,\"files\":[]}";
+            try { return lanSync != null ? lanSync.listFolderBackups().toString() : "{\"ok\":false,\"files\":[]}"; }
+            catch (Throwable t) { return "{\"ok\":false,\"files\":[]}"; }
         }
 
         @JavascriptInterface
         public String readFolderBackup(String fileName) {
-            return lanSync != null ? lanSync.readFolderBackup(fileName).toString() : "{\"ok\":false}";
+            try { return lanSync != null ? lanSync.readFolderBackup(fileName).toString() : "{\"ok\":false}"; }
+            catch (Throwable t) { return "{\"ok\":false}"; }
         }
 
         @JavascriptInterface
         public String deleteFolderBackup(String fileName) {
-            return lanSync != null ? lanSync.deleteFolderBackup(fileName).toString() : "{\"ok\":false}";
+            try { return lanSync != null ? lanSync.deleteFolderBackup(fileName).toString() : "{\"ok\":false}"; }
+            catch (Throwable t) { return "{\"ok\":false}"; }
+        }
+
+        @JavascriptInterface
+        public void requestStoragePermission(final String reqId) {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        deliver(reqId, "{\"granted\":true,\"sdk\":" + Build.VERSION.SDK_INT + "}");
+                        return;
+                    }
+                    boolean hasW = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+                    boolean hasR = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+                    if (hasW && hasR) {
+                        deliver(reqId, "{\"granted\":true,\"sdk\":" + Build.VERSION.SDK_INT + "}");
+                        return;
+                    }
+                    pendingPermReqId = reqId;
+                    permLauncher.launch(new String[] {
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    });
+                } catch (Throwable e) {
+                    deliver(reqId, "{\"granted\":true,\"fallback\":true}");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pickBackupFile(final String reqId) {
+            runOnUiThread(() -> {
+                try {
+                    pendingFileReqId = reqId;
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    filePickerLauncher.launch(intent);
+                } catch (Throwable e) {
+                    pendingFileReqId = "";
+                    deliver(reqId, "{\"ok\":false,\"error\":\"Bu cihazda dosya seçici yok; Download/YZTV_Sync klasörünü kullanın.\"}");
+                }
+            });
         }
 
         @JavascriptInterface

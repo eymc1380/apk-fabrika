@@ -167,15 +167,17 @@ public class LanSyncManager {
     public synchronized void start() {
         if (running) return;
         running = true;
-        startHttpServer();
-        startUdpListener();
-        startNsd();
+        try { startHttpServer(); } catch (Throwable ignored) { }
+        try { startUdpListener(); } catch (Throwable ignored) { }
+        serverPool.execute(() -> {
+            try { startNsd(); } catch (Throwable ignored) { }
+        });
         scheduler.scheduleAtFixedRate(() -> {
             if (!running) return;
             try {
                 pruneOldPeers();
                 sendDiscoveryBurst(false);
-            } catch (Exception ignored) { }
+            } catch (Throwable ignored) { }
         }, 1, 10, TimeUnit.SECONDS);
     }
 
@@ -198,11 +200,20 @@ public class LanSyncManager {
 
     // ---------------- Klasör Yedekleme & Veriyolu ----------------
     public File getSyncDir() {
-        File ext = ctx.getExternalFilesDir(null);
-        File base = ext != null ? ext : ctx.getFilesDir();
-        File dir = new File(base, "YZTV_Sync");
-        if (!dir.exists()) dir.mkdirs();
-        return dir;
+        try {
+            File ext = ctx.getExternalFilesDir(null);
+            if (ext != null) {
+                File dir = new File(ext, "YZTV_Sync");
+                if ((dir.exists() || dir.mkdirs()) && dir.canWrite()) {
+                    return dir;
+                }
+            }
+        } catch (Throwable ignored) { }
+        File internal = new File(ctx.getFilesDir(), "YZTV_Sync");
+        try {
+            if (!internal.exists()) internal.mkdirs();
+        } catch (Throwable ignored) { }
+        return internal;
     }
 
     public String getPublicFolderDisplay() {
@@ -233,26 +244,30 @@ public class LanSyncManager {
             String ts = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date(now));
             String safeDev = sanitizeFileSegment(getDeviceName());
             String prefix = isAuto ? "otoyedek_" : "";
-            String jsonName = ts + "_" + prefix + safeDev + "_" + cnt + "kanal.json";
-            String m3uName = ts + "_" + safeDev + "_" + cnt + "kanal.m3u";
+            final String jsonName = ts + "_" + prefix + safeDev + "_" + cnt + "kanal.json";
+            final String m3uName = ts + "_" + safeDev + "_" + cnt + "kanal.m3u";
 
             File dir = getSyncDir();
-            byte[] jsonBytes = st.toString(2).getBytes(StandardCharsets.UTF_8);
+            final byte[] jsonBytes = st.toString(2).getBytes(StandardCharsets.UTF_8);
             writeFileBytes(new File(dir, jsonName), jsonBytes);
             writeFileBytes(new File(dir, "yztv_sync_latest.json"), jsonBytes);
 
-            if (m3uText != null && !m3uText.isEmpty()) {
-                byte[] m3uBytes = m3uText.getBytes(StandardCharsets.UTF_8);
+            final byte[] m3uBytes = (m3uText != null && !m3uText.isEmpty()) ? m3uText.getBytes(StandardCharsets.UTF_8) : null;
+            if (m3uBytes != null) {
                 writeFileBytes(new File(dir, "yztv_kanallar_latest.m3u"), m3uBytes);
                 if (!isAuto) {
                     writeFileBytes(new File(dir, m3uName), m3uBytes);
-                    mirrorToDownloads(m3uName, "audio/x-mpegurl", m3uBytes);
                 }
             }
-            if (!isAuto) {
-                mirrorToDownloads(jsonName, "application/json", jsonBytes);
-            }
-            mirrorToDownloads("yztv_sync_latest.json", "application/json", jsonBytes);
+
+            final boolean manualCopy = !isAuto;
+            serverPool.execute(() -> {
+                if (manualCopy) {
+                    mirrorToDownloads(jsonName, "application/json", jsonBytes);
+                    if (m3uBytes != null) mirrorToDownloads(m3uName, "audio/x-mpegurl", m3uBytes);
+                }
+                mirrorToDownloads("yztv_sync_latest.json", "application/json", jsonBytes);
+            });
 
             pruneOldSnapshots(dir, 25);
 
@@ -260,7 +275,7 @@ public class LanSyncManager {
             out.put("fileName", jsonName);
             out.put("folderPath", dir.getAbsolutePath());
             out.put("publicFolderPath", getPublicFolderDisplay());
-        } catch (Exception e) {
+        } catch (Throwable e) {
             try { out.put("ok", false); out.put("error", e.getMessage()); } catch (Exception ignored) { }
         }
         return out;
@@ -275,7 +290,7 @@ public class LanSyncManager {
                     cr.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                         MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
                         new String[] { fileName, relPath + "/" });
-                } catch (Exception ignored) { }
+                } catch (Throwable ignored) { }
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
@@ -287,11 +302,15 @@ public class LanSyncManager {
                     }
                 }
             } else {
+                if (ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    return;
+                }
                 File pub = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "YZTV_Sync");
-                if (!pub.exists()) pub.mkdirs();
-                writeFileBytes(new File(pub, fileName), data);
+                if ((pub.exists() || pub.mkdirs()) && pub.canWrite()) {
+                    writeFileBytes(new File(pub, fileName), data);
+                }
             }
-        } catch (Exception ignored) { }
+        } catch (Throwable ignored) { }
     }
 
     private static void pruneOldSnapshots(File dir, int maxKeep) {

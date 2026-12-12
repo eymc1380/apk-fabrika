@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.5.0';
+  const APP_VERSION = '1.5.1';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -2241,6 +2241,177 @@
       toast('✔ Tüm link ve motor kontrolleri bitti');
     };
 
+    async function updateSavedChannelsWithAi() {
+      if (!state.channels.length) return toast('Önce kanallarınıza en az 1 kanal ekleyin');
+      const btn = $('#btnUpdateSavedChannels');
+      if (btn?.dataset.busy === '1') return;
+      if (btn) { btn.dataset.busy = '1'; btn.disabled = true; }
+
+      const prog = $('#chUpdateProgress');
+      const bar = prog?.querySelector('.bar');
+      const pTxt = prog?.querySelector('span');
+      const noteEl = $('#chUpdateNote');
+      const setProg = (msg, pct) => {
+        if (prog) {
+          prog.hidden = false;
+          if (bar) bar.style.width = Math.max(4, Math.min(100, pct)) + '%';
+          if (pTxt) pTxt.textContent = msg;
+        }
+      };
+
+      try {
+        if (noteEl) noteEl.hidden = true;
+        setProg('Aktif M3U kaynakları taze indiriliyor…', 8);
+
+        const { all, errors } = await gatherEnabledChannels(true, (m, pct) => {
+          setProg(m, Math.min(40, Math.max(8, pct || 20)));
+        });
+
+        const total = state.channels.length;
+        let tested = 0;
+        const queue = [...state.channels];
+        const brokenList = [];
+        let alreadyOkCount = 0;
+
+        setProg(`Kayıtlı ${total} kanalın mevcut linkleri test ediliyor…`, 42);
+        const testWorker = async () => {
+          while (queue.length) {
+            const ch = queue.shift();
+            let anyOk = false;
+            let hasBroken = false;
+            for (const u of ch.urls) {
+              const r = await verifyAndPickBestEngine(u.url, u.ua, u.ref);
+              u.ok = r.ok;
+              u.ms = r.ms;
+              u.lastCheck = Date.now();
+              if (r.recommendedUa && !u.ua) u.ua = r.recommendedUa;
+              if (r.ok && r.engine) {
+                u.engine = r.engine;
+                if (!ch.engineLocked) ch.engine = r.engine;
+                anyOk = true;
+              } else if (r.ok === false) {
+                hasBroken = true;
+              }
+            }
+            if (!ch.urls.length) hasBroken = true;
+            if (!anyOk && !ch.engineLocked) ch.engine = 'auto';
+            ch.urls.sort((a, b) => (b.ok === true ? 1 : 0) - (a.ok === true ? 1 : 0));
+
+            tested++;
+            setProg(`Linkler test ediliyor (${tested}/${total})…`, 42 + Math.round((tested / Math.max(1, total)) * 28));
+
+            const needsRepair = hasBroken || (!anyOk && HAS_NATIVE);
+            if (needsRepair) brokenList.push(ch);
+            else alreadyOkCount++;
+          }
+        };
+        await Promise.all([testWorker(), testWorker(), testWorker()]);
+        renderChannels();
+
+        let repairedCount = 0;
+        let cleanedCount = 0;
+        let unresolvedCount = 0;
+        const hasGemini = !!(state.settings.geminiKey || '').trim();
+
+        for (let i = 0; i < brokenList.length; i++) {
+          const ch = brokenList[i];
+          setProg(`"${ch.name}" için YZ güncel link arıyor (${i + 1}/${brokenList.length})…`, 70 + Math.round(((i + 1) / Math.max(1, brokenList.length)) * 28));
+
+          const chKey = syncNameKey(ch.name);
+          const existingUrls = new Set(ch.urls.map(u => u.url));
+          const existingBad = new Set(ch.urls.filter(u => u.ok === false).map(u => u.url));
+          const replacements = [];
+
+          if (all.length > 0) {
+            let cand = scoreCandidates(all, ch.name).filter(c =>
+              c.score >= 55 || syncNameKey(prettyChannelInfo(c.n).title) === chKey
+            );
+            if (!cand.length && hasGemini) {
+              try {
+                const aiPlan = await askGeminiExpand(ch.name);
+                if (aiPlan) {
+                  cand = scoreCandidates(all, ch.name, aiPlan).filter(c =>
+                    c.score >= 45 || syncNameKey(prettyChannelInfo(c.n).title) === chKey
+                  );
+                }
+              } catch { /* yerel puanlama yeterli */ }
+            }
+
+            for (const c of cand.slice(0, 10)) {
+              if (!c.u || existingBad.has(c.u) || existingUrls.has(c.u)) continue;
+              existingUrls.add(c.u);
+              const r = await verifyAndPickBestEngine(c.u, c.ua, c.ref);
+              if (r.ok === true) {
+                replacements.push({
+                  urlObj: {
+                    url: c.u,
+                    ua: c.ua || r.recommendedUa || '',
+                    ref: c.ref || '',
+                    ok: true,
+                    ms: r.ms || 0,
+                    lastCheck: Date.now(),
+                    engine: r.engine || 'auto'
+                  },
+                  logo: c.l || ''
+                });
+                if (replacements.length >= 2) break;
+              }
+            }
+          }
+
+          if (replacements.length > 0) {
+            const kept = ch.urls.filter(u => u.ok !== false);
+            const newUrls = replacements.map(x => x.urlObj);
+            ch.urls = [...newUrls, ...kept];
+            const firstEng = newUrls[0].engine || kept.find(u => u.ok === true && u.engine)?.engine;
+            if (firstEng && !ch.engineLocked) ch.engine = firstEng;
+            if (!ch.logo && replacements[0].logo) ch.logo = replacements[0].logo;
+            ch.updatedAt = Date.now();
+            repairedCount++;
+          } else {
+            const workingKept = ch.urls.filter(u => u.ok === true);
+            if (workingKept.length > 0 && workingKept.length < ch.urls.length) {
+              ch.urls = ch.urls.filter(u => u.ok !== false);
+              ch.updatedAt = Date.now();
+              cleanedCount++;
+            } else if (!ch.urls.some(u => u.ok === true)) {
+              ch.updatedAt = Date.now();
+              unresolvedCount++;
+            }
+          }
+          renderChannels();
+        }
+
+        saveState();
+        renderChannels();
+        renderSearchResults();
+        if (prog) prog.hidden = true;
+
+        const srcWarn = errors.length ? ` · ${errors.length} kaynak okunamadı` : '';
+        let summary;
+        if (repairedCount > 0) {
+          summary = `✨ YZ güncelleme bitti: ${repairedCount} kanalın kırık linki yenilendi, ${alreadyOkCount} kanal zaten çalışıyordu` +
+            (unresolvedCount ? `, ${unresolvedCount} kanal için çalışan kaynak bulunamadı` : '') + srcWarn;
+        } else if (cleanedCount > 0 && !unresolvedCount) {
+          summary = `✔ ${cleanedCount} kanaldaki kırık yedek link temizlendi; tüm kanallar çalışıyor` + srcWarn;
+        } else if (unresolvedCount > 0) {
+          summary = `⚠️ ${unresolvedCount} kanalda kırık link var ancak açık M3U kaynaklarında (${all.length.toLocaleString('tr-TR')} kayıt) çalışan yeni eşleşme bulunamadı` + srcWarn;
+        } else {
+          summary = `✔ Tüm kayıtlı kanallar (${total}) çalışıyor; kırık link bulunamadı` + srcWarn;
+        }
+
+        if (noteEl) {
+          noteEl.hidden = false;
+          noteEl.textContent = summary;
+        }
+        toast(repairedCount > 0 ? `✨ ${repairedCount} kanal güncel linkle kaydedildi` : summary);
+      } finally {
+        if (prog) prog.hidden = true;
+        if (btn) { btn.dataset.busy = ''; btn.disabled = false; }
+      }
+    }
+    if ($('#btnUpdateSavedChannels')) $('#btnUpdateSavedChannels').onclick = updateSavedChannelsWithAi;
+
     $('#searchForm').onsubmit = (e) => { e.preventDefault(); runSearch($('#searchInput').value); };
     $('#btnSaveAllWorking').onclick = () => {
       const n = saveAllWorkingCandidates();
@@ -2525,17 +2696,13 @@
       renderFolderBackups();
       toast(r.ok ? `💾 Klasöre kaydedildi: ${r.fileName}` : ('✖ Yedek hatası: ' + (r.error || '')));
     };
-    $('#btnFolderRefresh').onclick = () => renderFolderBackups();
-    $('#btnFileRestore').onclick = () => $('#restoreFileInput').click();
-    $('#restoreFileInput').onchange = async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file) return;
-      const txt = await file.text();
+    const importBackupText = (txt) => {
+      if (!txt || !String(txt).trim()) return toast('Dosya boş');
       if (txt.trim().startsWith('#EXTM3U') || txt.includes('#EXTINF')) {
         const items = parseM3U(txt, 'file-restore', 'Dosya');
         items.forEach(c => saveChannelCandidate(c));
         renderChannels();
+        renderFolderBackups();
         toast(`✔ ${items.length} kanal dosyadan eklendi`);
         return;
       }
@@ -2547,6 +2714,41 @@
       } catch {
         toast('Geçersiz yedek dosyası');
       }
+    };
+    $('#btnFolderRefresh').onclick = () => renderFolderBackups();
+    if ($('#btnStoragePerm')) {
+      $('#btnStoragePerm').onclick = async () => {
+        if (!HAS_NATIVE || typeof window.YZNative.requestStoragePermission !== 'function') {
+          return toast('Klasör izni yalnızca Android APK üzerinde istenir');
+        }
+        const r = await nativeCall('requestStoragePermission');
+        renderFolderBackups();
+        if (r && r.granted) {
+          toast('✔ Klasör/depolama izni verildi');
+        } else {
+          toast('Depolama izni verilmedi veya bu Android sürümünde uygulama klasörü otomatik kullanılıyor');
+        }
+      };
+    }
+    $('#btnFileRestore').onclick = async () => {
+      if (HAS_NATIVE && typeof window.YZNative.pickBackupFile === 'function') {
+        const r = await nativeCall('pickBackupFile');
+        if (r?.canceled) return;
+        if (r?.ok && r.body) {
+          importBackupText(r.body);
+        } else {
+          toast('✖ Dosya okunamadı: ' + (r?.error || 'Seçim iptal edildi'));
+        }
+        return;
+      }
+      $('#restoreFileInput').click();
+    };
+    $('#restoreFileInput').onchange = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const txt = await file.text();
+      importBackupText(txt);
     };
     $('#btnBannerDismiss').onclick = () => {
       const newer = findNewerApkPeer();

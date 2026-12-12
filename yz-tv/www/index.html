@@ -49,7 +49,10 @@
           <option value="az">Ad: A → Z</option>
         </select>
         <button id="btnTestAll" class="ghost">🩺 Link &amp; Motor Test</button>
+        <button id="btnUpdateSavedChannels" class="primary" title="YZ kayıtlı kanalları adlarıyla yeniden tarar ve kırık linkleri günceller">✨ Kanalları Güncelle</button>
       </div>
+      <div class="progress" id="chUpdateProgress" hidden><div class="bar"></div><span></span></div>
+      <div class="ai-note" id="chUpdateNote" hidden></div>
       <div class="chips" id="groupChips"></div>
       <div class="grid" id="channelGrid"></div>
       <div class="empty" id="channelEmpty">
@@ -172,6 +175,7 @@
             <button class="primary" id="btnFolderBackupNow">💾 Klasöre Tarihli Yedek Al</button>
             <button class="ghost" id="btnFolderRefresh">🔄 Klasörü Yenile</button>
             <button class="ghost" id="btnFileRestore">📂 Dosyadan Geri Yükle</button>
+            <button class="ghost" id="btnStoragePerm">🔐 Klasör İzni Ver</button>
             <input type="file" id="restoreFileInput" accept=".json,.m3u,.m3u8,application/json" hidden>
           </div>
           <div id="folderBackupList" class="backup-list"></div>
