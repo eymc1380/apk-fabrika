@@ -81,7 +81,7 @@
       <div class="ai-note" id="aiNote" hidden></div>
       <div class="results-bar" id="resultsBar" hidden>
         <span id="resultsSummary"></span>
-        <button class="primary" id="btnSaveAllWorking">💾 Çalışan Tümünü Kaydet</button>
+        <button class="primary" id="btnSaveAllWorking">💾 Çalışanları Seç &amp; Kaydet</button>
       </div>
       <div class="results" id="results"></div>
     </section>
@@ -173,7 +173,7 @@
 
         <div class="card">
           <h3>📁 Klasör Veriyolu &amp; Tarihli Yedekleme</h3>
-          <p class="muted small">Cihazlarda tarih, saat ve cihaz ismiyle klasör yedekleri tutulur. Birleştirmede en güncel kayıtlar korunur.</p>
+          <p class="muted small">En fazla 4 tarihli yedek tutulur; yeni gelen en eskiyi otomatik siler. Birleştirmede en güncel kayıtlar korunur.</p>
           <div class="path-box small" id="syncFolderPath">Veriyolu hazırlanıyor…</div>
           <div class="row wrap">
             <button class="primary" id="btnFolderBackupNow">💾 Klasöre Tarihli Yedek Al</button>
@@ -226,7 +226,8 @@
             </select>
           </label>
           <label>Öncelikli ülke (ISO kodu)<input id="setCountry" maxlength="2" placeholder="TR"></label>
-          <label class="check"><input type="checkbox" id="setAutoSave"> Bulunan kanalları otomatik kaydet</label>
+          <label class="check"><input type="checkbox" id="setAutoSave"> YZ aramada çalışan kanalları kaydetmeyi teklif et / kaydet</label>
+          <label class="check"><input type="checkbox" id="setConfirmSave"> Kaydetmeden önce çalışan kanalları sorarak onayla (çalışmayanlar hariç)</label>
           <label class="check"><input type="checkbox" id="setAutoTest"> Arama sırasında linkleri &amp; motorları otomatik test et</label>
           <label class="check"><input type="checkbox" id="setAutoTrAudio"> Otomatik Türkçe ses dili seç</label>
           <label class="check"><input type="checkbox" id="setAutoTrSub"> Otomatik Türkçe altyazı göster (seslendirmeden bağımsız)</label>

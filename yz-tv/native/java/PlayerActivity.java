@@ -101,6 +101,7 @@ public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_URL_INDEX = "url_index";
     public static final String EXTRA_SWITCH_ENGINE = "switch_engine";
     public static final String EXTRA_SAVED_ENGINE = "saved_engine";
+    public static final String EXTRA_DELETE_CHANNEL = "delete_channel";
     private static final String UA_BROWSER =
         "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private static final String UA_VLC = "VLC/3.0.20 LibVLC/3.0.20";
@@ -167,6 +168,7 @@ public class PlayerActivity extends AppCompatActivity {
     private Button btnTts;
     private Button btnEngine;
     private ListView drawer;
+    private AlertDialog failedDialog;
     private String currentVideoRes = "";
     private String currentAudioInfo = "";
 
@@ -967,6 +969,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void startChannel(int idx) {
+        dismissFailedDialog();
         chIndex = idx;
         streamIndex = 0;
         retriedOnce = false;
@@ -1024,9 +1027,11 @@ public class PlayerActivity extends AppCompatActivity {
                 forcedHls = false;
                 playCurrent();
             } else {
-                showOverlay(ch.name + "\nAçılamadı: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName())
+                String errReason = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                showOverlay(ch.name + "\nAçılamadı: " + errReason
                     + "\nYukarı/Aşağı kanal değiştirin veya üstten 🎬 Motor ile başka oynatıcı deneyin.");
                 ui.removeCallbacks(hideOverlay);
+                showPlaybackFailedDialog(ch, errReason);
             }
         }
     }
@@ -1086,9 +1091,45 @@ public class PlayerActivity extends AppCompatActivity {
             playCurrent();
             return;
         }
-        showOverlay(ch.name + "\nAçılamadı: " + e.getErrorCodeName()
+        String errCode = e.getErrorCodeName();
+        showOverlay(ch.name + "\nAçılamadı: " + errCode
             + "\nYukarı/Aşağı kanal değiştirin veya üstten 🎬 Motor ile başka oynatıcı deneyin.");
         ui.removeCallbacks(hideOverlay);
+        showPlaybackFailedDialog(ch, errCode);
+    }
+
+    private void dismissFailedDialog() {
+        if (failedDialog != null) {
+            try { failedDialog.dismiss(); } catch (Throwable ignored) { }
+            failedDialog = null;
+        }
+    }
+
+    private void showPlaybackFailedDialog(final Channel ch, String reason) {
+        if (destroyed || isFinishing() || isDestroyed() || ch == null) return;
+        dismissFailedDialog();
+        boolean hasSavedId = ch.id != null && !ch.id.isEmpty();
+        try {
+            AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("⚠️ Yayın Açılamadı · " + ch.name)
+                .setMessage("Media3 oynatıcısında açılamadı (" + reason + ").\nDiğer motorlarla deneyebilir"
+                    + (hasSavedId ? " veya çalışmıyorsa kanalı silebilirsiniz." : "."))
+                .setPositiveButton("🔄 Diğer Motorları Dene", (d, w) -> applyEngineChoice("__try_web_all__", false))
+                .setNegativeButton("Kapat", null);
+            if (hasSavedId) {
+                b.setNeutralButton("🗑️ Kanalı Sil", (d, w) -> {
+                    Intent delRes = new Intent();
+                    delRes.putExtra(EXTRA_CHANNEL_ID, ch.id);
+                    delRes.putExtra(EXTRA_URL_INDEX, streamIndex);
+                    delRes.putExtra(EXTRA_SWITCH_ENGINE, "");
+                    delRes.putExtra(EXTRA_SAVED_ENGINE, "");
+                    delRes.putExtra(EXTRA_DELETE_CHANNEL, ch.id);
+                    setResult(RESULT_OK, delRes);
+                    finish();
+                });
+            }
+            failedDialog = b.show();
+        } catch (Throwable ignored) { }
     }
 
     private void applyNumericZap() {
@@ -1275,6 +1316,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        dismissFailedDialog();
         ui.removeCallbacksAndMessages(null);
         clearSpeechQueue();
         speechExec.shutdownNow();

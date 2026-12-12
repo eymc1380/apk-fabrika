@@ -107,11 +107,13 @@ public class MainActivity extends BridgeActivity {
                     int urlIdx = d.getIntExtra(PlayerActivity.EXTRA_URL_INDEX, 0);
                     String swEng = d.getStringExtra(PlayerActivity.EXTRA_SWITCH_ENGINE);
                     String savedEng = d.getStringExtra(PlayerActivity.EXTRA_SAVED_ENGINE);
+                    String delChId = d.getStringExtra(PlayerActivity.EXTRA_DELETE_CHANNEL);
                     String js = "window.onYZPlayerAction && window.onYZPlayerAction("
                         + JSONObject.quote(chId != null ? chId : "") + ", "
                         + urlIdx + ", "
                         + JSONObject.quote(swEng != null ? swEng : "") + ", "
-                        + JSONObject.quote(savedEng != null ? savedEng : "") + ");";
+                        + JSONObject.quote(savedEng != null ? savedEng : "") + ", "
+                        + JSONObject.quote(delChId != null ? delChId : "") + ");";
                     webView.post(() -> webView.evaluateJavascript(js, null));
                 }
             }

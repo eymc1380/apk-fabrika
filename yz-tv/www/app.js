@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.5.4';
+  const APP_VERSION = '1.5.5';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -38,6 +38,7 @@
     autoSaveMode: 'all',
     country: 'TR',
     autoSave: true,
+    confirmSave: true,
     autoTest: true,
     autoLanSync: true,
     autoTrAudio: true,
@@ -493,11 +494,15 @@
             }
           });
           state.schemaVersion = 2;
+        }
+        if (!parsed.schemaVersion || parsed.schemaVersion < 3) {
+          state.settings.confirmSave = true;
+          state.schemaVersion = 3;
           saveState({ skipBackup: true, skipLan: true });
         }
       } catch { /* yoksay */ }
     }
-    state.schemaVersion = 2;
+    state.schemaVersion = 3;
     state.activeGroup = 'Tümü';
     state.channels = sanitizeChannelsList(state.channels);
     if (!state.deviceId) {
@@ -689,6 +694,7 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
   }
 
+  const MAX_FOLDER_BACKUPS = 4;
   function saveFolderSnapshot(isAuto = false) {
     const json = JSON.stringify(state);
     const m3u = buildChannelsM3u(state.channels);
@@ -701,11 +707,11 @@
     const now = new Date();
     const dev = (state.deviceName || 'Tarayici').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 20) || 'Tarayici';
     const name = `${formatBackupTs(now)}_${isAuto ? 'otoyedek_' : ''}${dev}_${state.channels.length}kanal.json`;
-    if (isAuto && list.length && (now.getTime() - (list[0].modifiedAt || 0)) < 45000) {
+    if (isAuto && list.length && (now.getTime() - (list[0].modifiedAt || 0)) < 300000) {
       return { ok: true, fileName: list[0].name, folderPath: 'Tarayıcı Yerel Klasörü (YZTV_Sync)', publicFolderPath: 'localStorage/YZTV_Sync' };
     }
     const entry = { name, size: json.length, modifiedAt: now.getTime(), dateStr: formatBackupTs(now).replace('_', ' '), body: json };
-    const next = [entry, ...list].slice(0, 20);
+    const next = [entry, ...list].slice(0, MAX_FOLDER_BACKUPS);
     try { localStorage.setItem('yztv_folder_backups_v1', JSON.stringify(next)); } catch { /* yoksay */ }
     if (!isAuto && $('#page-sync')?.classList.contains('active')) renderFolderBackups();
     return { ok: true, fileName: name, folderPath: 'Tarayıcı Yerel Klasörü (YZTV_Sync)', publicFolderPath: 'localStorage/YZTV_Sync' };
@@ -1150,20 +1156,16 @@
     }
 
     if (state.settings.autoSave && lastSearchResults.length) {
-      if (state.settings.autoSaveMode === 'best') {
-        const best = lastSearchResults.find(x => x.probe?.ok === true)
-          || (lastSearchResults[0].probe?.ok !== false ? lastSearchResults[0] : null);
-        if (best) {
-          const backups = lastSearchResults.filter(x =>
-            x !== best && cleanChannelName(x.n) === cleanChannelName(best.n) && x.probe?.ok !== false
-          ).slice(0, 2);
-          const info = saveChannelCandidate(best, backups);
-          renderChannels();
-          renderSearchResults();
-          toast(info.addedUrl ? `💾 "${info.channel.name}" (${ENGINE_SHORT[info.channel.engine] || 'Otomatik'}) kaydedildi` : `✔ "${info.channel.name}" zaten kayıtlı`);
-        }
+      const groups = getWorkingSearchGroups(lastSearchResults);
+      if (!groups.length) {
+        const brokenCnt = lastSearchResults.filter(x => x.probe?.ok === false).length;
+        toast(brokenCnt ? `Çalışan kanal bulunamadı (${brokenCnt} bozuk kanal hariç tutuldu)` : 'Kaydedilecek çalışan kanal bulunamadı');
+      } else if (state.settings.confirmSave !== false) {
+        prog.hidden = true;
+        openSearchSavePrompt(groups);
+        return;
       } else {
-        const savedCount = saveAllWorkingCandidates();
+        const savedCount = saveSearchGroups(groups);
         if (savedCount > 0) {
           toast(`💾 ${savedCount} çalışan kanal uygun motoruyla kaydedildi`);
         }
@@ -1173,34 +1175,123 @@
     prog.hidden = true;
   }
 
-  function saveAllWorkingCandidates() {
-    let working = lastSearchResults.filter(x => x.probe?.ok === true);
-    if (working.length === 0) {
-      // Tarayıcı CORS önizlemesinde doğrulanabilir olanları al
-      working = lastSearchResults.filter(x => x.probe && x.probe.ok !== false);
+  function getWorkingSearchGroups(results) {
+    let pool = results.filter(x => x.probe?.ok === true);
+    if (!pool.length && !HAS_NATIVE && state.settings.autoTest) {
+      pool = results.filter(x => x.probe && x.probe.ok !== false);
     }
-    if (working.length === 0 && !state.settings.autoTest) {
-      working = lastSearchResults.slice(0, 25);
+    if (!pool.length && !state.settings.autoTest) {
+      pool = results.filter(x => !x.probe || x.probe.ok !== false).slice(0, 30);
     }
-    if (working.length === 0) return 0;
-
-    // Aynı kanalı yedek linklerle grupla
+    if (state.settings.autoSaveMode === 'best' && pool.length) {
+      const best = pool[0];
+      const bestKey = cleanChannelName(best.n) || best.u;
+      pool = pool.filter(x => (cleanChannelName(x.n) || x.u) === bestKey).slice(0, 3);
+    }
     const groups = new Map();
-    for (const c of working) {
+    for (const c of pool) {
       const key = cleanChannelName(c.n) || c.u;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(c);
     }
+    return [...groups.values()];
+  }
 
+  function saveSearchGroups(groupArr) {
+    if (!Array.isArray(groupArr) || !groupArr.length) return 0;
     let touched = 0;
-    for (const arr of groups.values()) {
+    for (const arr of groupArr) {
       const res = saveChannelCandidate(arr[0], arr.slice(1, 4), true);
       if (res.addedUrl) touched++;
     }
     saveState();
     renderChannels();
     renderSearchResults();
-    return touched || groups.size;
+    return touched || groupArr.length;
+  }
+
+  function openSearchSavePrompt(groups) {
+    if (!groups || !groups.length) {
+      const brokenSkipped = lastSearchResults.filter(x => x.probe?.ok === false).length;
+      return toast(brokenSkipped ? `Çalışan kanal bulunamadı (${brokenSkipped} bozuk kanal hariç tutuldu)` : 'Kaydedilecek çalışan kanal bulunamadı');
+    }
+    const modal = $('#modal');
+    const box = $('#modalBox');
+    const brokenSkipped = lastSearchResults.filter(x => x.probe?.ok === false).length;
+    const rows = groups.map((arr, idx) => {
+      const primary = arr[0];
+      const info = prettyChannelInfo(primary.n);
+      const alreadySaved = arr.some(x => isUrlSaved(x.u));
+      const engLabel = primary.probe?.engine ? (ENGINE_SHORT[primary.probe.engine] || primary.probe.engine) : '';
+      const msTxt = primary.probe?.ms ? `${primary.probe.ms} ms` : 'Hazır';
+      const bkTxt = arr.length > 1 ? ` · +${arr.length - 1} yedek` : '';
+      return `
+        <label style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--line);margin:0;color:var(--text)">
+          <input type="checkbox" data-ss-idx="${idx}" ${alreadySaved ? '' : 'checked'} style="width:18px;height:18px;margin:0;flex-shrink:0">
+          <span style="flex:1;min-width:0">
+            <b>${esc(info.title)}</b>
+            ${engLabel ? `<span class="badge eng">${esc(engLabel)}</span>` : ''}
+            ${alreadySaved ? '<span class="badge">✔ Kayıtlı</span>' : ''}
+            <span class="muted small" style="display:block">${esc(msTxt)}${esc(bkTxt)} · ${esc(primary.sn)}</span>
+          </span>
+        </label>`;
+    }).join('');
+
+    box.innerHTML = `
+      <h3>✨ Çalışan Kanalları Kaydet (${groups.length})</h3>
+      <p class="muted small">Çalışmayan kanallar hariç tutuldu${brokenSkipped ? ` (${brokenSkipped} bozuk link elendi)` : ''}. Kaydetmek istediklerinizi seçip onaylayın:</p>
+      <div class="row wrap" style="margin:6px 0">
+        <button class="ghost" id="ssToggleAll">Tümünü Seç / Bırak</button>
+        <button class="ghost" id="ssOnlyNew">🆕 Yalnızca Yeniler</button>
+      </div>
+      <div class="import-list" style="max-height:280px">${rows}</div>
+      <div class="row wrap" style="margin-top:12px">
+        <button class="primary" id="ssConfirm">💾 Seçilenleri Kaydet</button>
+        <button class="ghost" id="ssCancel">Vazgeç</button>
+      </div>`;
+
+    modal.hidden = false;
+    const syncCountBtn = () => {
+      const chks = [...box.querySelectorAll('[data-ss-idx]')];
+      const n = chks.filter(c => c.checked).length;
+      const btn = $('#ssConfirm');
+      if (btn) btn.textContent = `💾 Seçilenleri Kaydet (${n})`;
+    };
+    if (box.querySelectorAll('[data-ss-idx]:checked').length === 0) {
+      box.querySelectorAll('[data-ss-idx]').forEach(c => { c.checked = true; });
+    }
+    syncCountBtn();
+
+    box.querySelectorAll('[data-ss-idx]').forEach(c => { c.onchange = syncCountBtn; });
+    $('#ssToggleAll').onclick = () => {
+      const chks = [...box.querySelectorAll('[data-ss-idx]')];
+      const allSel = chks.every(c => c.checked);
+      chks.forEach(c => { c.checked = !allSel; });
+      syncCountBtn();
+    };
+    $('#ssOnlyNew').onclick = () => {
+      box.querySelectorAll('[data-ss-idx]').forEach(c => {
+        const arr = groups[Number(c.dataset.ssIdx)];
+        c.checked = !arr.some(x => isUrlSaved(x.u));
+      });
+      syncCountBtn();
+    };
+    $('#ssCancel').onclick = () => { modal.hidden = true; };
+    $('#ssConfirm').onclick = () => {
+      const chosen = [];
+      box.querySelectorAll('[data-ss-idx]').forEach(c => {
+        if (c.checked) chosen.push(groups[Number(c.dataset.ssIdx)]);
+      });
+      if (!chosen.length) return toast('En az 1 kanal seçin veya Vazgeç’e basın');
+      const count = saveSearchGroups(chosen);
+      modal.hidden = true;
+      toast(`💾 ${count} çalışan kanal uygun motoruyla kaydedildi`);
+    };
+    setTimeout(() => { $('#ssConfirm')?.focus(); }, 25);
+  }
+
+  function saveAllWorkingCandidates() {
+    return saveSearchGroups(getWorkingSearchGroups(lastSearchResults));
   }
 
   // ---------------- Kanal Kaydetme / Birleştirme ----------------
@@ -1371,7 +1462,7 @@
     const ch = list[index];
     if (ch.id) {
       state.lastChannelId = ch.id;
-      saveState();
+      saveState({ skipBackup: true, skipLan: true });
       renderResumeBar();
     }
     const settingEng = state.settings.engine || 'auto';
@@ -1399,7 +1490,26 @@
     openWebPlayer(list, index, reqMode, 0, chosen === 'auto' ? null : chosen);
   }
 
-  window.onYZPlayerAction = (channelId, urlIndex, switchEngine, savedEngine) => {
+  function deleteChannelById(id, toastMsg = '') {
+    if (!id) return false;
+    const ch = state.channels.find(c => c.id === id);
+    if (!ch) return false;
+    recordTombstone(ch);
+    state.channels = state.channels.filter(c => c.id !== id);
+    if (state.lastChannelId === id) state.lastChannelId = '';
+    saveState();
+    renderChannels();
+    renderSearchResults();
+    if (toastMsg) toast(toastMsg);
+    return true;
+  }
+
+  window.onYZPlayerAction = (channelId, urlIndex, switchEngine, savedEngine, deleteChannelId) => {
+    if (deleteChannelId) {
+      const delCh = state.channels.find(c => c.id === deleteChannelId);
+      deleteChannelById(deleteChannelId, `🗑️ "${delCh?.name || 'Kanal'}" silindi`);
+      return;
+    }
     const ch = channelId ? state.channels.find(c => c.id === channelId) : null;
     if (savedEngine && ch) {
       rememberWorkingEngine(ch, urlIndex || 0, savedEngine, true, true);
@@ -1408,6 +1518,11 @@
     if (switchEngine && ch) {
       const list = getFilteredChannels();
       const idx = list.findIndex(c => c.id === ch.id);
+      if (switchEngine === '__try_web_all__') {
+        if (idx >= 0) openWebPlayer(list, idx, 'auto', urlIndex || 0, null, ['native']);
+        else openWebPlayer([ch], 0, 'auto', urlIndex || 0, null, ['native']);
+        return;
+      }
       if (idx >= 0) openWebPlayer(list, idx, switchEngine, urlIndex || 0, switchEngine, []);
       else openWebPlayer([ch], 0, switchEngine, urlIndex || 0, switchEngine, []);
     }
@@ -1546,14 +1661,22 @@
     showPlayerBarTemporarily();
 
     const kind = detectStreamKind(stream.url);
+    const nativeAlreadyTried = triedEngines.includes('native');
     const savedUrlEngine = (stream.engine && stream.engine !== 'auto') ? stream.engine : '';
     const savedChEngine = (ch.engine && ch.engine !== 'auto') ? ch.engine : '';
     let engine = forceSingleEngine;
     if (!engine) {
       if (requestedEngine === 'auto') {
-        engine = HAS_NATIVE
-          ? (savedChEngine || savedUrlEngine || 'native')
-          : ((savedUrlEngine && savedUrlEngine !== 'native') ? savedUrlEngine : ((savedChEngine && savedChEngine !== 'native') ? savedChEngine : detectWebEngine(stream.url)));
+        if (HAS_NATIVE && !nativeAlreadyTried) {
+          engine = savedChEngine || savedUrlEngine || 'native';
+        } else {
+          const webSavedUrl = (savedUrlEngine && savedUrlEngine !== 'native') ? savedUrlEngine : '';
+          const webSavedCh = (savedChEngine && savedChEngine !== 'native') ? savedChEngine : '';
+          const firstUntried = candidateWebEngines(kind).find(e => !triedEngines.includes(e));
+          engine = (webSavedUrl && !triedEngines.includes(webSavedUrl))
+            ? webSavedUrl
+            : ((webSavedCh && !triedEngines.includes(webSavedCh)) ? webSavedCh : (firstUntried || detectWebEngine(stream.url)));
+        }
       } else {
         engine = requestedEngine;
       }
@@ -1600,6 +1723,43 @@
     let hasDecoded = false;
     const isDeadSession = () => session.disposed || activePlayer !== session || settled;
 
+    const offerDeleteDeadChannel = (reasonDetail, allTried) => {
+      const isSaved = Boolean(ch && ch.id && state.channels.some(c => c.id === ch.id));
+      if (!isSaved) return;
+      const modal = $('#modal');
+      const box = $('#modalBox');
+      if (!modal || !box) return;
+      const titleText = allTried
+        ? '⚠️ Yayın Hiçbir Motorda Çalışmadı'
+        : '⚠️ Yayın Açılamadı';
+      const hintText = allTried
+        ? 'Mevcut tüm oynatıcı motorları ve yedek bağlantılar denendi ancak bu kanal açılamadı. Listeden silmek ister misiniz?'
+        : 'Seçili oynatıcı motoru yayını açamadı. Kanalı silebilir veya tüm motorlarla tekrar deneyebilirsiniz.';
+      box.innerHTML = `
+        <h3 style="margin:0 0 8px 0">${titleText}</h3>
+        <p style="margin:0 0 8px 0"><strong>${esc(ch.name)}</strong></p>
+        <p style="margin:0 0 10px 0;opacity:.85;font-size:.92em">${hintText}</p>
+        ${reasonDetail ? `<p style="margin:0 0 12px 0;opacity:.7;font-size:.82em">Hata: ${esc(String(reasonDetail))}</p>` : ''}
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px">
+          <button id="btnFailDelCancel" type="button">Kalsın</button>
+          <button id="btnFailDelConfirm" class="primary" type="button" style="background:#d93025;border-color:#d93025;color:#fff">🗑️ Kanalı Sil</button>
+        </div>
+      `;
+      modal.hidden = false;
+      const btnCancel = $('#btnFailDelCancel');
+      const btnConfirm = $('#btnFailDelConfirm');
+      if (btnCancel) {
+        btnCancel.onclick = () => { modal.hidden = true; };
+      }
+      if (btnConfirm) {
+        btnConfirm.onclick = () => {
+          deleteChannelById(ch.id, `🗑️ "${ch.name}" silindi`);
+          modal.hidden = true;
+          closeWebPlayer();
+        };
+      }
+    };
+
     const onStreamFatal = (detail) => {
       if (isDeadSession()) return;
       settled = true;
@@ -1608,32 +1768,56 @@
         try { session.cleanup(); } catch { /* yoksay */ }
         session.cleanup = null;
       }
+      const poolLeft = candidateWebEngines(kind).filter(e => !nextCascade.includes(e));
       if (requestedEngine === 'auto') {
-        const pool = candidateWebEngines(kind).filter(e => !nextCascade.includes(e));
-        if (pool.length) {
-          openWebPlayer(list, index, 'auto', urlIndex, pool[0], nextCascade);
+        if (poolLeft.length) {
+          openWebPlayer(list, index, 'auto', urlIndex, poolLeft[0], nextCascade);
           return;
         }
-        if (HAS_NATIVE) {
-          rememberWorkingEngine(ch, urlIndex, 'native', true);
-          toast('Web motoru açamadı; Media3 (Yerel) başlatılıyor…');
+        if (HAS_NATIVE && !nextCascade.includes('native')) {
+          toast('Web motorları açamadı; Media3 (Yerel) deneniyor…');
           closeWebPlayer();
           window.YZNative.playNative(JSON.stringify(list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }))), index);
           return;
         }
       }
       if (urlIndex + 1 < ch.urls.length) {
-        openWebPlayer(list, index, requestedEngine, urlIndex + 1, null, []);
+        openWebPlayer(
+          list,
+          index,
+          requestedEngine,
+          urlIndex + 1,
+          requestedEngine === 'auto' ? null : requestedEngine,
+          nextCascade.includes('native') ? ['native'] : []
+        );
         return;
       }
+      const nativeRemaining = HAS_NATIVE && !nextCascade.includes('native');
+      const allTried = poolLeft.length === 0 && !nativeRemaining;
+      const isSaved = Boolean(ch && ch.id && state.channels.some(c => c.id === ch.id));
       msgEl.innerHTML = `Yayın açılamadı (${esc(detail)}). `
-        + (HAS_NATIVE ? `<button class="primary" id="btnTryNative">Media3 (Yerel) ile Aç</button>` : 'Üstten başka oynatıcı motoru deneyebilirsiniz.');
+        + (nativeRemaining ? `<button class="primary" id="btnTryNative">Media3 (Yerel) ile Aç</button> ` : '')
+        + (!allTried && poolLeft.length ? `<button id="btnTryAllEngines">🔄 Tüm Motorları Dene</button> ` : '')
+        + (allTried ? `<button id="btnRetryAllEngines">🔄 Tekrar Dene</button> ` : '')
+        + (isSaved ? `<button id="btnMsgDelete" style="background:#d93025;border-color:#d93025;color:#fff">🗑️ Kanalı Sil</button>` : '');
       const bn = $('#btnTryNative');
       if (bn) bn.onclick = () => {
-        rememberWorkingEngine(ch, urlIndex, 'native', true);
         closeWebPlayer();
         window.YZNative.playNative(JSON.stringify(list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }))), index);
       };
+      const bt = $('#btnTryAllEngines');
+      if (bt) bt.onclick = () => {
+        openWebPlayer(list, index, 'auto', 0, poolLeft[0] || null, nextCascade);
+      };
+      const br = $('#btnRetryAllEngines');
+      if (br) br.onclick = () => {
+        openWebPlayer(list, index, 'auto', 0, null, []);
+      };
+      const bd = $('#btnMsgDelete');
+      if (bd) bd.onclick = () => offerDeleteDeadChannel(detail, allTried);
+      if (allTried) {
+        offerDeleteDeadChannel(detail, true);
+      }
     };
 
     session.stallTimer = setTimeout(() => {
@@ -2223,10 +2407,10 @@
 
   function renderAiStatus() {
     const hasKey = !!(state.settings.geminiKey || '').trim();
-    const scopeTxt = state.settings.autoSaveMode === 'best' ? 'En iyi 1 kanal' : 'Çalışan tüm kanallar';
+    const askTxt = state.settings.confirmSave !== false ? 'Sorup kaydet (bozuklar hariç)' : (state.settings.autoSaveMode === 'best' ? 'En iyi 1 kanal' : 'Çalışan tüm kanallar');
     $('#aiStatus').innerHTML = hasKey
-      ? `✨ <b>Gemini YZ (${esc(state.settings.geminiModel || 'gemini-2.5-flash')})</b> aktif · Otomatik kayıt: <b>${state.settings.autoSave ? scopeTxt : 'Kapalı'}</b>`
-      : `🧠 <b>Akıllı Arama (Anahtarsız)</b> aktif · Otomatik kayıt: <b>${state.settings.autoSave ? scopeTxt : 'Kapalı'}</b> · İsterseniz Ayarlar’dan Gemini API anahtarı ekleyebilirsiniz.`;
+      ? `✨ <b>Gemini YZ (${esc(state.settings.geminiModel || 'gemini-2.5-flash')})</b> aktif · Kayıt: <b>${state.settings.autoSave ? askTxt : 'Kapalı'}</b>`
+      : `🧠 <b>Akıllı Arama (Anahtarsız)</b> aktif · Kayıt: <b>${state.settings.autoSave ? askTxt : 'Kapalı'}</b> · İsterseniz Ayarlar’dan Gemini API anahtarı ekleyebilirsiniz.`;
   }
 
   function renderSources() {
@@ -2295,6 +2479,7 @@
     $('#setAutoSaveMode').value = state.settings.autoSaveMode || 'all';
     $('#setCountry').value = state.settings.country || 'TR';
     $('#setAutoSave').checked = !!state.settings.autoSave;
+    if ($('#setConfirmSave')) $('#setConfirmSave').checked = state.settings.confirmSave !== false;
     $('#setAutoTest').checked = !!state.settings.autoTest;
     $('#setAutoLanSync').checked = state.settings.autoLanSync !== false;
     $('#setAutoTrAudio').checked = state.settings.autoTrAudio !== false;
@@ -2725,8 +2910,7 @@
 
     $('#searchForm').onsubmit = (e) => { e.preventDefault(); runSearch($('#searchInput').value); };
     $('#btnSaveAllWorking').onclick = () => {
-      const n = saveAllWorkingCandidates();
-      toast(n ? `💾 ${n} kanal kaydedildi` : 'Kaydedilecek çalışan kanal bulunamadı');
+      openSearchSavePrompt(getWorkingSearchGroups(lastSearchResults));
     };
 
     // Manuel ekleme (kaydetmeden önce motoru otomatik algıla)
@@ -2849,6 +3033,7 @@
       state.settings.autoSaveMode = $('#setAutoSaveMode').value;
       state.settings.country = ($('#setCountry').value.trim() || 'TR').toUpperCase();
       state.settings.autoSave = $('#setAutoSave').checked;
+      state.settings.confirmSave = $('#setConfirmSave') ? $('#setConfirmSave').checked : true;
       state.settings.autoTest = $('#setAutoTest').checked;
       state.settings.autoLanSync = $('#setAutoLanSync').checked;
       state.settings.autoTrAudio = $('#setAutoTrAudio').checked;
@@ -2866,8 +3051,8 @@
       renderAiStatus();
     };
     ['#setKey', '#setModel', '#setCountry', '#setTestCount'].forEach(id => $(id).onchange = saveSettingsFromUi);
-    ['#setTvMode', '#setEngine', '#setAutoSaveMode', '#setAutoSave', '#setAutoTest', '#setAutoLanSync', '#setAutoTrAudio', '#setAutoTrSub',
-      '#setTtsSub', '#setTtsEngine', '#setGeminiVoice', '#setAndroidTtsVoice'].forEach(id => $(id).onchange = saveSettingsFromUi);
+    ['#setTvMode', '#setEngine', '#setAutoSaveMode', '#setAutoSave', '#setConfirmSave', '#setAutoTest', '#setAutoLanSync', '#setAutoTrAudio', '#setAutoTrSub',
+      '#setTtsSub', '#setTtsEngine', '#setGeminiVoice', '#setAndroidTtsVoice'].forEach(id => { if ($(id)) $(id).onchange = saveSettingsFromUi; });
     $('#setTtsRate').oninput = saveSettingsFromUi;
     $('#setAndroidTtsPkg').onchange = () => {
       saveSettingsFromUi();

@@ -2,6 +2,7 @@ package com.erhan.yztv;
 
 import android.app.UiModeManager;
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -9,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.net.Uri;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
@@ -67,6 +69,8 @@ import org.json.JSONObject;
 public class LanSyncManager {
     public static final int HTTP_PORT = 47892;
     public static final int UDP_PORT = 47891;
+    private static final int MAX_BACKUPS = 4;
+    private static final long AUTO_BACKUP_COOLDOWN_MS = 5 * 60 * 1000L;
     private static final String SERVICE_TYPE = "_yztv._tcp.";
 
     public interface Callback {
@@ -224,7 +228,7 @@ public class LanSyncManager {
         JSONObject out = new JSONObject();
         try {
             long now = System.currentTimeMillis();
-            if (isAuto && (now - lastAutoSnapshotAt) < 45000L) {
+            if (isAuto && (now - lastAutoSnapshotAt) < AUTO_BACKUP_COOLDOWN_MS) {
                 File dir = getSyncDir();
                 writeFileBytes(new File(dir, "yztv_sync_latest.json"), (stateJson == null ? "{}" : stateJson).getBytes(StandardCharsets.UTF_8));
                 if (m3uText != null && !m3uText.isEmpty()) {
@@ -260,6 +264,8 @@ public class LanSyncManager {
                 }
             }
 
+            pruneOldSnapshots(dir, MAX_BACKUPS);
+
             final boolean manualCopy = !isAuto;
             serverPool.execute(() -> {
                 if (manualCopy) {
@@ -267,9 +273,8 @@ public class LanSyncManager {
                     if (m3uBytes != null) mirrorToDownloads(m3uName, "audio/x-mpegurl", m3uBytes);
                 }
                 mirrorToDownloads("yztv_sync_latest.json", "application/json", jsonBytes);
+                pruneDownloadsSnapshots(MAX_BACKUPS);
             });
-
-            pruneOldSnapshots(dir, 25);
 
             out.put("ok", true);
             out.put("fileName", jsonName);
@@ -313,19 +318,77 @@ public class LanSyncManager {
         } catch (Throwable ignored) { }
     }
 
+    private void pruneDownloadsSnapshots(int maxKeep) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver cr = ctx.getContentResolver();
+                String relPath = Environment.DIRECTORY_DOWNLOADS + "/YZTV_Sync%";
+                String[] proj = new String[] { MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME };
+                List<Long> jsonIds = new ArrayList<>();
+                List<Long> m3uIds = new ArrayList<>();
+                try (Cursor cur = cr.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    proj,
+                    MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                    new String[] { relPath },
+                    MediaStore.MediaColumns.DATE_MODIFIED + " DESC, " + MediaStore.MediaColumns.DISPLAY_NAME + " DESC"
+                )) {
+                    if (cur != null) {
+                        while (cur.moveToNext()) {
+                            long id = cur.getLong(0);
+                            String name = cur.getString(1);
+                            if (name == null || name.equals("yztv_sync_latest.json") || name.equals("yztv_kanallar_latest.m3u")) continue;
+                            if (name.endsWith(".json")) jsonIds.add(id);
+                            else if (name.endsWith(".m3u")) m3uIds.add(id);
+                        }
+                    }
+                }
+                for (int i = maxKeep; i < jsonIds.size(); i++) {
+                    try { cr.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, jsonIds.get(i)), null, null); } catch (Throwable ignored) { }
+                }
+                for (int i = maxKeep; i < m3uIds.size(); i++) {
+                    try { cr.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, m3uIds.get(i)), null, null); } catch (Throwable ignored) { }
+                }
+            } else {
+                if (ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) return;
+                File pub = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "YZTV_Sync");
+                if (pub.exists()) pruneOldSnapshots(pub, maxKeep);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     private static void pruneOldSnapshots(File dir, int maxKeep) {
-        File[] list = dir.listFiles((d, name) -> name.endsWith(".json") && !name.equals("yztv_sync_latest.json") && name.contains("_otoyedek_"));
-        if (list == null || list.length <= maxKeep) return;
-        Arrays.sort(list, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-        for (int i = maxKeep; i < list.length; i++) {
-            list[i].delete();
-        }
+        try {
+            File[] jsonList = dir.listFiles((d, name) -> name.endsWith(".json") && !name.equals("yztv_sync_latest.json"));
+            if (jsonList != null && jsonList.length > maxKeep) {
+                Arrays.sort(jsonList, (a, b) -> {
+                    int c = Long.compare(b.lastModified(), a.lastModified());
+                    return c != 0 ? c : b.getName().compareTo(a.getName());
+                });
+                for (int i = maxKeep; i < jsonList.length; i++) {
+                    String base = jsonList[i].getName().replaceFirst("\\.json$", "");
+                    jsonList[i].delete();
+                    new File(dir, base + ".m3u").delete();
+                }
+            }
+            File[] m3uList = dir.listFiles((d, name) -> name.endsWith(".m3u") && !name.equals("yztv_kanallar_latest.m3u"));
+            if (m3uList != null && m3uList.length > maxKeep) {
+                Arrays.sort(m3uList, (a, b) -> {
+                    int c = Long.compare(b.lastModified(), a.lastModified());
+                    return c != 0 ? c : b.getName().compareTo(a.getName());
+                });
+                for (int i = maxKeep; i < m3uList.length; i++) {
+                    m3uList[i].delete();
+                }
+            }
+        } catch (Throwable ignored) { }
     }
 
     public JSONObject listFolderBackups() {
         JSONObject res = new JSONObject();
         try {
             File dir = getSyncDir();
+            pruneOldSnapshots(dir, MAX_BACKUPS);
             File[] files = dir.listFiles((d, name) -> name.endsWith(".json") || name.endsWith(".m3u"));
             List<File> sorted = files == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(files));
             Collections.sort(sorted, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
