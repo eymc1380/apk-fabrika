@@ -2,6 +2,7 @@ package com.erhan.yztv;
 
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -11,9 +12,14 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
 import androidx.appcompat.app.AppCompatActivity;
@@ -48,14 +54,21 @@ import org.json.JSONObject;
 /**
  * Media3 ExoPlayer tabanlı yerel oynatıcı.
  * Desteklenenler: HLS (m3u8), MPEG-DASH (mpd), SmoothStreaming, RTSP, RTMP, MPEG-TS, MP4/MKV/WebM, MP3/AAC.
- * Her kanalın yedek linkleri sırayla denenir; uzantısız linklerde HLS zorlaması yapılır.
- * Kumanda: Yukarı/Aşağı veya CH+/CH- kanal değiştirir, OK kontrolleri açar.
+ * Özellikler: canlı yayın yeniden deneme, yedek link geçişi, ekran oranı döngüsü, kanal çekmecesi,
+ * ses/altyazı seçici ve TV kumandasıyla sayısal kanal değiştirme.
  */
 @OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_PLAYLIST = "playlist";
     public static final String EXTRA_INDEX = "index";
     private static final String UA_DEFAULT = "VLC/3.0.20 LibVLC/3.0.20";
+
+    private static final int[] RESIZE_MODES = {
+        AspectRatioFrameLayout.RESIZE_MODE_FIT,
+        AspectRatioFrameLayout.RESIZE_MODE_FILL,
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    };
+    private static final String[] RESIZE_LABELS = { "Sığdır", "Tam Doldur", "Yakınlaştır" };
 
     private static class Stream {
         String url, ua, ref;
@@ -69,13 +82,22 @@ public class PlayerActivity extends AppCompatActivity {
     private final List<Channel> channels = new ArrayList<>();
     private int chIndex = 0;
     private int streamIndex = 0;
+    private boolean retriedOnce = false;
     private boolean forcedHls = false;
+    private int resizeIdx = 0;
 
     private ExoPlayer exo;
     private PlayerView playerView;
     private TextView overlay;
+    private LinearLayout hudBar;
+    private Button btnAspect;
+    private Button btnLink;
+    private ListView drawer;
+
+    private final StringBuilder digitBuffer = new StringBuilder();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable hideOverlay = () -> overlay.setVisibility(View.GONE);
+    private final Runnable commitDigits = this::applyNumericZap;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,6 +114,16 @@ public class PlayerActivity extends AppCompatActivity {
         buildUi();
         hideSystemBars();
         buildPlayer();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (drawer.getVisibility() == View.VISIBLE) {
+                    drawer.setVisibility(View.GONE);
+                } else {
+                    finish();
+                }
+            }
+        });
         startChannel(chIndex);
     }
 
@@ -119,26 +151,130 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    private Button makeHudButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(13);
+        b.setAllCaps(false);
+        b.setPadding(24, 12, 24, 12);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xB3121B30);
+        bg.setCornerRadius(20);
+        bg.setStroke(2, 0x667C5CFF);
+        b.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(8, 0, 8, 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+
         playerView = new PlayerView(this);
         playerView.setKeepScreenOn(true);
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
-        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        playerView.setResizeMode(RESIZE_MODES[resizeIdx]);
+        playerView.setShowSubtitleButton(true);
         playerView.setControllerShowTimeoutMs(3500);
-        root.addView(playerView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(playerView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Sol üst kanal bilgi kutusu
         overlay = new TextView(this);
         overlay.setTextColor(Color.WHITE);
-        overlay.setTextSize(20);
-        overlay.setPadding(36, 20, 36, 20);
-        overlay.setBackgroundColor(0xB3000000);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        overlay.setTextSize(19);
+        overlay.setPadding(34, 18, 34, 18);
+        GradientDrawable ovBg = new GradientDrawable();
+        ovBg.setColor(0xCC070B16);
+        ovBg.setCornerRadius(22);
+        overlay.setBackground(ovBg);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.setMargins(40, 40, 40, 40);
+        lp.setMargins(32, 32, 32, 32);
         root.addView(overlay, lp);
+
+        // Sağ üst hızlı kontroller (oynatıcı kontrol çubuğuyla birlikte görünür/gizlenir)
+        hudBar = new LinearLayout(this);
+        hudBar.setOrientation(LinearLayout.HORIZONTAL);
+        Button btnList = makeHudButton("📺 Kanallar");
+        btnList.setOnClickListener(v -> toggleDrawer());
+        btnAspect = makeHudButton("⛶ " + RESIZE_LABELS[resizeIdx]);
+        btnAspect.setOnClickListener(v -> cycleAspect());
+        btnLink = makeHudButton("🔗 Link");
+        btnLink.setOnClickListener(v -> nextBackupLink());
+        hudBar.addView(btnList);
+        hudBar.addView(btnAspect);
+        hudBar.addView(btnLink);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.gravity = Gravity.TOP | Gravity.END;
+        hlp.setMargins(24, 24, 24, 24);
+        root.addView(hudBar, hlp);
+
+        playerView.setControllerVisibilityListener(
+            (PlayerView.ControllerVisibilityListener) visibility -> hudBar.setVisibility(visibility));
+
+        // Sol yan kanal çekmecesi
+        drawer = new ListView(this);
+        drawer.setBackgroundColor(0xEB0E1526);
+        drawer.setVisibility(View.GONE);
+        List<String> titles = new ArrayList<>();
+        for (int i = 0; i < channels.size(); i++) {
+            titles.add((i + 1) + ". " + channels.get(i).name);
+        }
+        drawer.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, titles) {
+            @NonNull
+            @Override
+            public View getView(int position, View convertView, @NonNull ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTextColor(position == chIndex ? 0xFF22D3EE : Color.WHITE);
+                tv.setTextSize(16);
+                tv.setPadding(36, 22, 36, 22);
+                return tv;
+            }
+        });
+        drawer.setOnItemClickListener((parent, view, pos, id) -> {
+            drawer.setVisibility(View.GONE);
+            startChannel(pos);
+        });
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(620, ViewGroup.LayoutParams.MATCH_PARENT);
+        dlp.gravity = Gravity.START;
+        root.addView(drawer, dlp);
+
         setContentView(root);
+    }
+
+    private void toggleDrawer() {
+        if (drawer.getVisibility() == View.VISIBLE) {
+            drawer.setVisibility(View.GONE);
+        } else {
+            ((ArrayAdapter<?>) drawer.getAdapter()).notifyDataSetChanged();
+            drawer.setSelection(chIndex);
+            drawer.setVisibility(View.VISIBLE);
+            drawer.requestFocus();
+        }
+    }
+
+    private void cycleAspect() {
+        resizeIdx = (resizeIdx + 1) % RESIZE_MODES.length;
+        playerView.setResizeMode(RESIZE_MODES[resizeIdx]);
+        btnAspect.setText("⛶ " + RESIZE_LABELS[resizeIdx]);
+        showOverlay("Ekran: " + RESIZE_LABELS[resizeIdx]);
+        ui.postDelayed(hideOverlay, 1500);
+    }
+
+    private void nextBackupLink() {
+        Channel ch = channels.get(chIndex);
+        if (ch.streams.size() < 2) return;
+        streamIndex = (streamIndex + 1) % ch.streams.size();
+        retriedOnce = false;
+        forcedHls = false;
+        playCurrent();
     }
 
     private void hideSystemBars() {
@@ -165,11 +301,13 @@ public class PlayerActivity extends AppCompatActivity {
 
             @Override
             public void onPlaybackStateChanged(int state) {
-                if (state == Player.STATE_READY) ui.postDelayed(hideOverlay, 2500);
+                if (state == Player.STATE_READY) {
+                    retriedOnce = false;
+                    ui.postDelayed(hideOverlay, 2500);
+                }
             }
         });
 
-        // Kontrol çubuğundaki önceki/sonraki düğmeleri kanal değiştirsin.
         ForwardingPlayer zapping = new ForwardingPlayer(exo) {
             @Override
             public boolean isCommandAvailable(int command) {
@@ -210,6 +348,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void startChannel(int idx) {
         chIndex = idx;
         streamIndex = 0;
+        retriedOnce = false;
         forcedHls = false;
         playCurrent();
     }
@@ -217,6 +356,9 @@ public class PlayerActivity extends AppCompatActivity {
     private void playCurrent() {
         Channel ch = channels.get(chIndex);
         Stream s = ch.streams.get(streamIndex);
+        btnLink.setVisibility(ch.streams.size() > 1 ? View.VISIBLE : View.GONE);
+        if (ch.streams.size() > 1) btnLink.setText("🔗 Link " + (streamIndex + 1) + "/" + ch.streams.size());
+
         String label = (chIndex + 1) + ". " + ch.name;
         if (ch.streams.size() > 1) label += "  ·  link " + (streamIndex + 1) + "/" + ch.streams.size();
         if (forcedHls) label += "  ·  HLS";
@@ -240,7 +382,6 @@ public class PlayerActivity extends AppCompatActivity {
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
                 | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
             .setConstantBitrateSeekingEnabled(true);
-        // DefaultDataSource; http(s), rtmp (media3-datasource-rtmp), file, content şemalarını yönetir.
         DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http), extractors);
         exo.setMediaSource(msf.createMediaSource(buildItem(ch.name, s.url)));
         exo.prepare();
@@ -274,13 +415,21 @@ public class PlayerActivity extends AppCompatActivity {
         boolean looksHls = url.contains(".m3u8") || url.contains("/hls/");
         boolean isHttp = url.startsWith("http");
         if (!forcedHls && !looksHls && isHttp) {
-            // Uzantısız / tanınmayan linkler çoğunlukla HLS olur, bir de böyle dene.
             forcedHls = true;
             playCurrent();
             return;
         }
+        if (!retriedOnce) {
+            retriedOnce = true;
+            showOverlay(ch.name + "\nYeniden bağlanılıyor…");
+            ui.postDelayed(() -> {
+                if (exo != null) playCurrent();
+            }, 900);
+            return;
+        }
         if (streamIndex + 1 < ch.streams.size()) {
             streamIndex++;
+            retriedOnce = false;
             forcedHls = false;
             playCurrent();
             return;
@@ -288,6 +437,22 @@ public class PlayerActivity extends AppCompatActivity {
         showOverlay(ch.name + "\nAçılamadı: " + e.getErrorCodeName()
             + "\nYukarı/Aşağı ile kanal değiştirin veya geri dönüp başka motor deneyin.");
         ui.removeCallbacks(hideOverlay);
+    }
+
+    private void applyNumericZap() {
+        if (digitBuffer.length() == 0) return;
+        try {
+            int num = Integer.parseInt(digitBuffer.toString());
+            digitBuffer.setLength(0);
+            if (num >= 1 && num <= channels.size()) {
+                startChannel(num - 1);
+            } else {
+                showOverlay("Kanal #" + num + " bulunamadı");
+                ui.postDelayed(hideOverlay, 1500);
+            }
+        } catch (NumberFormatException ignored) {
+            digitBuffer.setLength(0);
+        }
     }
 
     private void showOverlay(String text) {
@@ -300,18 +465,30 @@ public class PlayerActivity extends AppCompatActivity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             int k = event.getKeyCode();
+            if (k >= KeyEvent.KEYCODE_0 && k <= KeyEvent.KEYCODE_9) {
+                if (digitBuffer.length() < 4) digitBuffer.append((char) ('0' + (k - KeyEvent.KEYCODE_0)));
+                showOverlay("Kanal: " + digitBuffer + "_");
+                ui.removeCallbacks(commitDigits);
+                ui.postDelayed(commitDigits, 1100);
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_INFO) {
+                toggleDrawer();
+                return true;
+            }
+            boolean drawerHidden = drawer.getVisibility() != View.VISIBLE;
             boolean controllerHidden = !playerView.isControllerFullyVisible();
-            if (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP
-                || (controllerHidden && k == KeyEvent.KEYCODE_DPAD_UP)) {
+            if (drawerHidden && (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP
+                || (controllerHidden && k == KeyEvent.KEYCODE_DPAD_UP))) {
                 zap(-1);
                 return true;
             }
-            if (k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_PAGE_DOWN
-                || (controllerHidden && k == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (drawerHidden && (k == KeyEvent.KEYCODE_CHANNEL_DOWN || k == KeyEvent.KEYCODE_PAGE_DOWN
+                || (controllerHidden && k == KeyEvent.KEYCODE_DPAD_DOWN))) {
                 zap(1);
                 return true;
             }
-            if (controllerHidden && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
+            if (drawerHidden && controllerHidden && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
                 playerView.showController();
                 return true;
             }

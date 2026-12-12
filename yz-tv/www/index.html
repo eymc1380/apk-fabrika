@@ -23,8 +23,13 @@
   <main>
     <!-- KANALLARIM -->
     <section class="page active" id="page-channels">
+      <div class="resume-bar" id="resumeBar" hidden></div>
       <div class="toolbar">
         <input id="chFilter" type="search" placeholder="Kayıtlı kanallarda filtrele…">
+        <select id="chSort" class="compact-sel" title="Sırala">
+          <option value="default">Sıra: Favori &amp; Yeni</option>
+          <option value="az">Sıra: A → Z</option>
+        </select>
         <button id="btnTestAll" class="ghost">🩺 Linkleri test et</button>
       </div>
       <div class="chips" id="groupChips"></div>
@@ -43,6 +48,7 @@
         <input id="searchInput" type="search" placeholder="Kanal adı yazın: TRT 1, haber kanalları, belgesel, NASA TV…" enterkeyhint="search">
         <button class="primary" type="submit">✨ Ara</button>
       </form>
+      <div class="chips" id="quickChips"></div>
       <div class="ai-status" id="aiStatus"></div>
       <div class="progress" id="searchProgress" hidden><div class="bar"></div><span></span></div>
       <div class="ai-note" id="aiNote" hidden></div>
@@ -148,6 +154,7 @@
           <textarea id="backupText" rows="6" placeholder="Yedek JSON / M3U burada görünür veya geri yüklemek için buraya yapıştırın" hidden></textarea>
           <div class="row" id="backupActions" hidden>
             <button class="ghost" id="bCopy">📋 Kopyala</button>
+            <button class="ghost" id="bShare">📤 Paylaş</button>
             <button class="primary" id="bApply">✔ Geri yükle</button>
           </div>
         </div>
@@ -168,6 +175,7 @@
     <button id="pClose" class="ghost">✕</button>
     <div class="p-title" id="pTitle"></div>
     <select id="pEngine"></select>
+    <button id="pFit" class="ghost" title="Ekran sığdırma">⛶</button>
     <button id="pPrev" class="ghost">▲</button>
     <button id="pNext" class="ghost">▼</button>
   </div>

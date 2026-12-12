@@ -146,6 +146,19 @@ public class MainActivity extends BridgeActivity {
             return false;
         }
 
+        @JavascriptInterface
+        public void shareText(final String title, final String text) {
+            runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, title == null ? "YZ TV" : title);
+                    send.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                    startActivity(Intent.createChooser(send, title == null ? "Paylaş" : title));
+                } catch (Exception ignored) { }
+            });
+        }
+
         /** Media3 / ExoPlayer tabanlı yerel oynatıcıyı açar. */
         @JavascriptInterface
         public void playNative(final String playlistJson, final int index) {

@@ -94,7 +94,10 @@
     channels: [],
     sources: structuredClone(DEFAULT_SOURCES),
     settings: structuredClone(DEFAULT_SETTINGS),
-    activeGroup: 'Tümü'
+    activeGroup: 'Tümü',
+    sortMode: 'default',
+    lastChannelId: '',
+    history: []
   };
 
   let m3uCache = {}; // { [sourceId]: { fetchedAt, items: [...] } }
@@ -287,6 +290,9 @@
         if (Array.isArray(parsed.sources) && parsed.sources.length) state.sources = parsed.sources;
         if (parsed.settings) state.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
         if (parsed.activeGroup) state.activeGroup = parsed.activeGroup;
+        if (parsed.sortMode) state.sortMode = parsed.sortMode;
+        if (parsed.lastChannelId) state.lastChannelId = parsed.lastChannelId;
+        if (Array.isArray(parsed.history)) state.history = parsed.history;
       } catch { /* bozuk json yoksay */ }
     }
 
@@ -559,10 +565,11 @@
 
       if (s <= 0) continue;
 
-      if (preferredCountry && ch.c === preferredCountry) s += 20;
-      if (ch.n.includes('1080p')) s += 4;
+      if (preferredCountry && ch.c === preferredCountry) s += 36;
+      if (ch.n.includes('1080p') || ch.n.includes('1440p')) s += 4;
       else if (ch.n.includes('720p')) s += 2;
-      if (/geo-blocked/i.test(ch.n)) s -= 22;
+      // Kendi ülkesinin kanalıysa geo-blocked cezası uygulama (TR'de zaten açılır)
+      if (/geo-blocked/i.test(ch.n) && ch.c && ch.c !== preferredCountry) s -= 22;
       if (/not 24\/7/i.test(ch.n)) s -= 10;
 
       scored.push({ ...ch, score: s, probe: null });
@@ -577,9 +584,30 @@
       if (seenUrl.has(item.u)) continue;
       seenUrl.add(item.u);
       unique.push(item);
-      if (unique.length >= 60) break;
+      if (unique.length >= 45) break;
     }
     return unique;
+  }
+
+  function prettyChannelInfo(rawName) {
+    const raw = (rawName || '').trim();
+    const qMatch = raw.match(/\((1440p|1080p|720p|480p|360p|4K|UHD|FHD)\)/i);
+    const geoBlocked = /\[geo-blocked\]/i.test(raw);
+    const not247 = /\[not 24\/7\]/i.test(raw);
+    const title = raw
+      .replace(/\s*\((?:1440p|1080p|720p|480p|360p|4k|uhd|fhd|hd|sd)\)/gi, '')
+      .replace(/\s*\[(?:geo-blocked|not 24\/7)\]/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim() || raw;
+    return { title, quality: qMatch ? qMatch[1] : '', geoBlocked, not247 };
+  }
+
+  function addSearchHistory(q) {
+    const clean = q.trim();
+    if (!clean) return;
+    state.history = [clean, ...state.history.filter(x => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+    saveState();
+    renderQuickChips();
   }
 
   async function callGeminiJson(prompt, schemaHint = '') {
@@ -632,6 +660,7 @@
   async function runSearch(query) {
     query = (query || '').trim();
     if (!query) return;
+    addSearchHistory(query);
     const prog = $('#searchProgress');
     const bar = prog.querySelector('.bar');
     const pTxt = prog.querySelector('span');
@@ -797,7 +826,7 @@
       }
       existing = {
         id: 'ch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        name: cand.n.replace(/\s*\((?:1080p|720p|480p|360p|SD|HD|FHD|4K)\)/gi, '').trim() || cand.n,
+        name: prettyChannelInfo(cand.n).title,
         logo: cand.l || '',
         group: cand.g || 'Genel',
         urls,
@@ -834,6 +863,11 @@
     index = Math.max(0, Math.min(index, list.length - 1));
     const engine = forcedEngine || state.settings.engine || 'auto';
     const ch = list[index];
+    if (ch.id) {
+      state.lastChannelId = ch.id;
+      saveState();
+      renderResumeBar();
+    }
     const firstUrl = ch.urls[0]?.url || '';
 
     if (engine === 'external') {
@@ -1039,17 +1073,36 @@
 
   function getFilteredChannels() {
     const q = cleanChannelName($('#chFilter').value);
-    return state.channels
-      .filter(ch => {
-        if (state.activeGroup === 'Favoriler' && !ch.favorite) return false;
-        if (state.activeGroup !== 'Tümü' && state.activeGroup !== 'Favoriler' && ch.group !== state.activeGroup) return false;
-        if (q && !cleanChannelName(ch.name + ' ' + ch.group).includes(q)) return false;
-        return true;
-      })
-      .sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+    const filtered = state.channels.filter(ch => {
+      if (state.activeGroup === 'Favoriler' && !ch.favorite) return false;
+      if (state.activeGroup !== 'Tümü' && state.activeGroup !== 'Favoriler' && ch.group !== state.activeGroup) return false;
+      if (q && !cleanChannelName(ch.name + ' ' + ch.group).includes(q)) return false;
+      return true;
+    });
+    if (state.sortMode === 'az') {
+      return filtered.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+    }
+    return filtered.sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+  }
+
+  function renderResumeBar() {
+    const bar = $('#resumeBar');
+    if (!bar) return;
+    const last = state.lastChannelId && state.channels.find(c => c.id === state.lastChannelId);
+    if (!last) { bar.hidden = true; return; }
+    bar.hidden = false;
+    bar.innerHTML = `<span>Son izlenen: <b>${esc(last.name)}</b> <span class="muted small">(${esc(last.group || 'Genel')})</span></span>
+      <button class="primary" id="btnResumeLast">▶ Devam Et</button>`;
+    $('#btnResumeLast').onclick = () => {
+      const list = getFilteredChannels();
+      const idx = list.findIndex(c => c.id === last.id);
+      if (idx >= 0) playChannelList(list, idx);
+      else playChannelList(state.channels, state.channels.indexOf(last));
+    };
   }
 
   function renderChannels() {
+    renderResumeBar();
     const groups = ['Tümü'];
     if (state.channels.some(c => c.favorite)) groups.push('Favoriler');
     const seenG = new Set();
@@ -1187,8 +1240,10 @@
   function renderSearchResults() {
     const el = $('#results');
     if (!lastSearchResults.length) { el.innerHTML = ''; return; }
+    const pref = (state.settings.country || 'TR').toUpperCase();
     el.innerHTML = lastSearchResults.map((c, idx) => {
       const saved = isUrlSaved(c.u);
+      const info = prettyChannelInfo(c.n);
       let statusHtml = '<span class="dot"></span>Test edilmedi';
       if (c.probe?.testing) statusHtml = '<span class="dot wait"></span>Test ediliyor…';
       else if (c.probe?.ok === true) statusHtml = `<span class="dot ok"></span>Çalışıyor · ${c.probe.ms} ms`;
@@ -1196,11 +1251,16 @@
       else if (c.probe?.ok === null) statusHtml = `<span class="dot wait"></span>${esc(c.probe.reason)}`;
 
       const aiTag = c.aiPicked ? '<span class="badge ai">YZ Seçimi</span>' : '';
+      const qTag = info.quality ? `<span class="badge hd">${esc(info.quality)}</span>` : '';
+      const geoTag = (info.geoBlocked && (!c.c || c.c !== pref))
+        ? '<span class="badge warn" title="Yayıncı başka ülke IP’lerine kısıtlı olabilir">Bölge kısıtlı</span>'
+        : '';
+      const partTag = info.not247 ? '<span class="badge">Yarı zamanlı</span>' : '';
       return `
         <div class="res ${saved ? 'saved' : ''}">
-          <div class="logo">${logoHtml(c.l, c.n)}</div>
+          <div class="logo">${logoHtml(c.l, info.title)}</div>
           <div class="info">
-            <div class="name">${esc(c.n)}${aiTag}<span class="badge">${esc(c.g)}</span></div>
+            <div class="name">${esc(info.title)}${aiTag}${qTag}<span class="badge">${esc(c.g)}</span>${geoTag}${partTag}</div>
             <div class="meta">${statusHtml} · ${esc(c.sn)} · ${esc(c.u)}</div>
           </div>
           <button class="ghost" data-r-play="${idx}" title="Oynat">▶</button>
@@ -1211,16 +1271,42 @@
     $$('[data-r-play]').forEach(b => {
       b.onclick = () => {
         const c = lastSearchResults[Number(b.dataset.rPlay)];
-        playChannelList([{ name: c.n, logo: c.l, group: c.g, urls: [{ url: c.u, ua: c.ua || '', ref: c.ref || '' }] }], 0);
+        const info = prettyChannelInfo(c.n);
+        playChannelList([{ name: info.title, logo: c.l, group: c.g, urls: [{ url: c.u, ua: c.ua || '', ref: c.ref || '' }] }], 0);
       };
     });
     $$('[data-r-save]').forEach(b => {
       b.onclick = () => {
         const c = lastSearchResults[Number(b.dataset.rSave)];
-        saveChannelCandidate(c);
+        const res = saveChannelCandidate(c);
         renderChannels();
         renderSearchResults();
-        toast(`💾 "${c.n}" kaydedildi`);
+        toast(`💾 "${res.channel.name}" kaydedildi`);
+      };
+    });
+  }
+
+  function renderQuickChips() {
+    const el = $('#quickChips');
+    if (!el) return;
+    const defaults = ['TRT 1', 'Haber', 'Spor', 'Belgesel', 'Çocuk', 'Sinema', 'Müzik', 'Ulusal'];
+    const seen = new Set();
+    const chips = [];
+    state.history.forEach(h => {
+      const k = h.toLowerCase();
+      if (!seen.has(k)) { seen.add(k); chips.push({ q: h, hist: true }); }
+    });
+    defaults.forEach(d => {
+      const k = d.toLowerCase();
+      if (!seen.has(k)) { seen.add(k); chips.push({ q: d, hist: false }); }
+    });
+    el.innerHTML = chips.map(c =>
+      `<button type="button" class="chip ${c.hist ? 'hist' : ''}" data-qchip="${esc(c.q)}">${c.hist ? '🕒 ' : ''}${esc(c.q)}</button>`
+    ).join('');
+    $$('[data-qchip]').forEach(btn => {
+      btn.onclick = () => {
+        $('#searchInput').value = btn.dataset.qchip;
+        runSearch(btn.dataset.qchip);
       };
     });
   }
@@ -1285,6 +1371,8 @@
     $$('[data-goto]').forEach(b => { b.onclick = () => switchTab(b.dataset.goto); });
 
     $('#chFilter').oninput = () => renderChannels();
+    $('#chSort').value = state.sortMode || 'default';
+    $('#chSort').onchange = () => { state.sortMode = $('#chSort').value; saveState(); renderChannels(); };
     $('#btnTestAll').onclick = async () => {
       if (!state.channels.length) return;
       toast('Kayıtlı kanallar test ediliyor…');
@@ -1469,6 +1557,18 @@
       try { await navigator.clipboard.writeText(txt); toast('Kopyalandı'); }
       catch { $('#backupText').select(); document.execCommand('copy'); toast('Kopyalandı'); }
     };
+    $('#bShare').onclick = async () => {
+      const txt = $('#backupText').value.trim();
+      if (!txt) return toast('Önce dışa aktarma yapın');
+      if (HAS_NATIVE && typeof window.YZNative.shareText === 'function') {
+        window.YZNative.shareText('YZ TV Kanal Listesi', txt);
+        return;
+      }
+      if (navigator.share) {
+        try { await navigator.share({ title: 'YZ TV Kanal Listesi', text: txt }); return; } catch { /* iptal */ }
+      }
+      $('#bCopy').click();
+    };
     $('#bApply').onclick = () => {
       const txt = $('#backupText').value.trim();
       if (!txt) return toast('Önce yedek verisi yapıştırın');
@@ -1494,6 +1594,11 @@
     $('#pEngine').onchange = () => {
       if (!activePlayer) return;
       openWebPlayer(activePlayer.list, activePlayer.index, $('#pEngine').value, activePlayer.urlIndex);
+    };
+    $('#pFit').onclick = () => {
+      const v = $('#video');
+      const covered = v.classList.toggle('cover');
+      toast(covered ? 'Ekran: Tam Kapla' : 'Ekran: Sığdır');
     };
     $('#pPrev').onclick = () => {
       if (!activePlayer || activePlayer.list.length < 2) return;
@@ -1530,6 +1635,7 @@
     bindEvents();
     renderSettings();
     renderAiStatus();
+    renderQuickChips();
     renderSources();
     renderChannels();
   }
