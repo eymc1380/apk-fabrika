@@ -574,7 +574,7 @@ public class LanSyncManager {
         return summary;
     }
 
-    private static boolean mergeSourcesInto(JSONObject local, JSONArray remoteSources) {
+    private static boolean mergeSourcesInto(JSONObject local, JSONArray remoteSources) throws Exception {
         if (remoteSources == null) return false;
         JSONArray loc = local.optJSONArray("sources");
         if (loc == null) loc = new JSONArray();
