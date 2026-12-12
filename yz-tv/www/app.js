@@ -982,7 +982,7 @@
 
     if (chosen === 'native' || (chosen === 'auto' && HAS_NATIVE)) {
       if (HAS_NATIVE) {
-        const payload = list.map(c => ({ name: c.name, logo: c.logo || '', urls: c.urls }));
+        const payload = list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }));
         window.YZNative.playNative(JSON.stringify(payload), index);
         return;
       }
@@ -991,6 +991,20 @@
 
     openWebPlayer(list, index, forcedEngine || 'auto', 0, chosen === 'auto' ? null : chosen);
   }
+
+  window.onYZPlayerAction = (channelId, urlIndex, switchEngine, savedEngine) => {
+    const ch = channelId ? state.channels.find(c => c.id === channelId) : null;
+    if (savedEngine && ch) {
+      rememberWorkingEngine(ch, urlIndex || 0, savedEngine, true);
+      toast(`💾 ${ch.name}: ${ENGINE_SHORT[savedEngine] || savedEngine} kaydedildi`);
+    }
+    if (switchEngine && ch) {
+      const list = getFilteredChannels();
+      const idx = list.findIndex(c => c.id === ch.id);
+      if (idx >= 0) openWebPlayer(list, idx, switchEngine, urlIndex || 0, switchEngine, []);
+      else openWebPlayer([ch], 0, switchEngine, urlIndex || 0, switchEngine, []);
+    }
+  };
 
   function destroyWebEngine() {
     if (activePlayer && typeof activePlayer.cleanup === 'function') {
@@ -1006,13 +1020,16 @@
     $('#pSubs').hidden = true;
   }
 
-  function rememberWorkingEngine(ch, urlIndex, engineId) {
+  function rememberWorkingEngine(ch, urlIndex, engineId, forceSave = false) {
     if (!ch || !ch.id) return;
     const saved = state.channels.find(c => c.id === ch.id);
     if (!saved) return;
     let changed = false;
-    if (saved.engine !== engineId) { saved.engine = engineId; changed = true; }
-    if (saved.urls[urlIndex] && saved.urls[urlIndex].engine !== engineId) {
+    if ((forceSave || !saved.engine || saved.engine === 'auto') && saved.engine !== engineId) {
+      saved.engine = engineId;
+      changed = true;
+    }
+    if (saved.urls[urlIndex] && (forceSave || !saved.urls[urlIndex].engine) && saved.urls[urlIndex].engine !== engineId) {
       saved.urls[urlIndex].engine = engineId;
       saved.urls[urlIndex].ok = true;
       changed = true;
@@ -1126,7 +1143,7 @@
 
     if (engine === 'native') {
       closeWebPlayer();
-      window.YZNative.playNative(JSON.stringify(list.map(c => ({ name: c.name, logo: c.logo || '', urls: c.urls }))), index);
+      window.YZNative.playNative(JSON.stringify(list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }))), index);
       return;
     }
     if (engine === 'external') {
@@ -1161,11 +1178,13 @@
       if (bn) bn.onclick = () => {
         rememberWorkingEngine(ch, urlIndex, 'native');
         closeWebPlayer();
-        window.YZNative.playNative(JSON.stringify(list.map(c => ({ name: c.name, logo: c.logo || '', urls: c.urls }))), index);
+        window.YZNative.playNative(JSON.stringify(list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }))), index);
       };
     };
 
-    v.onplaying = () => rememberWorkingEngine(ch, urlIndex, engine);
+    v.onplaying = () => {
+      if (requestedEngine === 'auto') rememberWorkingEngine(ch, urlIndex, engine, false);
+    };
 
     let cleanup = null;
     try {
@@ -1221,21 +1240,23 @@
         cleanup = () => sp.destroy();
         activePlayer = { list, index, requestedEngine, activeEngine: engine, urlIndex, triedEngines: nextCascade, cleanup };
         await sp.load(stream.url);
-        if (state.settings.autoTrAudio) sp.selectAudioLanguage('tr');
-        if (state.settings.autoTrSub) {
-          const txtLangs = sp.getTextLanguages();
-          const trLang = txtLangs.find(l => l.toLowerCase().startsWith('tr'));
-          if (trLang) { sp.selectTextLanguage(trLang); sp.setTextTrackVisibility(true); }
-        } else {
-          sp.setTextTrackVisibility(false);
+        const aTracks = sp.getAudioTracks();
+        const tTracks = sp.getTextTracks();
+        if (state.settings.autoTrAudio) {
+          const trA = aTracks.find(t => isTurkishTrack(t.language, t.label));
+          if (trA) sp.selectAudioTrack(trA);
         }
-        const aLangs = sp.getAudioLanguages();
-        const tLangs = sp.getTextLanguages();
+        if (state.settings.autoTrSub) {
+          const trT = tTracks.find(t => isTurkishTrack(t.language, t.label));
+          if (trT) sp.selectTextTrack(trT);
+        } else {
+          sp.selectTextTrack(null);
+        }
         populateWebTracks(
-          aLangs.map(l => ({ id: l, label: l.toUpperCase(), active: sp.getVariantTracks().some(t => t.active && t.language === l) })),
-          tLangs.map(l => ({ id: l, label: l.toUpperCase(), active: sp.isTextTrackVisible() && sp.getTextTracks().some(t => t.active && t.language === l) })),
-          (l) => sp.selectAudioLanguage(l),
-          (l) => { if (l === '-1') sp.setTextTrackVisibility(false); else { sp.selectTextLanguage(l); sp.setTextTrackVisibility(true); } }
+          aTracks.map((t, i) => ({ id: i, label: t.label || (t.language || 'Ses').toUpperCase(), active: t.active })),
+          tTracks.map((t, i) => ({ id: i, label: t.label || (t.language || 'Altyazı').toUpperCase(), active: t.active })),
+          (idx) => { const t = aTracks[Number(idx)]; if (t) sp.selectAudioTrack(t); },
+          (idx) => { sp.selectTextTrack(Number(idx) < 0 ? null : tTracks[Number(idx)]); }
         );
         v.play().catch(() => {});
         return;
@@ -1291,7 +1312,7 @@
     if (!activePlayer || !HAS_NATIVE) return;
     const { list, index } = activePlayer;
     closeWebPlayer();
-    window.YZNative.playNative(JSON.stringify(list.map(c => ({ name: c.name, logo: c.logo || '', urls: c.urls }))), index);
+    window.YZNative.playNative(JSON.stringify(list.map(c => ({ id: c.id || '', name: c.name, logo: c.logo || '', engine: c.engine || 'auto', urls: c.urls }))), index);
   };
 
   let barHideTimer = null;
@@ -2021,6 +2042,22 @@
       if (!activePlayer) return;
       const val = $('#pEngine').value;
       openWebPlayer(activePlayer.list, activePlayer.index, val, activePlayer.urlIndex, val === 'auto' ? null : val, []);
+    };
+    $('#pSaveEng').onclick = () => {
+      if (!activePlayer) return;
+      const ch = activePlayer.list[activePlayer.index];
+      const chosen = $('#pEngine').value;
+      const engToSave = (chosen && chosen !== 'auto') ? chosen : (activePlayer.activeEngine || 'auto');
+      if (ch.id && state.channels.some(c => c.id === ch.id)) {
+        rememberWorkingEngine(ch, activePlayer.urlIndex, engToSave, true);
+      } else {
+        const u = ch.urls[activePlayer.urlIndex] || ch.urls[0];
+        if (u) {
+          saveChannelCandidate({ n: ch.name, l: ch.logo, g: ch.group, u: u.url, ua: u.ua, ref: u.ref, probe: { ok: true, ms: 0, engine: engToSave } });
+          renderChannels();
+        }
+      }
+      toast(`💾 ${ch.name}: ${ENGINE_SHORT[engToSave] || engToSave} kaydedildi`);
     };
     $('#pFit').onclick = () => {
       const covered = $('#video').classList.toggle('cover');

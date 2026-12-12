@@ -1,5 +1,6 @@
 package com.erhan.yztv;
 
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -25,6 +26,7 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -77,13 +79,29 @@ import org.json.JSONObject;
  * - TR ses dili ve TR altyazı gösterimi birbirinden tamamen bağımsız kontrol edilir
  * - Senkron altyazı seslendirme kuyruğu: cümleleri yarım kesmez, biriken satırlarda akıllı hızlanır ve yayın sesini kısar (ducking)
  * - Doğal ses motorları: Gemini Studio İnsan Sesi (gemini-3.8-flash-lite-tts) veya Cihaz HD/Ağ TTS motoru
+ * - Oynatıcı içi Motor Seçici (Media3, HLS.js, Shaka, dash.js, mpegts.js, HTML5, Harici) ve kanala kaydetme
  * - Ekranda sürükleme: sol yarı parlaklık, sağ yarı medya sesi
  */
 @OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
     public static final String EXTRA_PLAYLIST = "playlist";
     public static final String EXTRA_INDEX = "index";
+    public static final String EXTRA_CHANNEL_ID = "channel_id";
+    public static final String EXTRA_URL_INDEX = "url_index";
+    public static final String EXTRA_SWITCH_ENGINE = "switch_engine";
+    public static final String EXTRA_SAVED_ENGINE = "saved_engine";
     private static final String UA_DEFAULT = "VLC/3.0.20 LibVLC/3.0.20";
+
+    private static final String[] ENGINE_IDS = { "native", "hls", "shaka", "dash", "mpegts", "html5", "external" };
+    private static final String[] ENGINE_NAMES = {
+        "Media3 / ExoPlayer (Yerel)",
+        "HLS.js (v1.7.5)",
+        "Shaka Player (v5.3.8)",
+        "dash.js (v5.3.0)",
+        "mpegts.js (v1.8.2)",
+        "HTML5 Yerleşik <video>",
+        "Harici Oynatıcı (VLC / MX / Kodi)"
+    };
 
     private static final int[] RESIZE_MODES = {
         AspectRatioFrameLayout.RESIZE_MODE_FIT,
@@ -97,7 +115,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private static class Channel {
-        String name;
+        String id, name, engine;
         List<Stream> streams = new ArrayList<>();
     }
 
@@ -107,6 +125,8 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean retriedOnce = false;
     private boolean forcedHls = false;
     private int resizeIdx = 0;
+    private String savedChannelIdResult = "";
+    private String savedEngineResult = "";
 
     // Bağımsız TR ses, TR altyazı ve seslendirme ayarları
     private boolean autoTrAudio = true;
@@ -130,6 +150,7 @@ public class PlayerActivity extends AppCompatActivity {
     private Button btnLink;
     private Button btnSub;
     private Button btnTts;
+    private Button btnEngine;
     private ListView drawer;
 
     private TtsHelper ttsHelper;
@@ -234,7 +255,9 @@ public class PlayerActivity extends AppCompatActivity {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 Channel ch = new Channel();
+                ch.id = o.optString("id", "");
                 ch.name = o.optString("name", "Kanal");
+                ch.engine = o.optString("engine", "auto");
                 JSONArray urls = o.optJSONArray("urls");
                 if (urls != null) {
                     for (int j = 0; j < urls.length(); j++) {
@@ -329,6 +352,8 @@ public class PlayerActivity extends AppCompatActivity {
         hudBar.setOrientation(LinearLayout.HORIZONTAL);
         Button btnList = makeHudButton("📺 Kanallar");
         btnList.setOnClickListener(v -> toggleDrawer());
+        btnEngine = makeHudButton("🎬 Motor");
+        btnEngine.setOnClickListener(v -> openEnginePicker());
         btnSub = makeHudButton(subVisible ? "💬 Altyazı: Açık" : "💬 Altyazı");
         btnSub.setOnClickListener(v -> toggleSubtitles());
         btnTts = makeHudButton(ttsEnabled ? "🗣️ Seslendir: Açık" : "🗣️ Seslendir");
@@ -338,6 +363,7 @@ public class PlayerActivity extends AppCompatActivity {
         btnLink = makeHudButton("🔗 Link");
         btnLink.setOnClickListener(v -> nextBackupLink());
         hudBar.addView(btnList);
+        hudBar.addView(btnEngine);
         hudBar.addView(btnSub);
         hudBar.addView(btnTts);
         hudBar.addView(btnAspect);
@@ -376,6 +402,60 @@ public class PlayerActivity extends AppCompatActivity {
         root.addView(drawer, dlp);
 
         setContentView(root);
+    }
+
+    private void openEnginePicker() {
+        final Channel ch = channels.get(chIndex);
+        int checked = 0;
+        for (int i = 0; i < ENGINE_IDS.length; i++) {
+            if (ENGINE_IDS[i].equals(ch.engine)) { checked = i; break; }
+        }
+        final int[] picked = { checked };
+        new AlertDialog.Builder(this)
+            .setTitle("Oynatıcı Motoru · " + ch.name)
+            .setSingleChoiceItems(ENGINE_NAMES, checked, (d, which) -> picked[0] = which)
+            .setPositiveButton("💾 Kaydet & Aç", (d, w) -> applyEngineChoice(ENGINE_IDS[picked[0]], true))
+            .setNeutralButton("▶ Sadece Dene", (d, w) -> applyEngineChoice(ENGINE_IDS[picked[0]], false))
+            .setNegativeButton("İptal", null)
+            .show();
+    }
+
+    private void applyEngineChoice(String engineId, boolean save) {
+        Channel ch = channels.get(chIndex);
+        if (save) {
+            ch.engine = engineId;
+            savedChannelIdResult = ch.id != null ? ch.id : "";
+            savedEngineResult = engineId;
+            Intent stayRes = new Intent();
+            stayRes.putExtra(EXTRA_CHANNEL_ID, savedChannelIdResult);
+            stayRes.putExtra(EXTRA_URL_INDEX, streamIndex);
+            stayRes.putExtra(EXTRA_SWITCH_ENGINE, "");
+            stayRes.putExtra(EXTRA_SAVED_ENGINE, savedEngineResult);
+            setResult(RESULT_OK, stayRes);
+        }
+        if ("native".equals(engineId)) {
+            Toast.makeText(this, save ? "💾 Media3 kanala kaydedildi" : "Media3 kullanılıyor", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if ("external".equals(engineId)) {
+            try {
+                Stream s = ch.streams.get(streamIndex);
+                Intent ext = new Intent(Intent.ACTION_VIEW);
+                ext.setDataAndType(Uri.parse(s.url), "video/*");
+                ext.putExtra("title", ch.name);
+                ext.putExtra(Intent.EXTRA_TITLE, ch.name);
+                startActivity(Intent.createChooser(ext, "Oynatıcı seç"));
+            } catch (Exception ignored) { }
+            if (save) Toast.makeText(this, "💾 Harici oynatıcı kaydedildi", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent sw = new Intent();
+        sw.putExtra(EXTRA_CHANNEL_ID, ch.id != null ? ch.id : "");
+        sw.putExtra(EXTRA_URL_INDEX, streamIndex);
+        sw.putExtra(EXTRA_SWITCH_ENGINE, engineId);
+        sw.putExtra(EXTRA_SAVED_ENGINE, save ? engineId : "");
+        setResult(RESULT_OK, sw);
+        finish();
     }
 
     private void applyTrackPreferences() {

@@ -12,6 +12,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import com.getcapacitor.BridgeActivity;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -45,6 +47,7 @@ public class MainActivity extends BridgeActivity {
 
     private final ExecutorService net = Executors.newFixedThreadPool(8);
     private final Map<String, String> results = new ConcurrentHashMap<>();
+    private ActivityResultLauncher<Intent> playerLauncher;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -54,6 +57,25 @@ public class MainActivity extends BridgeActivity {
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         ws.setMediaPlaybackRequiresUserGesture(false);
         webView.addJavascriptInterface(new Bridge(), "YZNative");
+
+        playerLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Intent d = result.getData();
+                    String chId = d.getStringExtra(PlayerActivity.EXTRA_CHANNEL_ID);
+                    int urlIdx = d.getIntExtra(PlayerActivity.EXTRA_URL_INDEX, 0);
+                    String swEng = d.getStringExtra(PlayerActivity.EXTRA_SWITCH_ENGINE);
+                    String savedEng = d.getStringExtra(PlayerActivity.EXTRA_SAVED_ENGINE);
+                    String js = "window.onYZPlayerAction && window.onYZPlayerAction("
+                        + JSONObject.quote(chId != null ? chId : "") + ", "
+                        + urlIdx + ", "
+                        + JSONObject.quote(swEng != null ? swEng : "") + ", "
+                        + JSONObject.quote(savedEng != null ? savedEng : "") + ");";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                }
+            }
+        );
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -166,7 +188,7 @@ public class MainActivity extends BridgeActivity {
                 Intent i = new Intent(MainActivity.this, PlayerActivity.class);
                 i.putExtra(PlayerActivity.EXTRA_PLAYLIST, playlistJson);
                 i.putExtra(PlayerActivity.EXTRA_INDEX, index);
-                startActivity(i);
+                playerLauncher.launch(i);
             });
         }
 
