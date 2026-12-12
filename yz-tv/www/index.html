@@ -22,11 +22,23 @@
       <button class="tab" data-tab="search">✨ YZ Ara</button>
       <button class="tab" data-tab="add">➕ Ekle</button>
       <button class="tab" data-tab="sources">🗂️ Kaynaklar</button>
+      <button class="tab" data-tab="sync">📡 Ağ &amp; Yedek</button>
       <button class="tab" data-tab="settings">⚙️ Ayarlar</button>
     </nav>
   </header>
 
   <main>
+    <div class="apk-banner" id="apkUpdateBanner" hidden>
+      <div class="info">
+        <b id="apkBannerTitle">🚀 Ağda daha yeni YZ TV sürümü bulundu</b>
+        <span class="muted small" id="apkBannerSub"></span>
+      </div>
+      <div class="row wrap" style="margin:0">
+        <button class="primary" id="btnBannerUpdateApk">📥 Ağdan Güncelle</button>
+        <button class="ghost" id="btnBannerDismiss">Gizle</button>
+      </div>
+    </div>
+
     <!-- KANALLARIM -->
     <section class="page active" id="page-channels">
       <div class="resume-bar" id="resumeBar" hidden></div>
@@ -128,6 +140,45 @@
       </div>
     </section>
 
+    <!-- AĞ & KLASÖR YEDEK / SENKRONİZASYON -->
+    <section class="page" id="page-sync">
+      <div class="cards2">
+        <div class="card">
+          <h3>📡 Aynı Wi-Fi Cihazlar &amp; Senkronizasyon</h3>
+          <p class="muted small">Aynı Wi-Fi ağına bağlı YZ TV cihazları birbirini otomatik bulur. Tarih-saat bazlı birleştirme ile <b>yeni kayıt eskiyi günceller</b> ve daha yeni APK sürümü olan cihaz diğerini ağdan güncelleyebilir.</p>
+          <div class="row wrap">
+            <input id="syncDeviceName" placeholder="Bu cihazın adı (Örn: Salon TV)" class="grow">
+            <button class="ghost" id="btnSaveDeviceName">✏️ Adı Kaydet</button>
+          </div>
+          <div class="path-box small" id="syncSelfMeta">Cihaz bilgisi hazırlanıyor…</div>
+          <label class="check"><input type="checkbox" id="setAutoLanSync"> Aynı Wi-Fi cihazlarıyla kayıtları otomatik senkronize tut</label>
+          <div class="row wrap">
+            <button class="primary" id="btnLanSyncNow">🔄 Şimdi Güncelle / Senkronize Et</button>
+            <button class="ghost" id="btnLanScan">🔍 Ağdaki Cihazları Tara</button>
+          </div>
+          <div class="row wrap">
+            <input id="lanManualIp" placeholder="Cihaz IP adresi (isteğe bağlı, örn: 192.168.1.42)" class="grow">
+            <button class="ghost" id="btnLanAddIp">➕ IP Ekle</button>
+          </div>
+          <div class="muted small" id="lanSyncStatus"></div>
+          <div id="lanPeersList" class="peer-list"></div>
+        </div>
+
+        <div class="card">
+          <h3>📁 Klasör Veriyolu &amp; Tarihli Yedekleme</h3>
+          <p class="muted small">Cihazlarda tarih, saat ve cihaz ismiyle klasör yedekleri tutulur. Birleştirmede en güncel kayıtlar korunur.</p>
+          <div class="path-box small" id="syncFolderPath">Veriyolu hazırlanıyor…</div>
+          <div class="row wrap">
+            <button class="primary" id="btnFolderBackupNow">💾 Klasöre Tarihli Yedek Al</button>
+            <button class="ghost" id="btnFolderRefresh">🔄 Klasörü Yenile</button>
+            <button class="ghost" id="btnFileRestore">📂 Dosyadan Geri Yükle</button>
+            <input type="file" id="restoreFileInput" accept=".json,.m3u,.m3u8,application/json" hidden>
+          </div>
+          <div id="folderBackupList" class="backup-list"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- AYARLAR -->
     <section class="page" id="page-settings">
       <div class="cards2">
@@ -149,7 +200,14 @@
           <div class="muted small" id="aiTestResult"></div>
         </div>
         <div class="card">
-          <h3>Oynatma &amp; otomatik kayıt</h3>
+          <h3>Oynatma, TV &amp; otomatik kayıt</h3>
+          <label>TV / Kumanda arayüz modu
+            <select id="setTvMode">
+              <option value="auto">Otomatik (Android TV algıla)</option>
+              <option value="on">Her Zaman Açık (Tam Donanımlı TV Modu)</option>
+              <option value="off">Kapalı (Standart Dokunmatik)</option>
+            </select>
+          </label>
           <label>Varsayılan oynatıcı motoru
             <select id="setEngine"></select>
           </label>
@@ -230,6 +288,7 @@
       </div>
     </section>
   </main>
+  <div class="tv-hint" id="tvHintBar">📺 TV Kumanda: ◀▲▼▶ Gezin · OK: Aç · Menü / # / Uzun OK: Seçenekler · Geri: Önceki</div>
 </div>
 
 <!-- Web oynatıcı -->

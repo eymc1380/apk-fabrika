@@ -53,15 +53,42 @@ public class MainActivity extends BridgeActivity {
     private final ExecutorService net = Executors.newFixedThreadPool(8);
     private final Map<String, String> results = new ConcurrentHashMap<>();
     private ActivityResultLauncher<Intent> playerLauncher;
+    private LanSyncManager lanSync;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         final WebView webView = this.getBridge().getWebView();
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
         WebSettings ws = webView.getSettings();
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         ws.setMediaPlaybackRequiresUserGesture(false);
         webView.addJavascriptInterface(new Bridge(), "YZNative");
+
+        lanSync = new LanSyncManager(this, new LanSyncManager.Callback() {
+            @Override
+            public void onStateSyncedFromPeer(String mergedStateJson, String peerName, String statsJson) {
+                String js = "window.onYZLanSyncState && window.onYZLanSyncState("
+                    + JSONObject.quote(mergedStateJson) + ", "
+                    + JSONObject.quote(peerName) + ", "
+                    + JSONObject.quote(statsJson) + ");";
+                webView.post(() -> webView.evaluateJavascript(js, null));
+            }
+
+            @Override
+            public void onPeersChanged(String peersJson) {
+                String js = "window.onYZPeersChanged && window.onYZPeersChanged(" + JSONObject.quote(peersJson) + ");";
+                webView.post(() -> webView.evaluateJavascript(js, null));
+            }
+
+            @Override
+            public void onApkProgress(int pct, String message) {
+                String js = "window.onYZApkProgress && window.onYZApkProgress(" + pct + ", " + JSONObject.quote(message) + ");";
+                webView.post(() -> webView.evaluateJavascript(js, null));
+            }
+        });
+        lanSync.start();
 
         playerLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
@@ -92,6 +119,20 @@ public class MainActivity extends BridgeActivity {
                 });
             }
         });
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (lanSync != null) {
+            lanSync.onResumeCheckPendingInstall();
+        }
+        try {
+            final WebView webView = this.getBridge() != null ? this.getBridge().getWebView() : null;
+            if (webView != null) {
+                webView.post(() -> webView.evaluateJavascript("window.onYZResumeSync && window.onYZResumeSync();", null));
+            }
+        } catch (Exception ignored) { }
     }
 
     private class Bridge {
@@ -227,7 +268,8 @@ public class MainActivity extends BridgeActivity {
             UiModeManager m = (UiModeManager) getSystemService(UI_MODE_SERVICE);
             boolean tvMode = m != null && m.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
             boolean leanback = getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
-            return tvMode || leanback;
+            boolean noTouch = !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+            return tvMode || leanback || noTouch;
         }
 
         @JavascriptInterface
@@ -237,6 +279,65 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public String getSyncInfo() {
+            return lanSync != null ? lanSync.getDeviceInfoJson().toString() : "{}";
+        }
+
+        @JavascriptInterface
+        public String setDeviceName(String name) {
+            if (lanSync != null) lanSync.setDeviceName(name);
+            return getSyncInfo();
+        }
+
+        @JavascriptInterface
+        public String getPeers() {
+            return lanSync != null ? lanSync.getPeersJson() : "[]";
+        }
+
+        @JavascriptInterface
+        public void scanPeers(final String reqId) {
+            net.execute(() -> {
+                String p = lanSync != null ? lanSync.scanPeersSync() : "[]";
+                deliver(reqId, "{\"peers\":" + p + "}");
+            });
+        }
+
+        @JavascriptInterface
+        public void addManualPeer(final String reqId, final String host, final int port) {
+            net.execute(() -> deliver(reqId, lanSync != null ? lanSync.addManualPeer(host, port).toString() : "{}"));
+        }
+
+        @JavascriptInterface
+        public void syncPeer(final String reqId, final String ip, final int port, final String mode) {
+            net.execute(() -> deliver(reqId, lanSync != null ? lanSync.syncWithPeer(ip, port, mode).toString() : "{}"));
+        }
+
+        @JavascriptInterface
+        public void installPeerApk(final String reqId, final String ip, final int port) {
+            net.execute(() -> deliver(reqId, lanSync != null ? lanSync.downloadAndInstallApk(ip, port).toString() : "{}"));
+        }
+
+        @JavascriptInterface
+        public String saveFolderBackup(String stateJson, String m3uText, boolean isAuto) {
+            return lanSync != null ? lanSync.saveFolderBackup(stateJson, m3uText, isAuto).toString() : "{\"ok\":false}";
+        }
+
+        @JavascriptInterface
+        public String listFolderBackups() {
+            return lanSync != null ? lanSync.listFolderBackups().toString() : "{\"ok\":false,\"files\":[]}";
+        }
+
+        @JavascriptInterface
+        public String readFolderBackup(String fileName) {
+            return lanSync != null ? lanSync.readFolderBackup(fileName).toString() : "{\"ok\":false}";
+        }
+
+        @JavascriptInterface
+        public String deleteFolderBackup(String fileName) {
+            return lanSync != null ? lanSync.deleteFolderBackup(fileName).toString() : "{\"ok\":false}";
         }
 
         @JavascriptInterface
@@ -530,6 +631,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (lanSync != null) lanSync.stop();
         net.shutdownNow();
         super.onDestroy();
     }

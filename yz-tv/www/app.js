@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.5.0';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -34,10 +34,12 @@
     geminiKey: '',
     geminiModel: 'gemini-flash-latest',
     engine: 'auto',
+    tvMode: 'auto',
     autoSaveMode: 'all',
     country: 'TR',
     autoSave: true,
     autoTest: true,
+    autoLanSync: true,
     autoTrAudio: true,
     autoTrSub: false,
     ttsSub: false,
@@ -87,14 +89,20 @@
 
   let state = {
     channels: [],
+    tombstones: [],
     sources: structuredClone(DEFAULT_SOURCES),
     settings: structuredClone(DEFAULT_SETTINGS),
     activeGroup: 'Tümü',
     sortMode: 'default',
     lastChannelId: '',
+    lastSyncAt: 0,
+    deviceId: '',
+    deviceName: '',
     history: []
   };
 
+  let lanPeers = [];
+  let dismissedApkKey = '';
   let m3uCache = {};
   let lastSearchResults = [];
   let importPreview = [];
@@ -438,6 +446,7 @@
       try {
         const parsed = JSON.parse(rawState);
         if (Array.isArray(parsed.channels)) state.channels = parsed.channels;
+        if (Array.isArray(parsed.tombstones)) state.tombstones = parsed.tombstones;
         if (Array.isArray(parsed.sources) && parsed.sources.length) state.sources = parsed.sources;
         if (parsed.settings) {
           state.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
@@ -448,6 +457,9 @@
         if (parsed.activeGroup) state.activeGroup = parsed.activeGroup;
         if (parsed.sortMode) state.sortMode = parsed.sortMode;
         if (parsed.lastChannelId) state.lastChannelId = parsed.lastChannelId;
+        if (parsed.lastSyncAt) state.lastSyncAt = parsed.lastSyncAt;
+        if (parsed.deviceId) state.deviceId = parsed.deviceId;
+        if (parsed.deviceName) state.deviceName = parsed.deviceName;
         if (Array.isArray(parsed.history)) state.history = parsed.history;
         if (HAS_NATIVE && (!parsed.schemaVersion || parsed.schemaVersion < 2)) {
           state.channels.forEach(ch => {
@@ -463,11 +475,24 @@
             }
           });
           state.schemaVersion = 2;
-          saveState();
+          saveState({ skipBackup: true, skipLan: true });
         }
       } catch { /* yoksay */ }
     }
     state.schemaVersion = 2;
+    state.channels.forEach(ch => {
+      if (!ch.updatedAt) ch.updatedAt = ch.addedAt || Date.now();
+    });
+    if (!state.deviceId) {
+      state.deviceId = HAS_NATIVE && window.YZNative.getSyncInfo
+        ? (safeJsonParse(window.YZNative.getSyncInfo()).deviceId || genDevId())
+        : genDevId();
+    }
+    if (!state.deviceName) {
+      state.deviceName = HAS_NATIVE && window.YZNative.getSyncInfo
+        ? (safeJsonParse(window.YZNative.getSyncInfo()).deviceName || 'Android Cihaz')
+        : 'Web Tarayıcı';
+    }
     if (HAS_NATIVE) {
       const rawCache = window.YZNative.readFile('yztv_cache.json');
       if (rawCache) {
@@ -479,10 +504,201 @@
     }
   }
 
-  function saveState() {
+  function safeJsonParse(str, fb = {}) {
+    try { return JSON.parse(str || '{}') || fb; } catch { return fb; }
+  }
+
+  function genDevId() {
+    return 'dev_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function buildChannelsM3u(list = state.channels) {
+    const lines = ['#EXTM3U'];
+    (list || []).forEach(c => {
+      const u = c.urls && c.urls[0];
+      if (!u || !u.url) return;
+      lines.push(`#EXTINF:-1 tvg-logo="${c.logo || ''}" group-title="${c.group || 'Genel'}",${c.name}`);
+      lines.push(u.url);
+    });
+    return lines.join('\n');
+  }
+
+  function syncNameKey(s) {
+    return cleanChannelName(s).replace(/\s+/g, '');
+  }
+
+  function syncChannelKey(ch) {
+    const n = syncNameKey(ch?.name || '');
+    if (n) return 'n:' + n;
+    const u = ch?.urls?.[0]?.url || '';
+    return u ? ('u:' + u) : ('i:' + (ch?.id || ''));
+  }
+
+  function recordTombstone(ch) {
+    if (!ch) return;
+    const now = Date.now();
+    const nk = syncNameKey(ch.name || '');
+    const key = nk || ch.id || '';
+    if (!key) return;
+    const cutoff = now - 90 * 24 * 3600 * 1000;
+    state.tombstones = (state.tombstones || []).filter(t => (t.deletedAt || 0) >= cutoff && (t.nameKey || t.id) !== key);
+    state.tombstones.push({ id: ch.id || '', nameKey: nk, deletedAt: now });
+  }
+
+  function mergeUrlArrays(a = [], b = []) {
+    const map = new Map();
+    for (const src of [a, b]) {
+      if (!Array.isArray(src)) continue;
+      for (const u of src) {
+        if (!u || !u.url) continue;
+        const prev = map.get(u.url);
+        if (!prev || (u.lastCheck || 0) > (prev.lastCheck || 0)) {
+          map.set(u.url, { ...u });
+        }
+      }
+    }
+    return [...map.values()].sort((x, y) => (y.ok === true ? 1 : 0) - (x.ok === true ? 1 : 0));
+  }
+
+  function mergeChannelSnapshots(remoteObj, mode = 'sync') {
+    if (!remoteObj || typeof remoteObj !== 'object') {
+      return { ok: false, added: 0, updated: 0, deleted: 0, changed: false };
+    }
+    const remCh = Array.isArray(remoteObj.channels) ? remoteObj.channels : [];
+    const remTombs = Array.isArray(remoteObj.tombstones) ? remoteObj.tombstones : [];
+    const remSrc = Array.isArray(remoteObj.sources) ? remoteObj.sources : [];
+
+    if (mode === 'replace') {
+      state.channels = remCh.map(c => ({ ...c, updatedAt: c.updatedAt || c.addedAt || Date.now() }));
+      state.tombstones = remTombs;
+      if (remSrc.length) {
+        const urls = new Set(state.sources.map(s => s.url));
+        remSrc.forEach(s => { if (s?.url && !urls.has(s.url)) state.sources.push(s); });
+      }
+      state.lastSyncAt = Date.now();
+      saveState({ skipLan: true });
+      renderChannels(); renderSources();
+      return { ok: true, added: state.channels.length, updated: 0, deleted: 0, changed: true };
+    }
+
+    const tombMap = new Map();
+    const putTomb = (t) => {
+      if (!t) return;
+      const k = t.nameKey || t.id;
+      if (!k) return;
+      const prev = tombMap.get(k);
+      if (!prev || (t.deletedAt || 0) > (prev.deletedAt || 0)) tombMap.set(k, t);
+    };
+    (state.tombstones || []).forEach(putTomb);
+    remTombs.forEach(putTomb);
+
+    const isDeleted = (ch) => {
+      const cu = Math.max(ch.updatedAt || 0, ch.addedAt || 0);
+      const nk = syncNameKey(ch.name || '');
+      const t1 = nk ? tombMap.get(nk) : null;
+      if (t1 && (t1.deletedAt || 0) > cu) return true;
+      const t2 = ch.id ? tombMap.get(ch.id) : null;
+      if (t2 && (t2.deletedAt || 0) > cu) return true;
+      return false;
+    };
+
+    const byKey = new Map();
+    let added = 0; let updated = 0; let deleted = 0;
+    for (const lc of state.channels) {
+      if (isDeleted(lc)) { deleted++; continue; }
+      byKey.set(syncChannelKey(lc), lc);
+    }
+    for (const rc of remCh) {
+      if (isDeleted(rc)) continue;
+      const key = syncChannelKey(rc);
+      const lc = byKey.get(key);
+      if (!lc) {
+        byKey.set(key, { ...rc, updatedAt: rc.updatedAt || rc.addedAt || Date.now() });
+        added++;
+      } else {
+        const lu = Math.max(lc.updatedAt || 0, lc.addedAt || 0);
+        const ru = Math.max(rc.updatedAt || 0, rc.addedAt || 0);
+        const newer = ru >= lu ? rc : lc;
+        const older = ru >= lu ? lc : rc;
+        const merged = {
+          ...newer,
+          urls: mergeUrlArrays(newer.urls, older.urls),
+          logo: newer.logo || older.logo || '',
+          updatedAt: Math.max(lu, ru)
+        };
+        byKey.set(key, merged);
+        if (ru > lu) updated++;
+      }
+    }
+
+    const cutoff = Date.now() - 90 * 24 * 3600 * 1000;
+    const nextTombs = [...tombMap.values()].filter(t => (t.deletedAt || 0) >= cutoff);
+    let srcChanged = false;
+    if (remSrc.length) {
+      const urls = new Set(state.sources.map(s => s.url));
+      remSrc.forEach(s => { if (s?.url && !urls.has(s.url)) { state.sources.push(s); srcChanged = true; } });
+    }
+
+    const changed = added > 0 || updated > 0 || deleted > 0 || srcChanged;
+    if (changed) {
+      state.channels = [...byKey.values()];
+      state.tombstones = nextTombs;
+      state.lastSyncAt = Date.now();
+      saveState({ skipLan: true });
+      renderChannels(); renderSources();
+    }
+    return { ok: true, added, updated, deleted, changed };
+  }
+
+  let folderTimer = null;
+  let lanPushTimer = null;
+  function saveState(opts = {}) {
     const json = JSON.stringify(state);
     if (HAS_NATIVE) window.YZNative.writeFile('yztv_state.json', json);
     try { localStorage.setItem('yztv_state_v1', json); } catch { /* yoksay */ }
+
+    if (!opts.skipBackup) {
+      clearTimeout(folderTimer);
+      folderTimer = setTimeout(() => saveFolderSnapshot(true), 600);
+    }
+    if (!opts.skipLan && HAS_NATIVE && state.settings.autoLanSync && lanPeers.length) {
+      clearTimeout(lanPushTimer);
+      lanPushTimer = setTimeout(() => { syncAllPeersQuiet().catch(() => {}); }, 1200);
+    }
+  }
+
+  function formatBackupTs(d = new Date()) {
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  }
+
+  function saveFolderSnapshot(isAuto = false) {
+    const json = JSON.stringify(state);
+    const m3u = buildChannelsM3u(state.channels);
+    if (HAS_NATIVE && window.YZNative.saveFolderBackup) {
+      const res = safeJsonParse(window.YZNative.saveFolderBackup(json, m3u, !!isAuto));
+      if (!isAuto && $('#page-sync')?.classList.contains('active')) renderFolderBackups();
+      return res;
+    }
+    const list = safeJsonParse(localStorage.getItem('yztv_folder_backups_v1') || '[]', []);
+    const now = new Date();
+    const dev = (state.deviceName || 'Tarayici').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 20) || 'Tarayici';
+    const name = `${formatBackupTs(now)}_${isAuto ? 'otoyedek_' : ''}${dev}_${state.channels.length}kanal.json`;
+    if (isAuto && list.length && (now.getTime() - (list[0].modifiedAt || 0)) < 45000) {
+      return { ok: true, fileName: list[0].name, folderPath: 'Tarayıcı Yerel Klasörü (YZTV_Sync)', publicFolderPath: 'localStorage/YZTV_Sync' };
+    }
+    const entry = { name, size: json.length, modifiedAt: now.getTime(), dateStr: formatBackupTs(now).replace('_', ' '), body: json };
+    const next = [entry, ...list].slice(0, 20);
+    try { localStorage.setItem('yztv_folder_backups_v1', JSON.stringify(next)); } catch { /* yoksay */ }
+    if (!isAuto && $('#page-sync')?.classList.contains('active')) renderFolderBackups();
+    return { ok: true, fileName: name, folderPath: 'Tarayıcı Yerel Klasörü (YZTV_Sync)', publicFolderPath: 'localStorage/YZTV_Sync' };
+  }
+
+  function applyTvModeClass() {
+    const pref = state.settings.tvMode || 'auto';
+    const autoDetected = (HAS_NATIVE && window.YZNative.isTv()) || location.search.includes('tv=1');
+    const enable = pref === 'on' ? true : (pref === 'off' ? false : autoDetected);
+    document.body.classList.toggle('tv', !!enable);
   }
 
   let cacheSaveTimer = null;
@@ -974,6 +1190,29 @@
     return state.channels.some(ch => ch.urls.some(u => u.url === url));
   }
 
+  function removeSavedCandidate(cand) {
+    const targetUrl = (cand?.u || cand?.url || '').trim();
+    if (!targetUrl) return '';
+    let removedName = '';
+    const next = [];
+    for (const ch of state.channels) {
+      const had = ch.urls.some(u => u.url === targetUrl);
+      if (!had) { next.push(ch); continue; }
+      removedName = removedName || ch.name;
+      const kept = ch.urls.filter(u => u.url !== targetUrl);
+      if (kept.length > 0) {
+        ch.urls = kept;
+        ch.updatedAt = Date.now();
+        next.push(ch);
+      } else {
+        recordTombstone(ch);
+      }
+    }
+    state.channels = next;
+    saveState();
+    return removedName;
+  }
+
   function saveChannelCandidate(cand, extraBackups = []) {
     const cleanTarget = cleanChannelName(cand.n);
     const makeUrlObj = (c) => ({
@@ -990,6 +1229,7 @@
       cleanChannelName(ch.name) === cleanTarget || ch.urls.some(u => u.url === cand.u)
     );
     let addedUrl = false;
+    const now = Date.now();
     const candEngine = cand.probe?.engine || suggestEngineFromProbe(detectStreamKind(cand.u), !HAS_NATIVE, !!(cand.ua || cand.ref));
 
     if (existing) {
@@ -1005,20 +1245,22 @@
           addedUrl = true;
         }
       }
+      if (addedUrl || cand.probe?.ok === true) existing.updatedAt = now;
     } else {
       const urls = [makeUrlObj(cand)];
       for (const b of extraBackups) {
         if (!urls.some(u => u.url === b.u)) urls.push(makeUrlObj(b));
       }
       existing = {
-        id: 'ch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        id: 'ch_' + now + '_' + Math.random().toString(36).slice(2, 6),
         name: prettyChannelInfo(cand.n).title,
         logo: cand.l || '',
         group: cand.g || 'Genel',
         engine: candEngine || 'auto',
         urls,
         favorite: false,
-        addedAt: Date.now(),
+        addedAt: now,
+        updatedAt: now,
         source: cand.sn || 'Manuel'
       };
       state.channels.unshift(existing);
@@ -1120,7 +1362,11 @@
       saved.urls[urlIndex].ok = true;
       changed = true;
     }
-    if (changed) { saveState(); renderChannels(); }
+    if (changed) {
+      saved.updatedAt = Date.now();
+      saveState();
+      renderChannels();
+    }
   }
 
   function populateWebTracks(audioList, subList, onAudio, onSub) {
@@ -1503,7 +1749,8 @@
   function switchTab(tabId) {
     $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
     $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + tabId));
-    if (tabId === 'search') $('#searchInput').focus();
+    if (tabId === 'search') $('#searchInput')?.focus();
+    if (tabId === 'sync') refreshSyncPage();
   }
 
   function getFilteredChannels() {
@@ -1577,8 +1824,30 @@
     $$('.ch-card').forEach(card => {
       const idx = Number(card.dataset.idx);
       const id = card.dataset.id;
-      card.onclick = (e) => { if (!e.target.closest('[data-menu]')) playChannelList(list, idx); };
-      card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playChannelList(list, idx); } };
+      let lpTimer = null;
+      let longPressed = false;
+      card.onclick = (e) => {
+        if (longPressed) { longPressed = false; return; }
+        if (!e.target.closest('[data-menu]')) playChannelList(list, idx);
+      };
+      card.oncontextmenu = (e) => { e.preventDefault(); openChannelMenu(id); };
+      card.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          if (e.repeat) { e.preventDefault(); openChannelMenu(id); return; }
+          e.preventDefault();
+          playChannelList(list, idx);
+        } else if (e.key === 'ContextMenu' || e.key === 'm' || e.key === 'M' || e.key === 'i' || e.key === 'I' || e.key === 'F10') {
+          e.preventDefault();
+          openChannelMenu(id);
+        }
+      };
+      card.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('[data-menu]')) return;
+        longPressed = false;
+        clearTimeout(lpTimer);
+        lpTimer = setTimeout(() => { longPressed = true; openChannelMenu(id); }, 550);
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => card.addEventListener(ev, () => clearTimeout(lpTimer)));
       card.querySelector('[data-menu]').onclick = (e) => { e.stopPropagation(); openChannelMenu(id); };
     });
   }
@@ -1620,8 +1889,9 @@
       </div>`;
 
     modal.hidden = false;
+    setTimeout(() => { $('#mFav')?.focus(); }, 20);
     $('#mClose').onclick = () => { modal.hidden = true; };
-    $('#mFav').onclick = () => { ch.favorite = !ch.favorite; saveState(); renderChannels(); modal.hidden = true; };
+    $('#mFav').onclick = () => { ch.favorite = !ch.favorite; ch.updatedAt = Date.now(); saveState(); renderChannels(); modal.hidden = true; };
     $('#mAutoEng').onclick = async () => {
       $('#mAutoEng').textContent = 'Test ediliyor…';
       let foundOk = false;
@@ -1638,12 +1908,14 @@
         }
       }
       if (!foundOk && !ch.engineLocked) ch.engine = 'auto';
+      ch.updatedAt = Date.now();
       saveState(); renderChannels(); openChannelMenu(id);
       toast(foundOk ? `✔ Seçilen motor: ${ENGINE_SHORT[ch.engine] || 'Otomatik'}` : '✖ Yayın doğrulanamadı');
     };
     $('#mDelete').onclick = () => {
+      recordTombstone(ch);
       state.channels = state.channels.filter(c => c.id !== id);
-      saveState(); renderChannels(); modal.hidden = true; toast('Kanal silindi');
+      saveState(); renderChannels(); renderSearchResults(); modal.hidden = true; toast('Kanal silindi');
     };
     $('#mRename').onclick = () => {
       box.innerHTML = `
@@ -1660,6 +1932,7 @@
         ch.name = $('#eName').value.trim() || ch.name;
         ch.group = $('#eGroup').value.trim() || 'Genel';
         ch.logo = $('#eLogo').value.trim();
+        ch.updatedAt = Date.now();
         saveState(); renderChannels(); modal.hidden = true; toast('Güncellendi');
       };
     };
@@ -1667,6 +1940,7 @@
       b.onclick = () => {
         ch.engine = b.dataset.eng;
         ch.engineLocked = b.dataset.eng !== 'auto';
+        ch.updatedAt = Date.now();
         saveState(); renderChannels(); modal.hidden = true;
         playChannelList([ch], 0, b.dataset.eng);
       };
@@ -1683,6 +1957,7 @@
           ch.engine = r.engine;
           ch.engineLocked = false;
         }
+        ch.updatedAt = Date.now();
         saveState(); renderChannels(); openChannelMenu(id);
         toast(`${r.reason}${r.engine ? ' · ' + (ENGINE_SHORT[r.engine] || r.engine) : ''}`);
       };
@@ -1690,6 +1965,7 @@
     box.querySelectorAll('[data-del-u]').forEach(b => {
       b.onclick = () => {
         ch.urls.splice(Number(b.dataset.delU), 1);
+        ch.updatedAt = Date.now();
         saveState(); renderChannels(); openChannelMenu(id);
       };
     });
@@ -1729,7 +2005,7 @@
             <div class="meta">${statusHtml} · ${esc(c.sn)} · ${esc(c.u)}</div>
           </div>
           <button class="ghost" data-r-play="${idx}" title="Oynat">▶</button>
-          <button class="${saved ? 'ghost' : 'primary'}" data-r-save="${idx}">${saved ? '✔ Kayıtlı' : '💾 Kaydet'}</button>
+          <button class="${saved ? 'ghost' : 'primary'}" data-r-save="${idx}" title="${saved ? 'Kayıttan silmek için tıklayın' : 'Kanallarıma kaydet'}">${saved ? '✔ Kayıtlı' : '💾 Kaydet'}</button>
         </div>`;
     }).join('');
 
@@ -1743,10 +2019,18 @@
     $$('[data-r-save]').forEach(b => {
       b.onclick = () => {
         const c = lastSearchResults[Number(b.dataset.rSave)];
-        const res = saveChannelCandidate(c);
-        renderChannels();
-        renderSearchResults();
-        toast(`💾 "${res.channel.name}" (${ENGINE_SHORT[res.channel.engine] || 'Otomatik'}) kaydedildi`);
+        const info = prettyChannelInfo(c.n);
+        if (isUrlSaved(c.u)) {
+          const removedName = removeSavedCandidate(c);
+          renderChannels();
+          renderSearchResults();
+          toast(`🗑️ "${removedName || info.title}" kayıttan silindi`);
+        } else {
+          const res = saveChannelCandidate(c);
+          renderChannels();
+          renderSearchResults();
+          toast(`💾 "${res.channel.name}" (${ENGINE_SHORT[res.channel.engine] || 'Otomatik'}) kaydedildi`);
+        }
       };
     });
   }
@@ -1842,11 +2126,13 @@
 
     $('#setKey').value = state.settings.geminiKey || '';
     $('#setModel').value = state.settings.geminiModel || 'gemini-flash-latest';
+    $('#setTvMode').value = state.settings.tvMode || 'auto';
     $('#setEngine').value = state.settings.engine || 'auto';
     $('#setAutoSaveMode').value = state.settings.autoSaveMode || 'all';
     $('#setCountry').value = state.settings.country || 'TR';
     $('#setAutoSave').checked = !!state.settings.autoSave;
     $('#setAutoTest').checked = !!state.settings.autoTest;
+    $('#setAutoLanSync').checked = state.settings.autoLanSync !== false;
     $('#setAutoTrAudio').checked = state.settings.autoTrAudio !== false;
     $('#setAutoTrSub').checked = !!state.settings.autoTrSub;
     $('#setTtsSub').checked = !!state.settings.ttsSub;
@@ -1945,6 +2231,7 @@
             }
           }
           if (!anyOk && !ch.engineLocked) ch.engine = 'auto';
+          ch.updatedAt = Date.now();
           ch.urls.sort((a, b) => (b.ok === true ? 1 : 0) - (a.ok === true ? 1 : 0));
           renderChannels();
         }
@@ -2073,11 +2360,13 @@
     const saveSettingsFromUi = () => {
       state.settings.geminiKey = $('#setKey').value.trim();
       state.settings.geminiModel = $('#setModel').value.trim() || 'gemini-flash-latest';
+      state.settings.tvMode = $('#setTvMode').value || 'auto';
       state.settings.engine = $('#setEngine').value;
       state.settings.autoSaveMode = $('#setAutoSaveMode').value;
       state.settings.country = ($('#setCountry').value.trim() || 'TR').toUpperCase();
       state.settings.autoSave = $('#setAutoSave').checked;
       state.settings.autoTest = $('#setAutoTest').checked;
+      state.settings.autoLanSync = $('#setAutoLanSync').checked;
       state.settings.autoTrAudio = $('#setAutoTrAudio').checked;
       state.settings.autoTrSub = $('#setAutoTrSub').checked;
       state.settings.ttsSub = $('#setTtsSub').checked;
@@ -2088,11 +2377,12 @@
       state.settings.ttsRate = Number($('#setTtsRate').value) || 1.08;
       $('#ttsRateLabel').textContent = state.settings.ttsRate.toFixed(2) + 'x';
       state.settings.testCount = Math.max(3, Math.min(100, Number($('#setTestCount').value) || 30));
+      applyTvModeClass();
       saveState();
       renderAiStatus();
     };
     ['#setKey', '#setModel', '#setCountry', '#setTestCount'].forEach(id => $(id).onchange = saveSettingsFromUi);
-    ['#setEngine', '#setAutoSaveMode', '#setAutoSave', '#setAutoTest', '#setAutoTrAudio', '#setAutoTrSub',
+    ['#setTvMode', '#setEngine', '#setAutoSaveMode', '#setAutoSave', '#setAutoTest', '#setAutoLanSync', '#setAutoTrAudio', '#setAutoTrSub',
       '#setTtsSub', '#setTtsEngine', '#setGeminiVoice', '#setAndroidTtsVoice'].forEach(id => $(id).onchange = saveSettingsFromUi);
     $('#setTtsRate').oninput = saveSettingsFromUi;
     $('#setAndroidTtsPkg').onchange = () => {
@@ -2136,18 +2426,17 @@
     // Yedekleme & Paylaşım
     $('#bExport').onclick = () => {
       $('#backupText').hidden = false; $('#backupActions').hidden = false;
-      $('#backupText').value = JSON.stringify({ channels: state.channels, sources: state.sources }, null, 2);
+      $('#backupText').value = JSON.stringify({
+        channels: state.channels,
+        tombstones: state.tombstones || [],
+        sources: state.sources,
+        deviceName: state.deviceName,
+        exportedAt: Date.now()
+      }, null, 2);
     };
     $('#bExportM3u').onclick = () => {
       $('#backupText').hidden = false; $('#backupActions').hidden = false;
-      const lines = ['#EXTM3U'];
-      state.channels.forEach(c => {
-        const u = c.urls[0];
-        if (!u) return;
-        lines.push(`#EXTINF:-1 tvg-logo="${c.logo || ''}" group-title="${c.group || 'Genel'}",${c.name}`);
-        lines.push(u.url);
-      });
-      $('#backupText').value = lines.join('\n');
+      $('#backupText').value = buildChannelsM3u(state.channels);
     };
     $('#bImport').onclick = () => {
       $('#backupText').hidden = false; $('#backupActions').hidden = false;
@@ -2184,13 +2473,89 @@
       }
       try {
         const d = JSON.parse(txt);
-        if (Array.isArray(d.channels)) state.channels = d.channels;
-        if (Array.isArray(d.sources) && d.sources.length) state.sources = d.sources;
-        saveState(); renderChannels(); renderSources();
-        toast('✔ Yedek geri yüklendi');
+        const res = mergeChannelSnapshots(d, 'sync');
+        toast(`✔ Birleştirildi (+${res.added} yeni, ${res.updated} güncel)`);
       } catch {
         toast('Geçersiz yedek biçimi');
       }
+    };
+
+    // Ağ & Klasör Senkronizasyon Kontrolleri
+    $('#btnSaveDeviceName').onclick = () => {
+      const name = $('#syncDeviceName').value.trim();
+      if (!name) return toast('Geçerli bir cihaz adı yazın');
+      state.deviceName = name;
+      if (HAS_NATIVE && window.YZNative.setDeviceName) window.YZNative.setDeviceName(name);
+      saveState({ skipBackup: true });
+      refreshSyncPage();
+      toast('✔ Cihaz adı kaydedildi: ' + name);
+    };
+    $('#btnLanSyncNow').onclick = () => syncAllPeersQuiet(true);
+    $('#btnLanScan').onclick = async () => {
+      $('#lanSyncStatus').textContent = 'Ağdaki YZ TV cihazları taranıyor…';
+      if (HAS_NATIVE && window.YZNative.scanPeers) {
+        const res = await nativeCall('scanPeers');
+        if (Array.isArray(res.peers)) lanPeers = res.peers;
+        renderPeers();
+        checkNewerApkBanner();
+        $('#lanSyncStatus').textContent = lanPeers.length
+          ? `✔ ${lanPeers.length} YZ TV cihazı bulundu.`
+          : 'Ağda başka YZ TV cihazı bulunamadı (IP ile manuel ekleyebilirsiniz).';
+      } else {
+        $('#lanSyncStatus').textContent = 'Ağ keşfi Android APK üzerinde tam aktif; bu önizlemede klasör yedekleri kullanılabilir.';
+      }
+    };
+    $('#btnLanAddIp').onclick = async () => {
+      const host = $('#lanManualIp').value.trim();
+      if (!host) return toast('IP adresi girin (örn: 192.168.1.42)');
+      if (!HAS_NATIVE || !window.YZNative.addManualPeer) return toast('IP bağlantısı Android APK üzerinde çalışır');
+      $('#lanSyncStatus').textContent = `${host} adresine bağlanılıyor…`;
+      const res = await nativeCall('addManualPeer', host, 47892);
+      if (res.ok) {
+        lanPeers = safeJsonParse(window.YZNative.getPeers(), lanPeers);
+        renderPeers(); checkNewerApkBanner();
+        $('#lanManualIp').value = '';
+        $('#lanSyncStatus').textContent = `✔ Bağlandı: ${res.peer?.deviceName || host}`;
+      } else {
+        $('#lanSyncStatus').textContent = '✖ ' + (res.error || 'Bağlanılamadı');
+      }
+    };
+    $('#btnFolderBackupNow').onclick = () => {
+      const r = saveFolderSnapshot(false);
+      renderFolderBackups();
+      toast(r.ok ? `💾 Klasöre kaydedildi: ${r.fileName}` : ('✖ Yedek hatası: ' + (r.error || '')));
+    };
+    $('#btnFolderRefresh').onclick = () => renderFolderBackups();
+    $('#btnFileRestore').onclick = () => $('#restoreFileInput').click();
+    $('#restoreFileInput').onchange = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const txt = await file.text();
+      if (txt.trim().startsWith('#EXTM3U') || txt.includes('#EXTINF')) {
+        const items = parseM3U(txt, 'file-restore', 'Dosya');
+        items.forEach(c => saveChannelCandidate(c));
+        renderChannels();
+        toast(`✔ ${items.length} kanal dosyadan eklendi`);
+        return;
+      }
+      try {
+        const d = JSON.parse(txt);
+        const r = mergeChannelSnapshots(d, 'sync');
+        renderFolderBackups();
+        toast(`✔ Dosya birleştirildi (+${r.added} yeni, ${r.updated} güncel)`);
+      } catch {
+        toast('Geçersiz yedek dosyası');
+      }
+    };
+    $('#btnBannerDismiss').onclick = () => {
+      const newer = findNewerApkPeer();
+      if (newer) dismissedApkKey = `${newer.deviceId}:${newer.versionCode}`;
+      $('#apkUpdateBanner').hidden = true;
+    };
+    $('#btnBannerUpdateApk').onclick = async () => {
+      const newer = findNewerApkPeer();
+      if (newer) await startPeerApkUpdate(newer);
     };
 
     // Web oynatıcı kontrolleri
@@ -2219,7 +2584,7 @@
         const u = ch.urls[activePlayer.urlIndex] || ch.urls[0];
         if (u) {
           const res = saveChannelCandidate({ n: ch.name, l: ch.logo, g: ch.group, u: u.url, ua: u.ua, ref: u.ref, probe: { ok: true, ms: 0, engine: engToSave } });
-          if (engToSave !== 'auto') { res.channel.engineLocked = true; saveState(); }
+          if (engToSave !== 'auto') { res.channel.engineLocked = true; res.channel.updatedAt = Date.now(); saveState(); }
           renderChannels();
         }
       }
@@ -2240,12 +2605,367 @@
     };
 
     setupPlayerGestures();
+    setupTvNavigation();
 
     $('#modal').onclick = (e) => { if (e.target.id === 'modal') $('#modal').hidden = true; };
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') window.yzBack();
       if (activePlayer && (e.key === 'ArrowUp' || e.key === 'ChannelUp')) { e.preventDefault(); $('#pPrev').click(); }
       if (activePlayer && (e.key === 'ArrowDown' || e.key === 'ChannelDown')) { e.preventDefault(); $('#pNext').click(); }
+    });
+  }
+
+  // ---------------- Ağ Senkronizasyonu, Klasör Yedekler & Ağdan APK Güncelleme ----------------
+  function findNewerApkPeer() {
+    const newer = lanPeers.filter(p => p.isNewerApk && p.canServeApk);
+    newer.sort((a, b) => (b.versionCode || 0) - (a.versionCode || 0));
+    return newer[0] || null;
+  }
+
+  function checkNewerApkBanner() {
+    const banner = $('#apkUpdateBanner');
+    if (!banner) return;
+    const newer = findNewerApkPeer();
+    if (!newer || `${newer.deviceId}:${newer.versionCode}` === dismissedApkKey) {
+      banner.hidden = true;
+      return;
+    }
+    $('#apkBannerTitle').textContent = `🚀 Yeni YZ TV sürümü bulundu: v${APP_VERSION} → v${newer.versionName || newer.versionCode}`;
+    $('#apkBannerSub').textContent = `Kaynak: ${newer.deviceName} (${newer.ip})`;
+    banner.hidden = false;
+  }
+
+  async function startPeerApkUpdate(peer) {
+    if (!HAS_NATIVE || !window.YZNative.installPeerApk) {
+      return toast('APK güncellemesi yalnızca Android APK üzerinde çalışır');
+    }
+    toast(`📥 ${peer.deviceName} üzerinden v${peer.versionName || ''} indiriliyor…`);
+    if ($('#lanSyncStatus')) $('#lanSyncStatus').textContent = `📥 ${peer.deviceName} üzerinden APK indiriliyor…`;
+    const r = await nativeCall('installPeerApk', peer.ip, peer.httpPort || 47892);
+    if (!r.ok) {
+      toast('✖ APK güncelleme hatası: ' + (r.error || 'Bilinmeyen hata'));
+      if ($('#lanSyncStatus')) $('#lanSyncStatus').textContent = '✖ APK hatası: ' + (r.error || '');
+    } else if (r.needsPermission) {
+      toast('Ayarlardan "Bilinmeyen kaynaklardan uygulama yükle" iznini açın; kurulum otomatik başlayacak.');
+    }
+  }
+
+  async function syncAllPeersQuiet(manual = false) {
+    if (!HAS_NATIVE || !window.YZNative.syncPeer) {
+      if (manual) {
+        saveFolderSnapshot(false);
+        renderFolderBackups();
+        if ($('#lanSyncStatus')) $('#lanSyncStatus').textContent = '✔ Yerel klasör yedeği güncellendi (Wi-Fi peer sync Android APK’da çalışır).';
+      }
+      return;
+    }
+    if (manual || !lanPeers.length) {
+      if (manual && $('#lanSyncStatus')) $('#lanSyncStatus').textContent = '🔄 Ağdaki cihazlar taranıyor ve senkronize ediliyor…';
+      const scanRes = await nativeCall('scanPeers');
+      if (Array.isArray(scanRes.peers)) lanPeers = scanRes.peers;
+      renderPeers();
+      checkNewerApkBanner();
+    }
+    if (!lanPeers.length) {
+      if (manual && $('#lanSyncStatus')) $('#lanSyncStatus').textContent = 'Ağda senkronize edilecek başka YZ TV cihazı bulunamadı.';
+      return;
+    }
+    let totalAdd = 0; let totalUpd = 0; let totalDel = 0; let synced = 0;
+    for (const p of lanPeers) {
+      const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, 'sync');
+      if (r.ok) {
+        synced++;
+        totalAdd += r.added || 0;
+        totalUpd += r.updated || 0;
+        totalDel += r.deleted || 0;
+      }
+    }
+    window.onYZResumeSync?.();
+    const msg = (totalAdd || totalUpd || totalDel)
+      ? `🔄 ${synced} cihazla senkronize edildi (+${totalAdd} yeni, ${totalUpd} güncellendi, ${totalDel} silindi)`
+      : `✔ ${synced} cihazla tüm kayıtlar güncel`;
+    if ($('#lanSyncStatus')) $('#lanSyncStatus').textContent = msg;
+    if (manual || totalAdd || totalUpd || totalDel) toast(msg);
+    refreshSyncPage();
+  }
+
+  function renderPeers() {
+    const el = $('#lanPeersList');
+    if (!el) return;
+    if (!lanPeers.length) {
+      el.innerHTML = `<div class="muted small">Henüz aynı Wi-Fi ağında başka YZ TV cihazı görünmedi. Diğer cihazda da YZ TV açık olmalı.</div>`;
+      return;
+    }
+    el.innerHTML = lanPeers.map((p, idx) => `
+      <div class="peer-card">
+        <div class="peer-head">
+          <div>
+            <b>${esc(p.deviceName || p.ip)}</b>
+            ${p.isTv ? '<span class="badge hd">📺 TV</span>' : '<span class="badge">📱 Mobil</span>'}
+            <span class="badge">v${esc(p.versionName || '?')}</span>
+            ${p.isNewerApk ? '<span class="badge ai">🚀 Yeni Sürüm</span>' : ''}
+          </div>
+          <span class="muted small">${esc(p.ip)} · ${p.channelCount || 0} kanal</span>
+        </div>
+        <div class="row wrap" style="margin:0">
+          <button class="primary" data-peer-sync="${idx}">🔄 Senkronize Et (Yeni→Eski)</button>
+          <button class="ghost" data-peer-push="${idx}">📤 Tümünü Gönder</button>
+          <button class="ghost" data-peer-pull="${idx}">📥 Cihazdan Al</button>
+          ${p.canServeApk ? `<button class="${p.isNewerApk ? 'primary' : 'ghost'}" data-peer-apk="${idx}">🚀 APK Güncelle (v${esc(p.versionName || '?')})</button>` : ''}
+        </div>
+      </div>`).join('');
+
+    el.querySelectorAll('[data-peer-sync]').forEach(b => {
+      b.onclick = async () => {
+        const p = lanPeers[Number(b.dataset.peerSync)];
+        $('#lanSyncStatus').textContent = `${p.deviceName} ile birleştiriliyor…`;
+        const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, 'sync');
+        window.onYZResumeSync?.();
+        const msg = r.ok ? `✔ ${p.deviceName} ile senkron: +${r.added || 0} yeni, ${r.updated || 0} güncel` : ('✖ ' + (r.error || 'Hata'));
+        $('#lanSyncStatus').textContent = msg;
+        toast(msg);
+      };
+    });
+    el.querySelectorAll('[data-peer-push]').forEach(b => {
+      b.onclick = async () => {
+        const p = lanPeers[Number(b.dataset.peerPush)];
+        $('#lanSyncStatus').textContent = `${p.deviceName} cihazına kanallar transfer ediliyor…`;
+        const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, 'replace');
+        const msg = r.ok ? `✔ ${state.channels.length} kanal ${p.deviceName} cihazına aktarıldı` : ('✖ ' + (r.error || 'Transfer hatası'));
+        $('#lanSyncStatus').textContent = msg;
+        toast(msg);
+      };
+    });
+    el.querySelectorAll('[data-peer-pull]').forEach(b => {
+      b.onclick = async () => {
+        const p = lanPeers[Number(b.dataset.peerPull)];
+        $('#lanSyncStatus').textContent = `${p.deviceName} cihazından alınıyor…`;
+        const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, 'pull');
+        window.onYZResumeSync?.();
+        const msg = r.ok ? `✔ ${p.deviceName} cihazından alındı (+${r.added || 0} yeni, ${r.updated || 0} güncel)` : ('✖ ' + (r.error || 'Hata'));
+        $('#lanSyncStatus').textContent = msg;
+        toast(msg);
+      };
+    });
+    el.querySelectorAll('[data-peer-apk]').forEach(b => {
+      b.onclick = () => startPeerApkUpdate(lanPeers[Number(b.dataset.peerApk)]);
+    });
+  }
+
+  function renderFolderBackups() {
+    const pathEl = $('#syncFolderPath');
+    const listEl = $('#folderBackupList');
+    if (!pathEl || !listEl) return;
+
+    let info;
+    if (HAS_NATIVE && window.YZNative.listFolderBackups) {
+      info = safeJsonParse(window.YZNative.listFolderBackups(), { files: [] });
+    } else {
+      const files = safeJsonParse(localStorage.getItem('yztv_folder_backups_v1') || '[]', []);
+      info = { folderPath: 'Tarayıcı Yerel Klasörü (YZTV_Sync)', publicFolderPath: 'localStorage/YZTV_Sync', files };
+    }
+    pathEl.innerHTML = `<b>Veriyolu:</b> ${esc(info.folderPath || 'YZTV_Sync')}` + (info.publicFolderPath ? `<br><span class="muted">Ortak Erişim: ${esc(info.publicFolderPath)}</span>` : '');
+
+    const files = Array.isArray(info.files) ? info.files : [];
+    if (!files.length) {
+      listEl.innerHTML = `<div class="muted small">Klasörde henüz tarihli yedek yok. “Klasöre Tarihli Yedek Al” ile oluşturabilirsiniz.</div>`;
+      return;
+    }
+    listEl.innerHTML = files.map((f, idx) => `
+      <div class="backup-row">
+        <div class="backup-head">
+          <b>${esc(f.name)}</b>
+          <span class="meta">${esc(f.dateStr || '')} · ${Math.max(1, Math.round((f.size || 0) / 1024))} KB</span>
+        </div>
+        ${f.name.endsWith('.json') ? `
+        <div class="row wrap" style="margin:0">
+          <button class="primary" data-bk-merge="${idx}">🔄 Birleştir (Yeni→Eski)</button>
+          <button class="ghost" data-bk-restore="${idx}">♻️ Tam Geri Yükle</button>
+          <button class="danger" data-bk-del="${idx}">🗑️</button>
+        </div>` : `
+        <div class="row wrap" style="margin:0">
+          <button class="ghost" data-bk-merge="${idx}">📺 M3U İçeriğini Ekle</button>
+          <button class="danger" data-bk-del="${idx}">🗑️</button>
+        </div>`}
+      </div>`).join('');
+
+    const readFileText = (f) => {
+      if (HAS_NATIVE && window.YZNative.readFolderBackup) {
+        const res = safeJsonParse(window.YZNative.readFolderBackup(f.name));
+        return res.ok ? res.body : '';
+      }
+      return f.body || '';
+    };
+    listEl.querySelectorAll('[data-bk-merge]').forEach(b => {
+      b.onclick = () => {
+        const f = files[Number(b.dataset.bkMerge)];
+        const txt = readFileText(f);
+        if (!txt) return toast('Yedek dosyası okunamadı');
+        if (f.name.endsWith('.m3u')) {
+          const items = parseM3U(txt, 'folder-m3u', 'Klasör');
+          items.forEach(c => saveChannelCandidate(c));
+          renderChannels();
+          return toast(`✔ ${items.length} kanal eklendi`);
+        }
+        const r = mergeChannelSnapshots(safeJsonParse(txt), 'sync');
+        toast(`✔ Birleştirildi (+${r.added} yeni, ${r.updated} güncel)`);
+      };
+    });
+    listEl.querySelectorAll('[data-bk-restore]').forEach(b => {
+      b.onclick = () => {
+        const f = files[Number(b.dataset.bkRestore)];
+        const txt = readFileText(f);
+        if (!txt) return toast('Yedek dosyası okunamadı');
+        const r = mergeChannelSnapshots(safeJsonParse(txt), 'replace');
+        toast(`✔ Yedek geri yüklendi (${r.added} kanal)`);
+      };
+    });
+    listEl.querySelectorAll('[data-bk-del]').forEach(b => {
+      b.onclick = () => {
+        const f = files[Number(b.dataset.bkDel)];
+        if (HAS_NATIVE && window.YZNative.deleteFolderBackup) {
+          window.YZNative.deleteFolderBackup(f.name);
+        } else {
+          const cur = safeJsonParse(localStorage.getItem('yztv_folder_backups_v1') || '[]', []);
+          localStorage.setItem('yztv_folder_backups_v1', JSON.stringify(cur.filter(x => x.name !== f.name)));
+        }
+        renderFolderBackups();
+        toast('Yedek silindi');
+      };
+    });
+  }
+
+  function refreshSyncPage() {
+    const info = (HAS_NATIVE && window.YZNative.getSyncInfo)
+      ? safeJsonParse(window.YZNative.getSyncInfo())
+      : { deviceName: state.deviceName || 'Web Tarayıcı', ip: 'Tarayıcı', httpPort: '-', versionName: APP_VERSION, versionCode: 1, channelCount: state.channels.length };
+    if (info.deviceName && !state.deviceName) state.deviceName = info.deviceName;
+    if ($('#syncDeviceName')) $('#syncDeviceName').value = state.deviceName || info.deviceName || '';
+    const lastTxt = state.lastSyncAt ? new Date(state.lastSyncAt).toLocaleString('tr-TR') : 'Henüz yapılmadı';
+    if ($('#syncSelfMeta')) {
+      $('#syncSelfMeta').innerHTML = `<b>Cihaz:</b> ${esc(state.deviceName || info.deviceName || 'YZ TV')} · <b>IP:</b> ${esc(info.ip || 'Wi-Fi bekleniyor')}:${esc(info.httpPort || 47892)} · <b>Sürüm:</b> v${esc(info.versionName || APP_VERSION)} · <b>${state.channels.length} kanal</b> · <b>Son senkron:</b> ${esc(lastTxt)}`;
+    }
+    if (HAS_NATIVE && window.YZNative.getPeers) {
+      lanPeers = safeJsonParse(window.YZNative.getPeers(), lanPeers);
+    }
+    renderPeers();
+    checkNewerApkBanner();
+    renderFolderBackups();
+  }
+
+  window.onYZLanSyncState = (mergedJson, peerName, statsJson) => {
+    try {
+      const merged = JSON.parse(mergedJson);
+      const stats = safeJsonParse(statsJson);
+      if (Array.isArray(merged.channels)) state.channels = merged.channels;
+      if (Array.isArray(merged.tombstones)) state.tombstones = merged.tombstones;
+      if (Array.isArray(merged.sources) && merged.sources.length) state.sources = merged.sources;
+      state.lastSyncAt = merged.lastSyncAt || Date.now();
+      saveState({ skipBackup: true, skipLan: true });
+      renderChannels(); renderSources();
+      if ($('#page-sync')?.classList.contains('active')) refreshSyncPage();
+      toast(`🔄 ${peerName} ile senkron: +${stats.added || 0} yeni, ${stats.updated || 0} güncel`);
+    } catch { /* yoksay */ }
+  };
+
+  window.onYZPeersChanged = (peersJson) => {
+    lanPeers = safeJsonParse(peersJson, []);
+    checkNewerApkBanner();
+    if ($('#page-sync')?.classList.contains('active')) renderPeers();
+  };
+
+  window.onYZApkProgress = (pct, msg) => {
+    if ($('#apkBannerSub') && !$('#apkUpdateBanner').hidden) $('#apkBannerSub').textContent = msg;
+    if ($('#lanSyncStatus')) $('#lanSyncStatus').textContent = `${msg} (${pct}%)`;
+  };
+
+  window.onYZResumeSync = () => {
+    if (!HAS_NATIVE) return;
+    const raw = window.YZNative.readFile('yztv_state.json') || '';
+    if (raw) {
+      const disk = safeJsonParse(raw);
+      if ((disk.lastSyncAt || 0) > (state.lastSyncAt || 0) && Array.isArray(disk.channels)) {
+        state.channels = disk.channels;
+        if (Array.isArray(disk.tombstones)) state.tombstones = disk.tombstones;
+        if (Array.isArray(disk.sources) && disk.sources.length) state.sources = disk.sources;
+        state.lastSyncAt = disk.lastSyncAt;
+        saveState({ skipBackup: true, skipLan: true });
+        renderChannels(); renderSources();
+      }
+    }
+    if (window.YZNative.getPeers) {
+      lanPeers = safeJsonParse(window.YZNative.getPeers(), lanPeers);
+      checkNewerApkBanner();
+      if ($('#page-sync')?.classList.contains('active')) refreshSyncPage();
+    }
+  };
+
+  // ---------------- Tam TV Kumandası (D-Pad Uzamsal Gezinme) ----------------
+  function setupTvNavigation() {
+    document.addEventListener('focusin', (e) => {
+      if (!document.body.classList.contains('tv')) return;
+      const t = e.target;
+      if (t && typeof t.scrollIntoView === 'function' && (t.closest('main') || t.closest('#modal'))) {
+        try { t.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch { /* yoksay */ }
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (activePlayer) return;
+      const cur = document.activeElement;
+      const inEditable = cur && (cur.tagName === 'TEXTAREA' || cur.tagName === 'SELECT' || (cur.tagName === 'INPUT' && cur.type !== 'checkbox' && cur.type !== 'button'));
+      if (e.key === 'Backspace' && !inEditable) {
+        if (window.yzBack()) e.preventDefault();
+        return;
+      }
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      const tvActive = document.body.classList.contains('tv') || (cur && cur.classList.contains('ch-card'));
+      if (!tvActive) return;
+      if (cur && cur.tagName === 'SELECT') return;
+      if (cur && cur.tagName === 'INPUT' && cur.type === 'range') return;
+      if (cur && cur.tagName === 'INPUT' && cur.type !== 'checkbox' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+      if (cur && cur.tagName === 'TEXTAREA') return;
+
+      const root = !$('#modal').hidden ? $('#modalBox') : document;
+      const candidates = [...root.querySelectorAll('button, input, select, textarea, summary, [tabindex="0"]')]
+        .filter(el => {
+          if (el.disabled || el.offsetParent === null) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+      if (!candidates.length) return;
+      if (!cur || !candidates.includes(cur)) {
+        e.preventDefault();
+        candidates[0].focus();
+        return;
+      }
+
+      const cr = cur.getBoundingClientRect();
+      const cx = cr.left + cr.width / 2;
+      const cy = cr.top + cr.height / 2;
+      let best = null; let bestScore = Infinity;
+
+      for (const el of candidates) {
+        if (el === cur || cur.contains(el) || el.contains(cur)) continue;
+        if (cur.classList.contains('ch-card') && el.classList.contains('menu')) continue;
+        const r = el.getBoundingClientRect();
+        const ex = r.left + r.width / 2;
+        const ey = r.top + r.height / 2;
+        const dx = ex - cx;
+        const dy = ey - cy;
+        let ok = false; let primary = 0; let ortho = 0;
+        if (e.key === 'ArrowRight') { ok = dx > 8; primary = dx; ortho = Math.abs(dy); }
+        else if (e.key === 'ArrowLeft') { ok = dx < -8; primary = -dx; ortho = Math.abs(dy); }
+        else if (e.key === 'ArrowDown') { ok = dy > 8; primary = dy; ortho = Math.abs(dx); }
+        else if (e.key === 'ArrowUp') { ok = dy < -8; primary = -dy; ortho = Math.abs(dx); }
+        if (!ok) continue;
+        const score = primary + ortho * 2.4;
+        if (score < bestScore) { bestScore = score; best = el; }
+      }
+      if (best) {
+        e.preventDefault();
+        best.focus();
+      }
     });
   }
 
@@ -2259,17 +2979,25 @@
 
   async function init() {
     await loadAllStorage();
-    if ((HAS_NATIVE && window.YZNative.isTv()) || location.search.includes('tv=1')) {
-      document.body.classList.add('tv');
-    }
+    applyTvModeClass();
     bindEvents();
     renderSettings();
     renderAiStatus();
     renderQuickChips();
     renderSources();
     renderChannels();
+    refreshSyncPage();
     refreshDeviceTts(state.settings.androidTtsPkg);
+
+    if (HAS_NATIVE) {
+      setInterval(() => {
+        if (state.settings.autoLanSync && !activePlayer) {
+          syncAllPeersQuiet(false).catch(() => {});
+        }
+      }, 28000);
+    }
   }
 
   init();
 })();
+

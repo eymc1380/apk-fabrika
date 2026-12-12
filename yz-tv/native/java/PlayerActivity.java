@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -32,13 +33,18 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
@@ -61,13 +67,16 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -151,10 +160,13 @@ public class PlayerActivity extends AppCompatActivity {
     private LinearLayout hudBar;
     private Button btnAspect;
     private Button btnLink;
+    private Button btnAudio;
     private Button btnSub;
     private Button btnTts;
     private Button btnEngine;
     private ListView drawer;
+    private String currentVideoRes = "";
+    private String currentAudioInfo = "";
 
     private TtsHelper ttsHelper;
     private final Object queueLock = new Object();
@@ -283,12 +295,26 @@ public class PlayerActivity extends AppCompatActivity {
         b.setTextColor(Color.WHITE);
         b.setTextSize(12);
         b.setAllCaps(false);
-        b.setPadding(20, 10, 20, 10);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xBD10182B);
-        bg.setCornerRadius(18);
-        bg.setStroke(2, 0x777C5CFF);
-        b.setBackground(bg);
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(false);
+        b.setPadding(22, 11, 22, 11);
+
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(0xBD10182B);
+        normal.setCornerRadius(18);
+        normal.setStroke(2, 0x777C5CFF);
+
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(0xE81C2E54);
+        focused.setCornerRadius(18);
+        focused.setStroke(4, 0xFF22D3EE);
+
+        StateListDrawable sld = new StateListDrawable();
+        sld.addState(new int[] { android.R.attr.state_focused }, focused);
+        sld.addState(new int[] { android.R.attr.state_pressed }, focused);
+        sld.addState(new int[] { }, normal);
+        b.setBackground(sld);
+
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(5, 0, 5, 0);
@@ -305,7 +331,7 @@ public class PlayerActivity extends AppCompatActivity {
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
         playerView.setResizeMode(RESIZE_MODES[resizeIdx]);
         playerView.setShowSubtitleButton(true);
-        playerView.setControllerShowTimeoutMs(3500);
+        playerView.setControllerShowTimeoutMs(4000);
         root.addView(playerView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -314,13 +340,14 @@ public class PlayerActivity extends AppCompatActivity {
         overlay.setTextSize(18);
         overlay.setPadding(30, 16, 30, 16);
         GradientDrawable ovBg = new GradientDrawable();
-        ovBg.setColor(0xCC070B16);
+        ovBg.setColor(0xD4070B16);
         ovBg.setCornerRadius(20);
+        ovBg.setStroke(2, 0x5522D3EE);
         overlay.setBackground(ovBg);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.setMargins(28, 28, 28, 28);
+        lp.setMargins(32, 28, 32, 28);
         root.addView(overlay, lp);
 
         gestureHud = new TextView(this);
@@ -357,8 +384,10 @@ public class PlayerActivity extends AppCompatActivity {
         btnList.setOnClickListener(v -> toggleDrawer());
         btnEngine = makeHudButton("🎬 Motor");
         btnEngine.setOnClickListener(v -> openEnginePicker());
+        btnAudio = makeHudButton("🔊 Ses");
+        btnAudio.setOnClickListener(v -> openAudioTrackPicker());
         btnSub = makeHudButton(subVisible ? "💬 Altyazı: Açık" : "💬 Altyazı");
-        btnSub.setOnClickListener(v -> toggleSubtitles());
+        btnSub.setOnClickListener(v -> openSubtitlePicker());
         btnTts = makeHudButton(ttsEnabled ? "🗣️ Seslendir: Açık" : "🗣️ Seslendir");
         btnTts.setOnClickListener(v -> toggleTts());
         btnAspect = makeHudButton("⛶ " + RESIZE_LABELS[resizeIdx]);
@@ -367,6 +396,7 @@ public class PlayerActivity extends AppCompatActivity {
         btnLink.setOnClickListener(v -> nextBackupLink());
         hudBar.addView(btnList);
         hudBar.addView(btnEngine);
+        hudBar.addView(btnAudio);
         hudBar.addView(btnSub);
         hudBar.addView(btnTts);
         hudBar.addView(btnAspect);
@@ -381,7 +411,9 @@ public class PlayerActivity extends AppCompatActivity {
             (PlayerView.ControllerVisibilityListener) visibility -> hudBar.setVisibility(visibility));
 
         drawer = new ListView(this);
-        drawer.setBackgroundColor(0xEB0E1526);
+        drawer.setBackgroundColor(0xEE0B1120);
+        drawer.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
+        drawer.setSelector(0x4422D3EE);
         drawer.setVisibility(View.GONE);
         List<String> titles = new ArrayList<>();
         for (int i = 0; i < channels.size(); i++) titles.add((i + 1) + ". " + channels.get(i).name);
@@ -391,7 +423,7 @@ public class PlayerActivity extends AppCompatActivity {
             public View getView(int position, View convertView, @NonNull ViewGroup parent) {
                 TextView tv = (TextView) super.getView(position, convertView, parent);
                 tv.setTextColor(position == chIndex ? 0xFF22D3EE : Color.WHITE);
-                tv.setTextSize(16);
+                tv.setTextSize(17);
                 tv.setPadding(36, 22, 36, 22);
                 return tv;
             }
@@ -400,11 +432,102 @@ public class PlayerActivity extends AppCompatActivity {
             drawer.setVisibility(View.GONE);
             startChannel(pos);
         });
-        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(620, ViewGroup.LayoutParams.MATCH_PARENT);
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(640, ViewGroup.LayoutParams.MATCH_PARENT);
         dlp.gravity = Gravity.START;
         root.addView(drawer, dlp);
 
         setContentView(root);
+    }
+
+    private void openAudioTrackPicker() {
+        if (exo == null) return;
+        Tracks tracks = exo.getCurrentTracks();
+        final List<String> labels = new ArrayList<>();
+        final List<TrackGroup> groups = new ArrayList<>();
+        final List<Integer> trackIdxs = new ArrayList<>();
+        int checked = 0;
+        labels.add("Varsayılan / Otomatik (" + (autoTrAudio ? "Türkçe" : "Akış") + ")");
+        groups.add(null);
+        trackIdxs.add(-1);
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                Format f = g.getTrackFormat(i);
+                String lang = f.language != null ? f.language.toUpperCase(Locale.US) : "UND";
+                String name = f.label != null ? f.label : lang;
+                String ch = f.channelCount > 0 ? (" · " + f.channelCount + "ch") : "";
+                labels.add(name + " (" + lang + ")" + ch);
+                groups.add(g.getMediaTrackGroup());
+                trackIdxs.add(i);
+                if (g.isTrackSelected(i)) checked = labels.size() - 1;
+            }
+        }
+        if (labels.size() <= 1) {
+            Toast.makeText(this, "Bu yayında alternatif ses kanalı bulunamadı", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("🔊 Ses Dili Seç")
+            .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
+                TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+                if (which == 0) {
+                    b.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
+                    if (autoTrAudio) b.setPreferredAudioLanguages("tr", "tur", "tr-TR");
+                } else {
+                    b.setOverrideForType(new TrackSelectionOverride(groups.get(which), trackIdxs.get(which)));
+                }
+                exo.setTrackSelectionParameters(b.build());
+                d.dismiss();
+                Toast.makeText(this, "Ses: " + labels.get(which), Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton("Kapat", null)
+            .show();
+    }
+
+    private void openSubtitlePicker() {
+        if (exo == null) { toggleSubtitles(); return; }
+        Tracks tracks = exo.getCurrentTracks();
+        final List<String> labels = new ArrayList<>();
+        final List<TrackGroup> groups = new ArrayList<>();
+        final List<Integer> trackIdxs = new ArrayList<>();
+        int checked = 0;
+        labels.add("Altyazı Kapalı");
+        groups.add(null);
+        trackIdxs.add(-1);
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int i = 0; i < g.length; i++) {
+                Format f = g.getTrackFormat(i);
+                String lang = f.language != null ? f.language.toUpperCase(Locale.US) : "TR/Oto";
+                String name = f.label != null ? f.label : lang;
+                labels.add(name + " (" + lang + ")");
+                groups.add(g.getMediaTrackGroup());
+                trackIdxs.add(i);
+                if (subVisible && g.isTrackSelected(i)) checked = labels.size() - 1;
+            }
+        }
+        if (labels.size() <= 2) {
+            toggleSubtitles();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("💬 Altyazı Seçimi")
+            .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
+                if (which == 0) {
+                    subVisible = false;
+                } else {
+                    subVisible = true;
+                    TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+                    b.setOverrideForType(new TrackSelectionOverride(groups.get(which), trackIdxs.get(which)));
+                    exo.setTrackSelectionParameters(b.build());
+                }
+                btnSub.setText(subVisible ? "💬 Altyazı: Açık" : "💬 Altyazı");
+                applyTrackPreferences();
+                d.dismiss();
+            })
+            .setNegativeButton("Kapat", null)
+            .show();
     }
 
     private void openEnginePicker() {
@@ -570,7 +693,32 @@ public class PlayerActivity extends AppCompatActivity {
             public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) {
                     retriedOnce = false;
-                    ui.postDelayed(hideOverlay, 2500);
+                    updateOsdOverlay(false);
+                    ui.postDelayed(hideOverlay, 2800);
+                }
+            }
+
+            @Override
+            public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    currentVideoRes = videoSize.width + "x" + videoSize.height;
+                    if (exo != null && exo.getPlaybackState() == Player.STATE_READY) updateOsdOverlay(false);
+                }
+            }
+
+            @Override
+            public void onTracksChanged(@NonNull Tracks tracks) {
+                currentAudioInfo = "";
+                for (Tracks.Group g : tracks.getGroups()) {
+                    if (g.getType() == C.TRACK_TYPE_AUDIO) {
+                        for (int i = 0; i < g.length; i++) {
+                            if (g.isTrackSelected(i)) {
+                                Format f = g.getTrackFormat(i);
+                                if (f.language != null) currentAudioInfo = f.language.toUpperCase(Locale.US);
+                                break;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -796,15 +944,13 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void playCurrent() {
+        currentVideoRes = "";
+        currentAudioInfo = "";
         Channel ch = channels.get(chIndex);
         Stream s = ch.streams.get(streamIndex);
         btnLink.setVisibility(ch.streams.size() > 1 ? View.VISIBLE : View.GONE);
         if (ch.streams.size() > 1) btnLink.setText("🔗 Link " + (streamIndex + 1) + "/" + ch.streams.size());
-
-        String label = (chIndex + 1) + ". " + ch.name;
-        if (ch.streams.size() > 1) label += "  ·  link " + (streamIndex + 1) + "/" + ch.streams.size();
-        if (forcedHls) label += "  ·  HLS";
-        showOverlay(label);
+        updateOsdOverlay(false);
 
         Map<String, String> headers = new HashMap<>();
         if (s.ref != null && !s.ref.isEmpty()) {
@@ -907,6 +1053,21 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    private void updateOsdOverlay(boolean autoHide) {
+        if (channels.isEmpty()) return;
+        Channel ch = channels.get(chIndex);
+        String now = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
+        StringBuilder sb = new StringBuilder();
+        sb.append((chIndex + 1)).append(". ").append(ch.name).append("   ").append(now);
+        sb.append("\nMedia3");
+        if (!currentVideoRes.isEmpty()) sb.append(" · ").append(currentVideoRes);
+        if (!currentAudioInfo.isEmpty()) sb.append(" · ").append(currentAudioInfo);
+        if (forcedHls) sb.append(" · HLS");
+        if (ch.streams.size() > 1) sb.append(" · Link ").append(streamIndex + 1).append('/').append(ch.streams.size());
+        showOverlay(sb.toString());
+        if (autoHide) ui.postDelayed(hideOverlay, 3000);
+    }
+
     private void showOverlay(String text) {
         ui.removeCallbacks(hideOverlay);
         overlay.setText(text);
@@ -984,12 +1145,46 @@ public class PlayerActivity extends AppCompatActivity {
                 ui.postDelayed(commitDigits, 1100);
                 return true;
             }
-            if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_INFO) {
+            if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_GUIDE || k == KeyEvent.KEYCODE_PROG_BLUE) {
                 toggleDrawer();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_INFO) {
+                updateOsdOverlay(true);
+                playerView.showController();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_CAPTIONS || k == KeyEvent.KEYCODE_PROG_RED) {
+                toggleSubtitles();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_PROG_GREEN) {
+                toggleTts();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_PROG_YELLOW) {
+                openEnginePicker();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                if (exo != null) {
+                    if (exo.isPlaying()) exo.pause();
+                    else exo.play();
+                    playerView.showController();
+                }
                 return true;
             }
             boolean drawerHidden = drawer.getVisibility() != View.VISIBLE;
             boolean controllerHidden = !playerView.isControllerFullyVisible();
+            if (drawerHidden && controllerHidden && k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                toggleDrawer();
+                return true;
+            }
+            if (drawerHidden && controllerHidden && k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (channels.get(chIndex).streams.size() > 1) nextBackupLink();
+                else openEnginePicker();
+                return true;
+            }
             if (drawerHidden && (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_PAGE_UP
                 || (controllerHidden && k == KeyEvent.KEYCODE_DPAD_UP))) {
                 zap(-1);
@@ -1001,7 +1196,9 @@ public class PlayerActivity extends AppCompatActivity {
                 return true;
             }
             if (drawerHidden && controllerHidden && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER)) {
+                updateOsdOverlay(true);
                 playerView.showController();
+                if (btnEngine != null) btnEngine.requestFocus();
                 return true;
             }
         }
