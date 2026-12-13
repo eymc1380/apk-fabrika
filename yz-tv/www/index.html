@@ -229,13 +229,13 @@
           <label class="check"><input type="checkbox" id="setAutoSave"> YZ aramada çalışan kanalları kaydetmeyi teklif et / kaydet</label>
           <label class="check"><input type="checkbox" id="setConfirmSave"> Kaydetmeden önce çalışan kanalları sorarak onayla (çalışmayanlar hariç)</label>
           <label class="check"><input type="checkbox" id="setAutoTest"> Arama sırasında linkleri &amp; motorları otomatik test et</label>
-          <label class="check"><input type="checkbox" id="setAutoTrAudio"> Otomatik Türkçe ses dili seç</label>
-          <label class="check"><input type="checkbox" id="setAutoTrSub"> Otomatik Türkçe altyazı göster (seslendirmeden bağımsız)</label>
+          <label class="check"><input type="checkbox" id="setAutoTrAudio"> Otomatik Türkçe ses dili seç (yayında TR izi varsa)</label>
+          <label class="check"><input type="checkbox" id="setAutoTrSub"> Otomatik Türkçe altyazı göster &amp; yabancı altyazıyı çevir</label>
           <label>Aramada test edilecek en fazla link<input id="setTestCount" type="number" min="3" max="100"></label>
         </div>
         <div class="card">
           <h3>Türkçe seslendirme motoru (TTS)</h3>
-          <p class="muted small">Altyazı gösteriminden bağımsız çalışır. Daha doğal ses için Gemini İnsan Sesi veya cihazınızdaki HD ağ sesini seçebilirsiniz.</p>
+          <p class="muted small">Altyazı gösteriminden bağımsız çalışır. Yalnızca gömülü metin altyazısı olan kanallarda çeviri/seslendirme yapılır (API anahtarı olmadan da temel çeviri aktiftir).</p>
           <label class="check"><input type="checkbox" id="setTtsSub"> Altyazıları Türkçe seslendir</label>
           <label>Seslendirme motoru
             <select id="setTtsEngine">
@@ -309,6 +309,7 @@
     <div class="p-title" id="pTitle"></div>
     <select id="pAudio" hidden title="Ses dili"></select>
     <select id="pSubs" hidden title="Altyazı"></select>
+    <button id="pSubToggle" class="ghost" title="Türkçe altyazı göster/çevir">💬</button>
     <button id="pTts" class="ghost" title="Altyazıyı seslendir">🗣️</button>
     <select id="pEngine"></select>
     <button id="pSaveEng" class="primary" title="Seçili motoru kanala kaydet">💾 Kaydet</button>
@@ -316,6 +317,7 @@
     <button id="pPrev" class="ghost">▲</button>
     <button id="pNext" class="ghost">▼</button>
   </div>
+  <div class="p-sub-banner" id="pSubBanner" hidden></div>
   <div class="p-gesture" id="pGesture" hidden></div>
   <div class="p-msg" id="pMsg"></div>
 </div>

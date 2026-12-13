@@ -171,14 +171,33 @@ public class PlayerActivity extends AppCompatActivity {
     private AlertDialog failedDialog;
     private String currentVideoRes = "";
     private String currentAudioInfo = "";
+    private int audioTrackCount = 0;
+    private boolean hasTurkishAudio = false;
+    private String activeAudioLabel = "";
+    private int textTrackCount = 0;
+    private int selectedTextTrackCount = 0;
+    private boolean hasBitmapSubtitleTrack = false;
+    private volatile String currentSubLang = "";
 
     private TtsHelper ttsHelper;
+    private static class CueItem {
+        final String original;
+        final long createdAtMs;
+        volatile String preTranslated;
+        CueItem(String original, long createdAtMs, String preTranslated) {
+            this.original = original;
+            this.createdAtMs = createdAtMs;
+            this.preTranslated = preTranslated;
+        }
+    }
     private final Object queueLock = new Object();
-    private final Deque<String> speechQueue = new ArrayDeque<>();
+    private final Deque<CueItem> speechQueue = new ArrayDeque<>();
     private boolean speechWorkerRunning = false;
     private volatile boolean destroyed = false;
+    private volatile long latestBannerSeq = 0;
     private String pendingCueRaw = "";
     private String lastCommittedCue = "";
+    private final ExecutorService translateExec = Executors.newFixedThreadPool(2);
     private final ExecutorService speechExec = Executors.newSingleThreadExecutor();
     private final Map<String, String> translateCache = Collections.synchronizedMap(
         new LinkedHashMap<String, String>(100, 0.75f, true) {
@@ -467,34 +486,61 @@ public class PlayerActivity extends AppCompatActivity {
         setContentView(root);
     }
 
+    private static boolean isTurkishLangCode(String lang, String label) {
+        String l = lang != null ? lang.toLowerCase(Locale.US) : "";
+        String n = label != null ? label.toLowerCase(Locale.US) : "";
+        return l.startsWith("tr") || l.equals("tur") || n.contains("turk") || n.contains("türk");
+    }
+
     private void openAudioTrackPicker() {
         if (exo == null) return;
         Tracks tracks = exo.getCurrentTracks();
+        TrackSelectionParameters curParams = exo.getTrackSelectionParameters();
         final List<String> labels = new ArrayList<>();
         final List<TrackGroup> groups = new ArrayList<>();
         final List<Integer> trackIdxs = new ArrayList<>();
         int checked = 0;
-        labels.add("Varsayılan / Otomatik (" + (autoTrAudio ? "Türkçe" : "Akış") + ")");
+        boolean streamHasTr = false;
+        String activeLangLabel = "";
+        labels.add("Varsayılan / Otomatik");
         groups.add(null);
         trackIdxs.add(-1);
         for (Tracks.Group g : tracks.getGroups()) {
             if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            TrackSelectionOverride ov = curParams.overrides.get(g.getMediaTrackGroup());
             for (int i = 0; i < g.length; i++) {
                 if (!g.isTrackSupported(i)) continue;
                 Format f = g.getTrackFormat(i);
                 String lang = f.language != null ? f.language.toUpperCase(Locale.US) : "UND";
                 String name = f.label != null ? f.label : lang;
                 String ch = f.channelCount > 0 ? (" · " + f.channelCount + "ch") : "";
-                labels.add(name + " (" + lang + ")" + ch);
+                if (isTurkishLangCode(f.language, f.label)) streamHasTr = true;
+                String itemLabel = name + " (" + lang + ")" + ch;
+                labels.add(itemLabel);
                 groups.add(g.getMediaTrackGroup());
                 trackIdxs.add(i);
-                if (g.isTrackSelected(i)) checked = labels.size() - 1;
+                if (g.isTrackSelected(i)) activeLangLabel = lang;
+                if (ov != null && ov.trackIndices.contains(i)) {
+                    checked = labels.size() - 1;
+                }
             }
         }
         if (labels.size() <= 1) {
             Toast.makeText(this, "Bu yayında alternatif ses kanalı bulunamadı", Toast.LENGTH_SHORT).show();
             return;
         }
+        String autoNote;
+        if (autoTrAudio) {
+            autoNote = streamHasTr
+                ? "Türkçe aktif"
+                : (!activeLangLabel.isEmpty() ? ("TR yok → Çalan: " + activeLangLabel) : "Türkçe öncelikli");
+        } else {
+            autoNote = !activeLangLabel.isEmpty() ? ("Akış: " + activeLangLabel) : "Akış varsayılanı";
+        }
+        labels.set(0, "Varsayılan / Otomatik (" + autoNote + ")");
+
+        final boolean finalHasTr = streamHasTr;
+        final String finalActiveLang = activeLangLabel;
         new AlertDialog.Builder(this)
             .setTitle("🔊 Ses Dili Seç")
             .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
@@ -502,12 +548,17 @@ public class PlayerActivity extends AppCompatActivity {
                 if (which == 0) {
                     b.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
                     if (autoTrAudio) b.setPreferredAudioLanguages("tr", "tur", "tr-TR");
+                    else b.setPreferredAudioLanguages();
                 } else {
                     b.setOverrideForType(new TrackSelectionOverride(groups.get(which), trackIdxs.get(which)));
                 }
                 exo.setTrackSelectionParameters(b.build());
                 d.dismiss();
-                Toast.makeText(this, "Ses: " + labels.get(which), Toast.LENGTH_SHORT).show();
+                if (which == 0 && autoTrAudio && !finalHasTr && !finalActiveLang.isEmpty()) {
+                    Toast.makeText(this, "Otomatik (TR) seçili — bu yayında yalnızca " + finalActiveLang + " ses var", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Ses: " + labels.get(which), Toast.LENGTH_SHORT).show();
+                }
             })
             .setNegativeButton("Kapat", null)
             .show();
@@ -516,43 +567,69 @@ public class PlayerActivity extends AppCompatActivity {
     private void openSubtitlePicker() {
         if (exo == null) { toggleSubtitles(); return; }
         Tracks tracks = exo.getCurrentTracks();
+        TrackSelectionParameters curParams = exo.getTrackSelectionParameters();
         final List<String> labels = new ArrayList<>();
         final List<TrackGroup> groups = new ArrayList<>();
         final List<Integer> trackIdxs = new ArrayList<>();
-        int checked = 0;
+        boolean streamHasTr = false;
+        String activeSubDesc = "";
+        int explicitChecked = -1;
         labels.add("Altyazı Kapalı");
         groups.add(null);
         trackIdxs.add(-1);
+        labels.add("Varsayılan / Otomatik");
+        groups.add(null);
+        trackIdxs.add(-2);
         for (Tracks.Group g : tracks.getGroups()) {
             if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+            TrackSelectionOverride ov = curParams.overrides.get(g.getMediaTrackGroup());
             for (int i = 0; i < g.length; i++) {
                 Format f = g.getTrackFormat(i);
-                String lang = f.language != null ? f.language.toUpperCase(Locale.US) : "TR/Oto";
+                String lang = f.language != null ? f.language.toUpperCase(Locale.US) : "UND";
                 String name = f.label != null ? f.label : lang;
+                if (isTurkishLangCode(f.language, f.label)) streamHasTr = true;
                 labels.add(name + " (" + lang + ")");
                 groups.add(g.getMediaTrackGroup());
                 trackIdxs.add(i);
-                if (subVisible && g.isTrackSelected(i)) checked = labels.size() - 1;
+                if (g.isTrackSelected(i)) activeSubDesc = lang;
+                if (!autoSelectedTextFallback && ov != null && ov.trackIndices.contains(i)) {
+                    explicitChecked = labels.size() - 1;
+                }
             }
         }
-        if (labels.size() <= 2) {
+        int trackOnlyCount = labels.size() - 2;
+        if (trackOnlyCount <= 1) {
             toggleSubtitles();
             return;
         }
+        String autoSubLabel = streamHasTr
+            ? "Varsayılan / Otomatik (Türkçe)"
+            : ("Varsayılan / Otomatik (" + (activeSubDesc.isEmpty() ? "Çeviri aktif" : (activeSubDesc + " → TR çeviri")) + ")");
+        labels.set(1, autoSubLabel);
+        int checked = !subVisible ? 0 : (explicitChecked >= 2 ? explicitChecked : 1);
+
         new AlertDialog.Builder(this)
             .setTitle("💬 Altyazı Seçimi")
             .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, which) -> {
+                TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
                 if (which == 0) {
                     subVisible = false;
+                    autoSelectedTextFallback = false;
+                    b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+                } else if (which == 1) {
+                    subVisible = true;
+                    b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+                    autoSelectedTextFallback = false;
                 } else {
                     subVisible = true;
-                    TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+                    autoSelectedTextFallback = false;
                     b.setOverrideForType(new TrackSelectionOverride(groups.get(which), trackIdxs.get(which)));
-                    exo.setTrackSelectionParameters(b.build());
                 }
+                exo.setTrackSelectionParameters(b.build());
                 btnSub.setText(subVisible ? "💬 Altyazı: Açık" : "💬 Altyazı");
                 applyTrackPreferences();
                 d.dismiss();
+                Toast.makeText(this, "Altyazı: " + labels.get(which), Toast.LENGTH_SHORT).show();
             })
             .setNegativeButton("Kapat", null)
             .show();
@@ -612,6 +689,8 @@ public class PlayerActivity extends AppCompatActivity {
         finish();
     }
 
+    private boolean autoSelectedTextFallback = false;
+
     private void applyTrackPreferences() {
         if (exo == null) return;
         TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
@@ -623,7 +702,13 @@ public class PlayerActivity extends AppCompatActivity {
         boolean needTextCues = subVisible || ttsEnabled;
         b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !needTextCues);
         if (needTextCues) {
-            b.setPreferredTextLanguages("tr", "tur", "tr-TR").setSelectUndeterminedTextLanguage(true);
+            b.setPreferredTextLanguages(
+                "tr", "tur", "tr-TR", "en", "eng", "es", "spa", "de", "deu", "fr", "fra",
+                "ar", "ara", "ru", "rus", "it", "ita", "pt", "por"
+            ).setSelectUndeterminedTextLanguage(true);
+        } else {
+            b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+            autoSelectedTextFallback = false;
         }
         exo.setTrackSelectionParameters(b.build());
 
@@ -631,7 +716,19 @@ public class PlayerActivity extends AppCompatActivity {
             playerView.getSubtitleView().setVisibility(subVisible ? View.VISIBLE : View.GONE);
         }
         if (!subVisible) {
+            ui.removeCallbacks(hideSubBanner);
             subBanner.setVisibility(View.GONE);
+        }
+    }
+
+    private void notifyMissingSubtitlesIfNeeded(String prefix) {
+        if (exo == null || exo.getPlaybackState() != Player.STATE_READY) return;
+        if (textTrackCount == 0) {
+            Toast.makeText(this, prefix + " — bu yayında gömülü metin altyazısı yok", Toast.LENGTH_LONG).show();
+        } else if (hasBitmapSubtitleTrack && currentSubLang.isEmpty()) {
+            Toast.makeText(this, prefix + " — yayında resim (DVB) altyazı var, metin çevirisi yapılmaz", Toast.LENGTH_LONG).show();
+        } else if (!currentSubLang.isEmpty() && !isTurkishLangCode(currentSubLang, "")) {
+            Toast.makeText(this, prefix + " (" + currentSubLang.toUpperCase(Locale.US) + " → Türkçe)", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -641,6 +738,7 @@ public class PlayerActivity extends AppCompatActivity {
         applyTrackPreferences();
         showOverlay(subVisible ? "Altyazı gösterimi açıldı" : "Altyazı gösterimi kapatıldı");
         ui.postDelayed(hideOverlay, 1500);
+        if (subVisible) notifyMissingSubtitlesIfNeeded("Altyazı açık");
     }
 
     private void toggleTts() {
@@ -653,10 +751,12 @@ public class PlayerActivity extends AppCompatActivity {
         applyTrackPreferences();
         showOverlay(ttsEnabled ? "Türkçe seslendirme açıldı" : "Türkçe seslendirme kapatıldı");
         ui.postDelayed(hideOverlay, 1500);
+        if (ttsEnabled) notifyMissingSubtitlesIfNeeded("Seslendirme açık");
     }
 
     private void clearSpeechQueue() {
         ui.removeCallbacks(commitPendingCue);
+        latestBannerSeq++;
         synchronized (queueLock) {
             speechQueue.clear();
         }
@@ -744,17 +844,75 @@ public class PlayerActivity extends AppCompatActivity {
 
             @Override
             public void onTracksChanged(@NonNull Tracks tracks) {
+                if (exo == null) return;
+                TrackSelectionParameters curParams = exo.getTrackSelectionParameters();
                 currentAudioInfo = "";
+                activeAudioLabel = "";
+                audioTrackCount = 0;
+                hasTurkishAudio = false;
+                textTrackCount = 0;
+                selectedTextTrackCount = 0;
+                hasBitmapSubtitleTrack = false;
+                currentSubLang = "";
+
+                int nonBitmapTextCount = 0;
+                boolean hasManualTextOverride = false;
+                TrackGroup bestFallbackGroup = null;
+                int bestFallbackIdx = -1;
+                int bestFallbackScore = -1;
+
                 for (Tracks.Group g : tracks.getGroups()) {
                     if (g.getType() == C.TRACK_TYPE_AUDIO) {
                         for (int i = 0; i < g.length; i++) {
+                            if (!g.isTrackSupported(i)) continue;
+                            audioTrackCount++;
+                            Format f = g.getTrackFormat(i);
+                            if (isTurkishLangCode(f.language, f.label)) hasTurkishAudio = true;
                             if (g.isTrackSelected(i)) {
-                                Format f = g.getTrackFormat(i);
-                                if (f.language != null) currentAudioInfo = f.language.toUpperCase(Locale.US);
-                                break;
+                                String lang = f.language != null ? f.language.toUpperCase(Locale.US) : "";
+                                currentAudioInfo = lang;
+                                activeAudioLabel = lang.isEmpty() ? (f.label != null ? f.label : "") : lang;
+                            }
+                        }
+                    } else if (g.getType() == C.TRACK_TYPE_TEXT) {
+                        TrackGroup tg = g.getMediaTrackGroup();
+                        if (!autoSelectedTextFallback && curParams.overrides.containsKey(tg)) {
+                            hasManualTextOverride = true;
+                        }
+                        for (int i = 0; i < g.length; i++) {
+                            if (!g.isTrackSupported(i)) continue;
+                            textTrackCount++;
+                            Format f = g.getTrackFormat(i);
+                            String mime = f.sampleMimeType != null ? f.sampleMimeType.toLowerCase(Locale.US) : "";
+                            boolean isBitmap = mime.contains("dvbsubs") || mime.contains("pgs") || mime.startsWith("image/");
+                            if (isBitmap) hasBitmapSubtitleTrack = true;
+                            else nonBitmapTextCount++;
+                            if (g.isTrackSelected(i)) {
+                                selectedTextTrackCount++;
+                                currentSubLang = f.language != null ? f.language : "";
+                            }
+                            if (!isBitmap) {
+                                int sc = isTurkishLangCode(f.language, f.label) ? 100
+                                    : (f.language != null && f.language.toLowerCase(Locale.US).startsWith("en") ? 60
+                                    : (f.language != null && !f.language.equalsIgnoreCase("und") ? 30 : 10));
+                                if (sc > bestFallbackScore) {
+                                    bestFallbackScore = sc;
+                                    bestFallbackGroup = tg;
+                                    bestFallbackIdx = i;
+                                }
                             }
                         }
                     }
+                }
+                if (exo != null && (subVisible || ttsEnabled) && !hasManualTextOverride
+                    && nonBitmapTextCount > 0 && selectedTextTrackCount == 0 && !autoSelectedTextFallback && bestFallbackGroup != null) {
+                    autoSelectedTextFallback = true;
+                    TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+                    b.setOverrideForType(new TrackSelectionOverride(bestFallbackGroup, bestFallbackIdx));
+                    exo.setTrackSelectionParameters(b.build());
+                }
+                if (subVisible && !isTurkishLangCode(currentSubLang, "") && subBanner.getVisibility() == View.VISIBLE) {
+                    if (playerView.getSubtitleView() != null) playerView.getSubtitleView().setVisibility(View.GONE);
                 }
             }
 
@@ -790,25 +948,77 @@ public class PlayerActivity extends AppCompatActivity {
         playerView.setPlayer(zapping);
     }
 
-    // ---------------- Senkron Altyazı Seslendirme Kuyruğu & Akıllı Çakışma Temizleme ----------------
+    // ---------------- Bağımsız Altyazı Çevirisi & Senkron Seslendirme Kuyruğu ----------------
+    private static String cleanSubtitleText(String s) {
+        if (s == null) return "";
+        return s
+            .replaceAll("<[^>]+>", " ")
+            .replaceAll("\\{\\\\[^}]+\\}", " ")
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .replaceAll("\\s+", " ")
+            .trim();
+    }
+
+    private static boolean isLikelyTurkish(String text, String trackLang) {
+        if (text == null) return true;
+        String t = text.trim();
+        if (t.isEmpty()) return true;
+        boolean hasUniqueTrChars = false;
+        boolean hasForeignScriptOrAccent = false;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c == 'ğ' || c == 'Ğ' || c == 'ı' || c == 'İ' || c == 'ş' || c == 'Ş') {
+                hasUniqueTrChars = true;
+            } else if ((c >= '\u0400' && c <= '\u04FF')
+                || (c >= '\u0600' && c <= '\u06FF')
+                || (c >= '\u0370' && c <= '\u03FF')
+                || (c >= '\u4E00' && c <= '\u9FFF')
+                || "ñÑáéíóúÁÉÍÓÚàèìòùÀÈÌÒÙêîôûÊÎÔÛäëïÿÄËÏß¿¡".indexOf(c) >= 0) {
+                hasForeignScriptOrAccent = true;
+            }
+        }
+        if (hasForeignScriptOrAccent && !hasUniqueTrChars) return false;
+        if (hasUniqueTrChars) return true;
+
+        if (trackLang != null && !trackLang.isEmpty()) {
+            String tl = trackLang.toLowerCase(Locale.US);
+            if (!tl.equals("und") && !tl.startsWith("tr") && !tl.equals("tur")) {
+                return false;
+            }
+        }
+
+        String lower = " " + t.toLowerCase(Locale.US).replaceAll("[^a-z0-9çöü]+", " ") + " ";
+        int trHits = 0;
+        String[] trWords = {
+            " ve ", " bir ", " bu ", " ama ", " çok ", " değil ", " degil ",
+            " var ", " yok ", " için ", " icin ", " gibi ", " ne ", " ben ",
+            " sen ", " biz ", " evet ", " hayır ", " hayir "
+        };
+        for (String w : trWords) {
+            if (lower.contains(w)) trHits++;
+        }
+        return trHits >= 2;
+    }
+
     private void handleSubtitleCues(CueGroup cueGroup) {
-        if (!ttsEnabled || cueGroup == null || cueGroup.cues == null || cueGroup.cues.isEmpty()) return;
+        if ((!subVisible && !ttsEnabled) || cueGroup == null || cueGroup.cues == null || cueGroup.cues.isEmpty()) return;
         StringBuilder sb = new StringBuilder();
         for (Cue c : cueGroup.cues) {
             if (c.text != null && c.text.length() > 0) {
                 if (sb.length() > 0) sb.append(' ');
-                sb.append(c.text.toString().replace('\n', ' ').trim());
+                sb.append(c.text.toString());
             }
         }
-        String raw = sb.toString().replaceAll("\\s+", " ").trim();
+        String raw = cleanSubtitleText(sb.toString());
         if (raw.isEmpty()) return;
         pendingCueRaw = raw;
         ui.removeCallbacks(commitPendingCue);
-        ui.postDelayed(commitPendingCue, 180);
+        ui.postDelayed(commitPendingCue, 90);
     }
 
     private void commitDebouncedCue() {
-        if (!ttsEnabled || destroyed) return;
+        if ((!subVisible && !ttsEnabled) || destroyed) return;
         String raw = pendingCueRaw;
         if (raw.isEmpty()) return;
 
@@ -823,17 +1033,54 @@ public class PlayerActivity extends AppCompatActivity {
             toSpeak = stripWordOverlap(lastCommittedCue, raw);
         }
         lastCommittedCue = raw;
-        if (toSpeak.length() < 2) return;
+        final long nowMs = System.currentTimeMillis();
 
-        synchronized (queueLock) {
-            // Çok fazla birikirse en eski başlanmamış satırı düşür, mevcut konuşmayı KESME
-            while (speechQueue.size() >= 3) {
-                speechQueue.pollFirst();
+        // 1) Bağımsız Altyazı Gösterimi (Seslendirme kapalı olsa da paralel çeviri yapar)
+        if (subVisible) {
+            final long seq = ++latestBannerSeq;
+            if (isLikelyTurkish(raw, currentSubLang)) {
+                ui.removeCallbacks(hideSubBanner);
+                subBanner.setVisibility(View.GONE);
+                if (playerView.getSubtitleView() != null) playerView.getSubtitleView().setVisibility(View.VISIBLE);
+            } else {
+                String cachedFull = translateCache.get(raw);
+                if (cachedFull != null) {
+                    showSubTranslation(cachedFull);
+                } else {
+                    translateExec.execute(() -> {
+                        String tr = translateToTurkishCached(raw);
+                        if (tr != null && !tr.isEmpty() && !destroyed && subVisible && seq == latestBannerSeq) {
+                            ui.post(() -> {
+                                if (!destroyed && subVisible && seq == latestBannerSeq) {
+                                    showSubTranslation(tr);
+                                }
+                            });
+                        }
+                    });
+                }
             }
-            speechQueue.addLast(toSpeak);
-            if (!speechWorkerRunning) {
-                speechWorkerRunning = true;
-                speechExec.execute(this::runSpeechLoop);
+        }
+
+        // 2) Bağımsız Seslendirme Kuyruğu (Paralel ön-çeviri + bayat satır düşürme)
+        if (ttsEnabled && toSpeak.length() >= 2) {
+            final String origSpeak = toSpeak;
+            final CueItem item = new CueItem(origSpeak, nowMs, translateCache.get(origSpeak));
+            if (item.preTranslated == null && !isLikelyTurkish(origSpeak, currentSubLang)) {
+                translateExec.execute(() -> {
+                    if (destroyed || !ttsEnabled) return;
+                    String tr = translateToTurkishCached(origSpeak);
+                    if (tr != null && !tr.isEmpty()) item.preTranslated = tr;
+                });
+            }
+            synchronized (queueLock) {
+                while (speechQueue.size() >= 2) {
+                    speechQueue.pollFirst();
+                }
+                speechQueue.addLast(item);
+                if (!speechWorkerRunning) {
+                    speechWorkerRunning = true;
+                    speechExec.execute(this::runSpeechLoop);
+                }
             }
         }
     }
@@ -863,41 +1110,44 @@ public class PlayerActivity extends AppCompatActivity {
         setStreamVolume(0.24f);
         try {
             while (!destroyed && ttsEnabled) {
-                String nextText;
+                CueItem item;
                 int remaining;
                 synchronized (queueLock) {
-                    nextText = speechQueue.pollFirst();
-                    if (nextText == null) {
+                    item = speechQueue.pollFirst();
+                    if (item == null) {
                         speechWorkerRunning = false;
                         break;
                     }
                     remaining = speechQueue.size();
                 }
 
-                String spoken = nextText;
-                boolean looksTurkish = nextText.matches(".*[çğıöşüÇĞİÖŞÜ].*");
-                if (!looksTurkish && !geminiKey.isEmpty()) {
-                    String cached = translateCache.get(nextText);
-                    if (cached != null) {
-                        spoken = cached;
-                    } else {
-                        String tr = translateToTurkish(nextText);
-                        if (tr != null && !tr.isEmpty()) {
-                            translateCache.put(nextText, tr);
-                            spoken = tr;
-                        }
-                    }
+                long ageMs = System.currentTimeMillis() - item.createdAtMs;
+                if ((remaining >= 1 && ageMs > 2200L) || ageMs > 4600L) {
+                    continue;
                 }
+
+                String spoken = item.preTranslated;
+                if (spoken == null && !isLikelyTurkish(item.original, currentSubLang)) {
+                    String tr = translateToTurkishCached(item.original);
+                    if (tr != null && !tr.isEmpty()) spoken = tr;
+                }
+                if (spoken == null || spoken.isEmpty()) spoken = item.original;
                 if (!ttsEnabled || destroyed) break;
 
-                if (subVisible && !spoken.equals(nextText)) {
-                    final String show = spoken;
-                    ui.post(() -> showSubTranslation(show));
+                synchronized (queueLock) { remaining = speechQueue.size(); }
+                long postAgeMs = System.currentTimeMillis() - item.createdAtMs;
+                if (remaining >= 1 && postAgeMs > 3800L) {
+                    continue;
                 }
 
-                // Kuyruk birikmişse cümleyi kesmeden hızı hafifçe artırarak yetiş
-                float effectiveRate = remaining >= 1 ? Math.min(1.45f, ttsRate + 0.18f) : ttsRate;
-                ttsHelper.speakBlocking(spoken, ttsEngine, androidTtsPkg, androidTtsVoice, effectiveRate, geminiKey, geminiVoice);
+                // Gecikme veya kuyruk birikiminde konuşma hızını uyarla ve düşük gecikmeli yerel HD sese geç
+                float effectiveRate = (remaining >= 1 || postAgeMs > 1500L)
+                    ? Math.min(1.52f, ttsRate + 0.24f)
+                    : ttsRate;
+                String modeForCue = ("auto".equals(ttsEngine) && (remaining >= 1 || postAgeMs > 1200L))
+                    ? "android"
+                    : ttsEngine;
+                ttsHelper.speakBlocking(spoken, modeForCue, androidTtsPkg, androidTtsVoice, effectiveRate, geminiKey, geminiVoice);
             }
         } finally {
             synchronized (queueLock) { speechWorkerRunning = false; }
@@ -915,29 +1165,77 @@ public class PlayerActivity extends AppCompatActivity {
         ui.removeCallbacks(hideSubBanner);
         subBanner.setText(tr);
         subBanner.setVisibility(View.VISIBLE);
+        if (playerView.getSubtitleView() != null) {
+            playerView.getSubtitleView().setVisibility(View.GONE);
+        }
         ui.postDelayed(hideSubBanner, 4500);
     }
 
+    private String translateToTurkishCached(String text) {
+        if (text == null || text.trim().length() < 2) return text;
+        String cached = translateCache.get(text);
+        if (cached != null) return cached;
+        String tr = translateToTurkish(text);
+        if (tr != null && !tr.isEmpty()) {
+            translateCache.put(text, tr);
+        }
+        return tr;
+    }
+
     private String translateToTurkish(String text) {
+        if (!geminiKey.isEmpty()) {
+            HttpURLConnection c = null;
+            try {
+                String model = geminiModel.isEmpty() ? "gemini-flash-latest" : geminiModel;
+                String url = "https://generativelanguage.googleapis.com/v1beta/models/"
+                    + URLEncoder.encode(model, "UTF-8")
+                    + ":generateContent?key=" + URLEncoder.encode(geminiKey, "UTF-8");
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(2200);
+                c.setReadTimeout(3200);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                c.setDoOutput(true);
+                JSONObject payload = new JSONObject()
+                    .put("contents", new JSONArray().put(new JSONObject()
+                        .put("parts", new JSONArray().put(new JSONObject()
+                            .put("text", "Şu TV altyazısını kısa ve doğal günlük Türkçeye çevir, yalnız çeviriyi yaz:\n" + text)))))
+                    .put("generationConfig", new JSONObject()
+                        .put("temperature", 0.1)
+                        .put("maxOutputTokens", 120));
+                OutputStream os = c.getOutputStream();
+                os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                os.close();
+                if (c.getResponseCode() >= 200 && c.getResponseCode() < 300) {
+                    InputStream in = c.getInputStream();
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                    in.close();
+                    JSONObject resp = new JSONObject(bos.toString(StandardCharsets.UTF_8.name()));
+                    String out = resp.getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+                        .getString("text").trim();
+                    if (!out.isEmpty()) return out;
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+        return translateWithGtx(text);
+    }
+
+    private String translateWithGtx(String text) {
         HttpURLConnection c = null;
         try {
-            String model = geminiModel.isEmpty() ? "gemini-flash-latest" : geminiModel;
-            String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + URLEncoder.encode(model, "UTF-8")
-                + ":generateContent?key=" + URLEncoder.encode(geminiKey, "UTF-8");
+            String url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q="
+                + URLEncoder.encode(text, "UTF-8");
             c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(3500);
-            c.setReadTimeout(4500);
-            c.setRequestMethod("POST");
-            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            c.setDoOutput(true);
-            JSONObject payload = new JSONObject();
-            payload.put("contents", new JSONArray().put(new JSONObject()
-                .put("parts", new JSONArray().put(new JSONObject()
-                    .put("text", "Şu TV altyazısını doğal ve kısa Türkçeye çevir, yalnız çeviriyi yaz:\n" + text)))));
-            OutputStream os = c.getOutputStream();
-            os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
-            os.close();
+            c.setConnectTimeout(2000);
+            c.setReadTimeout(2500);
+            c.setRequestProperty("User-Agent", UA_BROWSER);
             if (c.getResponseCode() >= 200 && c.getResponseCode() < 300) {
                 InputStream in = c.getInputStream();
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -945,10 +1243,17 @@ public class PlayerActivity extends AppCompatActivity {
                 int n;
                 while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
                 in.close();
-                JSONObject resp = new JSONObject(bos.toString(StandardCharsets.UTF_8.name()));
-                return resp.getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
-                    .getString("text").trim();
+                JSONArray root = new JSONArray(bos.toString(StandardCharsets.UTF_8.name()));
+                JSONArray segs = root.getJSONArray(0);
+                StringBuilder out = new StringBuilder();
+                for (int i = 0; i < segs.length(); i++) {
+                    JSONArray seg = segs.optJSONArray(i);
+                    if (seg != null && seg.length() > 0 && !seg.isNull(0)) {
+                        out.append(seg.getString(0));
+                    }
+                }
+                String res = out.toString().trim();
+                if (!res.isEmpty()) return res;
             }
         } catch (Exception ignored) {
         } finally {
@@ -975,6 +1280,21 @@ public class PlayerActivity extends AppCompatActivity {
         retriedOnce = false;
         retriedWithAltUa = false;
         forcedHls = false;
+        autoSelectedTextFallback = false;
+        currentSubLang = "";
+        textTrackCount = 0;
+        selectedTextTrackCount = 0;
+        hasBitmapSubtitleTrack = false;
+        audioTrackCount = 0;
+        hasTurkishAudio = false;
+        activeAudioLabel = "";
+        if (exo != null) {
+            TrackSelectionParameters.Builder b = exo.getTrackSelectionParameters().buildUpon();
+            b.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
+            b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+            exo.setTrackSelectionParameters(b.build());
+            applyTrackPreferences();
+        }
         clearSpeechQueue();
         subBanner.setVisibility(View.GONE);
         playCurrent();
@@ -1319,6 +1639,7 @@ public class PlayerActivity extends AppCompatActivity {
         dismissFailedDialog();
         ui.removeCallbacksAndMessages(null);
         clearSpeechQueue();
+        translateExec.shutdownNow();
         speechExec.shutdownNow();
         if (ttsHelper != null) {
             ttsHelper.shutdown();

@@ -242,8 +242,8 @@ public class TtsHelper {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/interactions").openConnection();
-                c.setConnectTimeout(4500);
-                c.setReadTimeout(7000);
+                c.setConnectTimeout(2500);
+                c.setReadTimeout(4500);
                 c.setRequestMethod("POST");
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 c.setRequestProperty("x-goog-api-key", key);
@@ -291,7 +291,7 @@ public class TtsHelper {
                                 JSONObject item = content.optJSONObject(j);
                                 if (item != null && "audio".equals(item.optString("type"))) {
                                     String b64 = item.optString("data", "");
-                                    if (!b64.isEmpty()) return Base64.decode(b64, Base64.DEFAULT);
+                                    if (!b64.isEmpty()) return extractPcmPayload(Base64.decode(b64, Base64.DEFAULT));
                                 }
                             }
                         }
@@ -308,7 +308,37 @@ public class TtsHelper {
         return null;
     }
 
-    private boolean playPcmBlocking(byte[] pcm, float rate) {
+    private static byte[] extractPcmPayload(byte[] raw) {
+        if (raw == null || raw.length < 44) return raw;
+        if (raw[0] == 'R' && raw[1] == 'I' && raw[2] == 'F' && raw[3] == 'F'
+            && raw[8] == 'W' && raw[9] == 'A' && raw[10] == 'V' && raw[11] == 'E') {
+            int pos = 12;
+            while (pos + 8 <= raw.length) {
+                int chunkSize = (raw[pos + 4] & 0xFF)
+                    | ((raw[pos + 5] & 0xFF) << 8)
+                    | ((raw[pos + 6] & 0xFF) << 16)
+                    | ((raw[pos + 7] & 0xFF) << 24);
+                boolean isData = raw[pos] == 'd' && raw[pos + 1] == 'a' && raw[pos + 2] == 't' && raw[pos + 3] == 'a';
+                pos += 8;
+                if (isData) {
+                    int take = Math.min(Math.max(0, chunkSize), raw.length - pos);
+                    if (take <= 0) take = raw.length - pos;
+                    byte[] pcm = new byte[take];
+                    System.arraycopy(raw, pos, pcm, 0, take);
+                    return pcm;
+                }
+                pos += Math.max(0, chunkSize) + (chunkSize & 1);
+            }
+            byte[] fallback = new byte[raw.length - 44];
+            System.arraycopy(raw, 44, fallback, 0, fallback.length);
+            return fallback;
+        }
+        return raw;
+    }
+
+    private boolean playPcmBlocking(byte[] rawAudio, float rate) {
+        byte[] pcm = extractPcmPayload(rawAudio);
+        if (pcm == null) return false;
         int len = pcm.length & ~1;
         if (len < 64) return false;
         final int sampleRate = 24000;

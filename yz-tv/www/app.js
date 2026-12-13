@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.5.5';
+  const APP_VERSION = '1.5.6';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -1536,15 +1536,20 @@
         try { activePlayer.cleanup(); } catch { /* yoksay */ }
       }
     }
+    clearTimeout(webBannerTimer);
+    clearTimeout(webCueTimer);
+    webBannerSeq++;
     const v = $('#video');
     v.oncanplay = null;
     v.onplaying = null;
     v.onerror = null;
+    v.classList.remove('hide-raw-cue');
     v.pause();
     v.removeAttribute('src');
     v.load();
     $('#pAudio').hidden = true;
     $('#pSubs').hidden = true;
+    if ($('#pSubBanner')) $('#pSubBanner').hidden = true;
   }
 
   function rememberWorkingEngine(ch, urlIndex, engineId, forceSave = false, lock = false) {
@@ -1572,18 +1577,50 @@
     }
   }
 
-  function populateWebTracks(audioList, subList, onAudio, onSub) {
+  function isTurkishTrack(lang, label) {
+    const l = (lang || '').toLowerCase();
+    const n = trFold(label || '');
+    return l.startsWith('tr') || l === 'tur' || n.includes('turk') || n.includes('turkish');
+  }
+
+  function pickBestSubtitleTrackIndex(tracks, getLang, getLabel) {
+    if (!Array.isArray(tracks) || !tracks.length) return -1;
+    let bestIdx = 0;
+    let bestScore = -1;
+    for (let i = 0; i < tracks.length; i++) {
+      const lang = (getLang(tracks[i]) || '').toLowerCase();
+      const label = getLabel(tracks[i]) || '';
+      let sc = 10;
+      if (isTurkishTrack(lang, label)) sc = 100;
+      else if (lang.startsWith('en') || lang === 'eng') sc = 60;
+      else if (lang && lang !== 'und') sc = 30;
+      if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+    }
+    return bestIdx;
+  }
+
+  function populateWebTracks(audioList, subList, onAudio, onSub, audioAutoInfo = null) {
     const aSel = $('#pAudio');
     const sSel = $('#pSubs');
-    if (audioList && audioList.length > 1) {
-      aSel.innerHTML = audioList.map((t, i) => `<option value="${esc(t.id)}" ${t.active ? 'selected' : ''}>🔊 ${esc(t.label || ('Ses ' + (i + 1)))}</option>`).join('');
+    if (audioList && audioList.length > 0) {
+      const hasTr = audioList.some(t => isTurkishTrack(t.lang, t.label));
+      const activeItem = audioList.find(t => t.active);
+      const isAuto = audioAutoInfo ? audioAutoInfo.isAuto : true;
+      const activeLbl = activeItem?.label || '';
+      const autoText = state.settings.autoTrAudio
+        ? (hasTr ? 'Otomatik (Türkçe)' : `Otomatik (TR yok → ${activeLbl || 'Akış'})`)
+        : `Otomatik (${activeLbl || 'Akış'})`;
+      aSel.innerHTML = `<option value="auto" ${isAuto ? 'selected' : ''}>🔊 ${esc(autoText)}</option>` +
+        audioList.map((t, i) => `<option value="${esc(t.id)}" ${!isAuto && t.active ? 'selected' : ''}>🔊 ${esc(t.label || ('Ses ' + (i + 1)))}</option>`).join('');
       aSel.hidden = false;
       aSel.onchange = () => onAudio(aSel.value);
     } else {
       aSel.hidden = true;
     }
     if (subList && subList.length > 0) {
-      sSel.innerHTML = `<option value="-1">💬 Altyazı: Kapalı</option>` + subList.map((t, i) => `<option value="${esc(t.id)}" ${t.active ? 'selected' : ''}>💬 ${esc(t.label || ('Altyazı ' + (i + 1)))}</option>`).join('');
+      const anyActive = subList.some(t => t.active);
+      sSel.innerHTML = `<option value="-1" ${!anyActive ? 'selected' : ''}>💬 Altyazı: Kapalı</option>` +
+        subList.map((t, i) => `<option value="${esc(t.id)}" ${t.active ? 'selected' : ''}>💬 ${esc(t.label || ('Altyazı ' + (i + 1)))}</option>`).join('');
       sSel.hidden = false;
       sSel.onchange = () => onSub(sSel.value);
     } else {
@@ -1591,14 +1628,20 @@
     }
   }
 
-  function isTurkishTrack(lang, label) {
-    const l = (lang || '').toLowerCase();
-    const n = trFold(label || '');
-    return l.startsWith('tr') || l === 'tur' || n.includes('turk') || n.includes('turkish');
-  }
-
   let lastWebCue = '';
   let webCueTimer = null;
+  let webBannerTimer = null;
+  let webBannerSeq = 0;
+  const webTrCache = new Map();
+
+  function syncWebPlayerSubButton() {
+    const btn = $('#pSubToggle');
+    if (!btn) return;
+    btn.classList.toggle('primary', !!state.settings.autoTrSub);
+    btn.classList.toggle('ghost', !state.settings.autoTrSub);
+    btn.textContent = state.settings.autoTrSub ? '💬 Açık' : '💬';
+  }
+
   function syncWebPlayerTtsButton() {
     const btn = $('#pTts');
     if (!btn) return;
@@ -1607,42 +1650,200 @@
     btn.textContent = state.settings.ttsSub ? '🗣️ Açık' : '🗣️';
   }
 
+  function cleanWebSubText(s) {
+    return String(s || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\{\\[^}]+\}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function stripWebWordOverlap(prev, next) {
+    const pw = prev.split(' ');
+    const nw = next.split(' ');
+    const maxO = Math.min(pw.length, nw.length);
+    for (let k = maxO; k >= 2; k--) {
+      let ok = true;
+      for (let i = 0; i < k; i++) {
+        if (pw[pw.length - k + i].toLowerCase() !== nw[i].toLowerCase()) { ok = false; break; }
+      }
+      if (ok) return nw.slice(k).join(' ').trim();
+    }
+    return next;
+  }
+
+  function isLikelyTurkishWeb(text, trackLang = '') {
+    const t = (text || '').trim();
+    if (!t) return true;
+    const hasUniqueTr = /[ğĞıİşŞ]/.test(t);
+    const hasForeign = /[\u0400-\u04FF\u0600-\u06FF\u0370-\u03FF\u4E00-\u9FFFñÑáéíóúÁÉÍÓÚàèìòùÀÈÌÒÙêîôûÊÎÔÛäëïÿÄËÏß¿¡]/.test(t);
+    if (hasForeign && !hasUniqueTr) return false;
+    if (hasUniqueTr) return true;
+    const tl = (trackLang || '').toLowerCase();
+    if (tl && tl !== 'und' && !tl.startsWith('tr') && !tl.startsWith('tur')) return false;
+    const lower = ' ' + t.toLowerCase().replace(/[^a-z0-9çöü]+/g, ' ') + ' ';
+    const hits = ['ve', 'bir', 'bu', 'ama', 'çok', 'değil', 'degil', 'var', 'yok', 'için', 'icin', 'gibi', 'ne', 'ben', 'sen', 'biz', 'evet', 'hayır', 'hayir']
+      .filter(w => lower.includes(' ' + w + ' ')).length;
+    return hits >= 2;
+  }
+
+  async function translateWebSubtitleToTr(text) {
+    const clean = cleanWebSubText(text);
+    if (clean.length < 2) return clean;
+    if (webTrCache.has(clean)) return webTrCache.get(clean);
+    let result = '';
+    if (state.settings.geminiKey) {
+      try {
+        const model = state.settings.geminiModel || 'gemini-flash-latest';
+        const r = await httpPostJson(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(state.settings.geminiKey)}`,
+          {},
+          {
+            contents: [{ parts: [{ text: 'Şu TV altyazısını kısa ve doğal günlük Türkçeye çevir, yalnız çeviriyi yaz:\n' + clean }] }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 120 }
+          }
+        );
+        if (r.status >= 200 && r.status < 300) {
+          const j = safeJsonParse(r.body);
+          const txt = j?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+          if (txt) result = txt;
+        }
+      } catch { /* gtx'e düş */ }
+    }
+    if (!result) {
+      try {
+        const gUrl = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t&q=' + encodeURIComponent(clean);
+        const r = await httpFetchText(gUrl);
+        if (r.status >= 200 && r.status < 300 && r.body) {
+          const arr = safeJsonParse(r.body, null);
+          if (Array.isArray(arr) && Array.isArray(arr[0])) {
+            result = arr[0].map(s => (Array.isArray(s) && s[0]) ? s[0] : '').join('').trim();
+          }
+        }
+      } catch { /* yoksay */ }
+    }
+    if (result) {
+      if (webTrCache.size >= 120) {
+        const firstKey = webTrCache.keys().next().value;
+        webTrCache.delete(firstKey);
+      }
+      webTrCache.set(clean, result);
+    }
+    return result || clean;
+  }
+
+  function showWebSubBanner(text, hideRawCue = true) {
+    const b = $('#pSubBanner');
+    const v = $('#video');
+    if (!b) return;
+    if (v) v.classList.toggle('hide-raw-cue', hideRawCue);
+    b.textContent = text;
+    b.hidden = false;
+    clearTimeout(webBannerTimer);
+    webBannerTimer = setTimeout(() => {
+      if ($('#pSubBanner')) $('#pSubBanner').hidden = true;
+    }, 4500);
+  }
+
   function speakWebCue(text, force = false) {
     if ((!state.settings.ttsSub && !force) || !('speechSynthesis' in window)) return;
-    const clean = (text || '').replace(/\s+/g, ' ').trim();
-    if (!clean || (!force && clean === lastWebCue)) return;
-    lastWebCue = clean;
+    const clean = cleanWebSubText(text);
+    if (!clean) return;
     const v = $('#video');
+    // Kuyruk birikmesini önlemek için eski bekleyen satırları iptal ederek senkronu koru
+    if (!force && (window.speechSynthesis.pending || window.speechSynthesis.speaking)) {
+      window.speechSynthesis.cancel();
+    }
     const u = new SpeechSynthesisUtterance(clean);
     u.lang = 'tr-TR';
     u.rate = Number(state.settings.ttsRate) || 1.08;
     const trVoice = window.speechSynthesis.getVoices().find(x => (x.lang || '').toLowerCase().startsWith('tr'));
-    if (trVoice) u.voice = trVoice;
+    if (trVoice) {
+      try { u.voice = trVoice; } catch { /* yoksay */ }
+    }
     u.onstart = () => { if (v && !force) v.volume = Math.min(v.volume, 0.25); };
     u.onend = u.onerror = () => {
-      if (v && !force && !window.speechSynthesis.pending) v.volume = 1.0;
+      if (v && !force && !window.speechSynthesis.pending && !window.speechSynthesis.speaking) v.volume = 1.0;
     };
     window.speechSynthesis.speak(u);
   }
 
+  async function processWebCue(rawText, trackLang = '') {
+    const raw = cleanWebSubText(rawText);
+    if (!raw || raw === lastWebCue || (lastWebCue.length > 6 && lastWebCue.includes(raw))) return;
+    let toSpeak = raw;
+    if (lastWebCue && raw.startsWith(lastWebCue)) {
+      toSpeak = raw.substring(lastWebCue.length).trim();
+    } else if (lastWebCue) {
+      toSpeak = stripWebWordOverlap(lastWebCue, raw);
+    }
+    lastWebCue = raw;
+    const ts = Date.now();
+    const isTr = isLikelyTurkishWeb(raw, trackLang);
+
+    if (state.settings.autoTrSub) {
+      const seq = ++webBannerSeq;
+      if (isTr) {
+        const v = $('#video');
+        if (v) v.classList.remove('hide-raw-cue');
+        if ($('#pSubBanner')) $('#pSubBanner').hidden = true;
+      } else {
+        const translatedFull = await translateWebSubtitleToTr(raw);
+        if (state.settings.autoTrSub && activePlayer && seq === webBannerSeq && translatedFull) {
+          showWebSubBanner(translatedFull, true);
+        }
+      }
+    }
+
+    if (state.settings.ttsSub && toSpeak.length >= 2) {
+      let spoken = toSpeak;
+      if (!isLikelyTurkishWeb(toSpeak, trackLang)) {
+        spoken = await translateWebSubtitleToTr(toSpeak);
+      }
+      if (!state.settings.ttsSub || !activePlayer) return;
+      if (Date.now() - ts > 3200) return; // Çok gecikmişse senkronu bozmamak için atla
+      speakWebCue(spoken, false);
+    }
+  }
+
   function attachWebCueWatcher(videoEl) {
+    const syncModes = () => {
+      if (!videoEl.textTracks) return;
+      const wantAny = !!(state.settings.autoTrSub || state.settings.ttsSub);
+      let anyEnabled = false;
+      for (let i = 0; i < videoEl.textTracks.length; i++) {
+        const tr = videoEl.textTracks[i];
+        if (!wantAny) {
+          if (tr.mode !== 'disabled') tr.mode = 'disabled';
+          continue;
+        }
+        if (tr.mode === 'showing' || tr.mode === 'hidden') anyEnabled = true;
+      }
+      if (wantAny && !anyEnabled && videoEl.textTracks.length > 0) {
+        const tracksArr = [...videoEl.textTracks];
+        const idx = pickBestSubtitleTrackIndex(tracksArr, t => t.language, t => t.label);
+        if (idx >= 0) tracksArr[idx].mode = state.settings.autoTrSub ? 'showing' : 'hidden';
+      }
+    };
     const bindTrack = (tr) => {
       if (!tr || tr._yzBound) return;
       tr._yzBound = true;
       tr.oncuechange = () => {
-        if (!state.settings.ttsSub) return;
+        if (!state.settings.autoTrSub && !state.settings.ttsSub) return;
         const active = tr.activeCues ? [...tr.activeCues].map(c => c.text || '').join(' ').trim() : '';
         if (!active) return;
         clearTimeout(webCueTimer);
-        webCueTimer = setTimeout(() => speakWebCue(active), 180);
+        webCueTimer = setTimeout(() => processWebCue(active, tr.language || ''), 90);
       };
     };
     const scan = () => {
       if (!videoEl.textTracks) return;
       for (let i = 0; i < videoEl.textTracks.length; i++) bindTrack(videoEl.textTracks[i]);
+      syncModes();
     };
     scan();
     if (videoEl.textTracks) videoEl.textTracks.onaddtrack = scan;
+    videoEl._yzSyncCueModes = syncModes;
   }
 
   async function openWebPlayer(list, index, requestedEngine = 'auto', urlIndex = 0, forceSingleEngine = null, triedEngines = []) {
@@ -1656,6 +1857,7 @@
     if (!stream) return;
 
     playerEl.hidden = false;
+    syncWebPlayerSubButton();
     syncWebPlayerTtsButton();
     attachWebCueWatcher(v);
     showPlayerBarTemporarily();
@@ -1849,27 +2051,49 @@
           });
           session.cleanup = () => hls.destroy();
           let mediaRecover = 0;
-          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          let audioIsAuto = true;
+          let subOverride = null;
+          const applyHlsTracks = () => {
             if (isDeadSession()) return;
-            if (state.settings.autoTrAudio) {
+            if (audioIsAuto && state.settings.autoTrAudio && hls.audioTracks.length) {
               const trA = hls.audioTracks.findIndex(t => isTurkishTrack(t.lang, t.name));
               if (trA >= 0) hls.audioTrack = trA;
             }
-            if (state.settings.autoTrSub) {
-              const trS = hls.subtitleTracks.findIndex(t => isTurkishTrack(t.lang, t.name));
-              if (trS >= 0) hls.subtitleTrack = trS;
+            const wantSub = !!(state.settings.autoTrSub || state.settings.ttsSub);
+            if (subOverride !== null) {
+              hls.subtitleTrack = subOverride;
+            } else if (wantSub && hls.subtitleTracks.length) {
+              const bestS = pickBestSubtitleTrackIndex(hls.subtitleTracks, t => t.lang, t => t.name);
+              if (bestS >= 0) hls.subtitleTrack = bestS;
             } else {
               hls.subtitleTrack = -1;
             }
-            const syncTracks = () => populateWebTracks(
-              hls.audioTracks.map((t, i) => ({ id: i, label: t.name || t.lang, active: hls.audioTrack === i })),
-              hls.subtitleTracks.map((t, i) => ({ id: i, label: t.name || t.lang, active: hls.subtitleTrack === i })),
-              (id) => { hls.audioTrack = Number(id); },
-              (id) => { hls.subtitleTrack = Number(id); }
-            );
+            v._yzSyncCueModes?.();
+          };
+          const syncTracks = () => populateWebTracks(
+            hls.audioTracks.map((t, i) => ({ id: i, lang: t.lang || '', label: t.name || t.lang, active: hls.audioTrack === i })),
+            hls.subtitleTracks.map((t, i) => ({ id: i, label: t.name || t.lang, active: hls.subtitleTrack === i })),
+            (id) => {
+              if (id === 'auto') { audioIsAuto = true; applyHlsTracks(); }
+              else { audioIsAuto = false; hls.audioTrack = Number(id); }
+              syncTracks();
+            },
+            (id) => {
+              subOverride = Number(id);
+              hls.subtitleTrack = subOverride;
+              v._yzSyncCueModes?.();
+              syncTracks();
+            },
+            { isAuto: audioIsAuto }
+          );
+          session.syncSubMode = () => { applyHlsTracks(); syncTracks(); };
+          session.hasSubTracks = () => hls.subtitleTracks.length > 0;
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (isDeadSession()) return;
+            applyHlsTracks();
             syncTracks();
             hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, syncTracks);
-            hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, syncTracks);
+            hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => { applyHlsTracks(); syncTracks(); });
           });
           hls.on(Hls.Events.ERROR, (_, data) => {
             if (!data.fatal || isDeadSession()) return;
@@ -1885,6 +2109,8 @@
           v.play().catch(() => {});
         } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
           v.onerror = () => onStreamFatal('Yerleşik HLS hatası');
+          session.syncSubMode = () => v._yzSyncCueModes?.();
+          session.hasSubTracks = () => !!(v.textTracks && v.textTracks.length > 0);
           v.src = stream.url;
           v.play().catch(() => {});
         } else {
@@ -1903,42 +2129,78 @@
         if (isDeadSession()) { try { sp.destroy(); } catch { /* yoksay */ } return; }
         await sp.load(stream.url);
         if (isDeadSession()) { try { sp.destroy(); } catch { /* yoksay */ } return; }
-        const aTracks = sp.getAudioTracks();
-        const tTracks = sp.getTextTracks();
-        if (state.settings.autoTrAudio) {
-          const trA = aTracks.find(t => isTurkishTrack(t.language, t.label));
-          if (trA) sp.selectAudioTrack(trA);
-        }
-        if (state.settings.autoTrSub) {
-          const trT = tTracks.find(t => isTurkishTrack(t.language, t.label));
-          if (trT) sp.selectTextTrack(trT);
-        } else {
-          sp.selectTextTrack(null);
-        }
-        populateWebTracks(
-          aTracks.map((t, i) => ({ id: i, label: t.label || (t.language || 'Ses').toUpperCase(), active: t.active })),
-          tTracks.map((t, i) => ({ id: i, label: t.label || (t.language || 'Altyazı').toUpperCase(), active: t.active })),
-          (idx) => { const t = aTracks[Number(idx)]; if (t) sp.selectAudioTrack(t); },
-          (idx) => { sp.selectTextTrack(Number(idx) < 0 ? null : tTracks[Number(idx)]); }
-        );
+        let shakaAudioIsAuto = true;
+        let shakaSubOverride = null;
+        const applyShakaTracks = () => {
+          const aTracks = sp.getAudioTracks();
+          const tTracks = sp.getTextTracks();
+          if (shakaAudioIsAuto && state.settings.autoTrAudio && aTracks.length) {
+            const trA = aTracks.find(t => isTurkishTrack(t.language, t.label));
+            if (trA) sp.selectAudioTrack(trA);
+          }
+          const wantSub = !!(state.settings.autoTrSub || state.settings.ttsSub);
+          if (shakaSubOverride !== null) {
+            sp.selectTextTrack(shakaSubOverride < 0 ? null : tTracks[shakaSubOverride]);
+            sp.setTextTrackVisibility(shakaSubOverride >= 0 && !!state.settings.autoTrSub);
+          } else if (wantSub && tTracks.length) {
+            const bestS = pickBestSubtitleTrackIndex(tTracks, t => t.language, t => t.label);
+            if (bestS >= 0) {
+              sp.selectTextTrack(tTracks[bestS]);
+              sp.setTextTrackVisibility(!!state.settings.autoTrSub);
+            }
+          } else {
+            sp.selectTextTrack(null);
+            sp.setTextTrackVisibility(false);
+          }
+          v._yzSyncCueModes?.();
+        };
+        const syncShakaTracks = () => {
+          const aTracks = sp.getAudioTracks();
+          const tTracks = sp.getTextTracks();
+          populateWebTracks(
+            aTracks.map((t, i) => ({ id: i, lang: t.language || '', label: t.label || (t.language || 'Ses').toUpperCase(), active: t.active })),
+            tTracks.map((t, i) => ({ id: i, label: t.label || (t.language || 'Altyazı').toUpperCase(), active: t.active })),
+            (idx) => {
+              if (idx === 'auto') { shakaAudioIsAuto = true; applyShakaTracks(); }
+              else { shakaAudioIsAuto = false; const t = aTracks[Number(idx)]; if (t) sp.selectAudioTrack(t); }
+              syncShakaTracks();
+            },
+            (idx) => {
+              shakaSubOverride = Number(idx);
+              applyShakaTracks();
+              syncShakaTracks();
+            },
+            { isAuto: shakaAudioIsAuto }
+          );
+        };
+        session.syncSubMode = () => { applyShakaTracks(); syncShakaTracks(); };
+        session.hasSubTracks = () => sp.getTextTracks().length > 0;
+        applyShakaTracks();
+        syncShakaTracks();
         v.play().catch(() => {});
       } else if (engine === 'dash') {
         const dp = dashjs.MediaPlayer().create();
         session.cleanup = () => dp.destroy();
         dp.on(dashjs.MediaPlayer.events.ERROR, (e) => onStreamFatal('dash.js: ' + (e?.error?.message || 'hata')));
-        dp.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, () => {
+        const applyDashTracks = () => {
           if (isDeadSession()) return;
           if (state.settings.autoTrAudio) {
             const trA = dp.getTracksFor('audio').find(t => isTurkishTrack(t.lang, t.labels?.[0]?.text));
             if (trA) dp.setCurrentTrack(trA);
           }
-          if (state.settings.autoTrSub) {
-            const trT = dp.getTracksFor('text').find(t => isTurkishTrack(t.lang, t.labels?.[0]?.text));
-            if (trT) dp.setCurrentTrack(trT);
+          const tTracks = dp.getTracksFor('text') || [];
+          if ((state.settings.autoTrSub || state.settings.ttsSub) && tTracks.length) {
+            const bestS = pickBestSubtitleTrackIndex(tTracks, t => t.lang, t => t.labels?.[0]?.text);
+            if (bestS >= 0) dp.setCurrentTrack(tTracks[bestS]);
+            dp.enableText(true);
           } else {
             dp.enableText(false);
           }
-        });
+          v._yzSyncCueModes?.();
+        };
+        session.syncSubMode = applyDashTracks;
+        session.hasSubTracks = () => (dp.getTracksFor('text') || []).length > 0;
+        dp.on(dashjs.MediaPlayer.events.STREAM_INITIALIZED, applyDashTracks);
         dp.initialize(v, stream.url, true);
       } else if (engine === 'mpegts') {
         if (typeof mpegts !== 'undefined' && mpegts.isSupported()) {
@@ -1954,6 +2216,8 @@
         }
       } else {
         v.onerror = () => onStreamFatal('HTML5 video hatası');
+        session.syncSubMode = () => v._yzSyncCueModes?.();
+        session.hasSubTracks = () => !!(v.textTracks && v.textTracks.length > 0);
         v.src = stream.url;
         v.play().catch(() => {});
       }
@@ -3260,13 +3524,36 @@
 
     // Web oynatıcı kontrolleri
     $('#pClose').onclick = closeWebPlayer;
+    if ($('#pSubToggle')) {
+      $('#pSubToggle').onclick = () => {
+        state.settings.autoTrSub = !state.settings.autoTrSub;
+        if ($('#setAutoTrSub')) $('#setAutoTrSub').checked = state.settings.autoTrSub;
+        saveState();
+        syncWebPlayerSubButton();
+        if (!state.settings.autoTrSub) {
+          if ($('#pSubBanner')) $('#pSubBanner').hidden = true;
+          $('#video')?.classList.remove('hide-raw-cue');
+        }
+        activePlayer?.syncSubMode?.();
+        if (state.settings.autoTrSub && activePlayer?.hasSubTracks && !activePlayer.hasSubTracks()) {
+          toast('💬 Altyazı açık — bu yayında gömülü metin altyazısı bulunamadı');
+        } else {
+          toast(state.settings.autoTrSub ? '💬 Türkçe altyazı & çeviri açıldı' : 'Altyazı gösterimi kapatıldı');
+        }
+      };
+    }
     $('#pTts').onclick = () => {
       state.settings.ttsSub = !state.settings.ttsSub;
       $('#setTtsSub').checked = state.settings.ttsSub;
       saveState();
       syncWebPlayerTtsButton();
       if (!state.settings.ttsSub && 'speechSynthesis' in window) window.speechSynthesis.cancel();
-      toast(state.settings.ttsSub ? '🗣️ Altyazı seslendirme açıldı' : 'Seslendirme kapatıldı');
+      activePlayer?.syncSubMode?.();
+      if (state.settings.ttsSub && activePlayer?.hasSubTracks && !activePlayer.hasSubTracks()) {
+        toast('🗣️ Seslendirme açık — bu yayında gömülü metin altyazısı bulunamadı');
+      } else {
+        toast(state.settings.ttsSub ? '🗣️ Altyazı seslendirme açıldı' : 'Seslendirme kapatıldı');
+      }
     };
     $('#pEngine').onchange = () => {
       if (!activePlayer) return;
