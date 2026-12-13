@@ -7,9 +7,13 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -127,12 +131,17 @@ public class MainActivity extends BridgeActivity {
                 if (reqId.isEmpty()) return;
                 if (result.getResultCode() == RESULT_OK && result.getData() != null && result.getData().getData() != null) {
                     final Uri uri = result.getData().getData();
+                    try {
+                        getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Throwable ignored) { }
                     net.execute(() -> {
                         JSONObject o = new JSONObject();
                         try (InputStream in = getContentResolver().openInputStream(uri)) {
                             if (in != null) {
-                                byte[] data = readAll(in, 16 * 1024 * 1024);
+                                byte[] data = readAll(in, 24 * 1024 * 1024);
                                 o.put("ok", true);
+                                o.put("uri", uri.toString());
+                                o.put("name", queryDisplayName(uri));
                                 o.put("body", new String(data, StandardCharsets.UTF_8));
                             } else {
                                 o.put("ok", false);
@@ -192,7 +201,13 @@ public class MainActivity extends BridgeActivity {
     private class Bridge {
         @JavascriptInterface
         public void fetchText(final String reqId, final String url, final String headersJson) {
-            net.execute(() -> deliver(reqId, http("GET", url, headersJson, null, 40000, -1)));
+            net.execute(() -> {
+                if (isLocalSourcePath(url)) {
+                    deliver(reqId, readLocalSource(url));
+                } else {
+                    deliver(reqId, http("GET", url, headersJson, null, 40000, -1));
+                }
+            });
         }
 
         @JavascriptInterface
@@ -456,6 +471,7 @@ public class MainActivity extends BridgeActivity {
                     pendingFileReqId = reqId;
                     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                     intent.setType("*/*");
                     filePickerLauncher.launch(intent);
                 } catch (Throwable e) {
@@ -507,6 +523,140 @@ public class MainActivity extends BridgeActivity {
     private static String safe(String name) {
         String n = name == null ? "data" : name.replaceAll("[^A-Za-z0-9_.-]", "_");
         return n.isEmpty() ? "data" : n;
+    }
+
+    private String queryDisplayName(Uri uri) {
+        if (uri == null) return "";
+        try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String n = c.getString(0);
+                if (n != null && !n.trim().isEmpty()) return n.trim();
+            }
+        } catch (Throwable ignored) { }
+        String seg = uri.getLastPathSegment();
+        if (seg != null && seg.contains("/")) seg = seg.substring(seg.lastIndexOf('/') + 1);
+        return seg != null ? seg : "";
+    }
+
+    private static boolean isLocalSourcePath(String raw) {
+        if (raw == null) return false;
+        String s = raw.trim();
+        String low = s.toLowerCase(Locale.US);
+        return low.startsWith("file://") || low.startsWith("content://")
+            || s.startsWith("/") || s.startsWith("~/")
+            || low.startsWith("download/") || low.startsWith("downloads/") || low.startsWith("yztv_sync/");
+    }
+
+    private String readLocalSource(String raw) {
+        JSONObject res = new JSONObject();
+        long t0 = System.currentTimeMillis();
+        try {
+            String s = raw == null ? "" : raw.trim();
+            if (s.toLowerCase(Locale.US).startsWith("content://")) {
+                Uri uri = Uri.parse(s);
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in != null) {
+                        byte[] data = readAll(in, 24 * 1024 * 1024);
+                        res.put("status", 200);
+                        res.put("finalUrl", s);
+                        res.put("contentType", "audio/x-mpegurl");
+                        res.put("byteLen", data.length);
+                        res.put("body", new String(data, StandardCharsets.UTF_8));
+                    } else {
+                        res.put("status", 0);
+                        res.put("error", "İçerik URI okunamadı; 📂 Dosya Seç ile tekrar ekleyin.");
+                    }
+                }
+                res.put("ms", System.currentTimeMillis() - t0);
+                return res.toString();
+            }
+
+            String path = s;
+            if (s.toLowerCase(Locale.US).startsWith("file://")) {
+                String parsed = Uri.parse(s).getPath();
+                if (parsed != null && !parsed.isEmpty()) path = parsed;
+            } else if (s.startsWith("~/")) {
+                path = s.substring(2);
+            }
+
+            List<File> candidates = new ArrayList<>();
+            if (path.startsWith("/")) {
+                candidates.add(new File(path));
+            } else {
+                String low = path.toLowerCase(Locale.US);
+                if (low.startsWith("download/") || low.startsWith("downloads/")) {
+                    String sub = path.substring(path.indexOf('/') + 1);
+                    candidates.add(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), sub));
+                }
+                if (low.startsWith("yztv_sync/")) {
+                    String sub = path.substring(path.indexOf('/') + 1);
+                    File extApp = getExternalFilesDir(null);
+                    if (extApp != null) candidates.add(new File(new File(extApp, "YZTV_Sync"), sub));
+                    candidates.add(new File(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "YZTV_Sync"), sub));
+                }
+                candidates.add(new File(Environment.getExternalStorageDirectory(), path));
+            }
+
+            boolean sawUnreadable = false;
+            for (File f : candidates) {
+                if (f != null && f.isFile()) {
+                    if (f.canRead()) {
+                        try (FileInputStream in = new FileInputStream(f)) {
+                            byte[] data = readAll(in, 24 * 1024 * 1024);
+                            res.put("status", 200);
+                            res.put("finalUrl", f.getAbsolutePath());
+                            res.put("contentType", "audio/x-mpegurl");
+                            res.put("byteLen", data.length);
+                            res.put("body", new String(data, StandardCharsets.UTF_8));
+                            res.put("ms", System.currentTimeMillis() - t0);
+                            return res.toString();
+                        }
+                    } else {
+                        sawUnreadable = true;
+                    }
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                String leaf = new File(path).getName();
+                if (!leaf.isEmpty()) {
+                    Uri dlUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    String[] proj = { MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME };
+                    try (Cursor c = getContentResolver().query(dlUri, proj,
+                        MediaStore.Downloads.DISPLAY_NAME + "=?", new String[] { leaf },
+                        MediaStore.Downloads.DATE_MODIFIED + " DESC")) {
+                        if (c != null && c.moveToFirst()) {
+                            long id = c.getLong(0);
+                            Uri itemUri = Uri.withAppendedPath(dlUri, String.valueOf(id));
+                            try (InputStream in = getContentResolver().openInputStream(itemUri)) {
+                                if (in != null) {
+                                    byte[] data = readAll(in, 24 * 1024 * 1024);
+                                    res.put("status", 200);
+                                    res.put("finalUrl", itemUri.toString());
+                                    res.put("contentType", "audio/x-mpegurl");
+                                    res.put("byteLen", data.length);
+                                    res.put("body", new String(data, StandardCharsets.UTF_8));
+                                    res.put("ms", System.currentTimeMillis() - t0);
+                                    return res.toString();
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }
+
+            res.put("status", 0);
+            res.put("error", sawUnreadable
+                ? "Android depolama erişim kısıtı nedeniyle dosya doğrudan açılamadı; 📂 Dosya Seç butonunu kullanın."
+                : ("Yerel M3U dosyası bulunamadı veya okunamadı (" + path + "); 📂 Dosya Seç ile seçebilirsiniz."));
+        } catch (Throwable e) {
+            try {
+                res.put("status", 0);
+                res.put("error", e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            } catch (Exception ignored) { }
+        }
+        try { res.put("ms", System.currentTimeMillis() - t0); } catch (Exception ignored) { }
+        return res.toString();
     }
 
     private String tcpProbe(String urlStr) {

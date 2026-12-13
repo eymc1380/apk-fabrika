@@ -110,12 +110,14 @@
         </div>
         <div class="card">
           <h3>M3U listesi içe aktar</h3>
-          <p class="muted small">M3U URL’si girin ya da metni yapıştırıp seçtiğiniz tüm kanalları tek seferde ekleyin.</p>
-          <label>M3U adresi<input id="iUrl" placeholder="https://…/liste.m3u"></label>
+          <p class="muted small">İnternet M3U adresi, cihaz dosya yolu (<code>/storage/emulated/0/Download/liste.m3u</code>) girin, dosyadan seçin ya da metni yapıştırın.</p>
+          <label>M3U adresi veya dosya yolu<input id="iUrl" placeholder="https://…/liste.m3u veya /storage/emulated/0/Download/liste.m3u"></label>
           <label>…veya M3U içeriğini yapıştırın<textarea id="iText" rows="5" placeholder="#EXTM3U&#10;#EXTINF:-1 tvg-logo=&quot;…&quot; group-title=&quot;Haber&quot;,Kanal Adı&#10;https://…/index.m3u8"></textarea></label>
           <div class="row wrap">
             <button class="ghost" id="iParse">📄 Listeyi oku</button>
+            <button class="ghost" id="iPickFile">📂 Dosyadan Seç</button>
             <button class="ghost" id="iAsSource">🗂️ Kaynak olarak ekle</button>
+            <input type="file" id="iFileInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl" hidden>
           </div>
           <div id="importBox" hidden>
             <div class="row between">
@@ -133,12 +135,13 @@
     <section class="page" id="page-sources">
       <div class="card">
         <h3>Taranacak M3U kaynakları</h3>
-        <p class="muted small">YZ araması burada açık olan listelerde arama yapar. Hazır kaynaklar herkese açık ve yasal listelerdir; kendi özel M3U listelerinizi de ekleyebilirsiniz.</p>
+        <p class="muted small">YZ araması burada açık olan listelerde arama yapar. İnternet M3U adresi, klasördeki dosya yolu veya cihazdan M3U dosyası seçip ekleyebilirsiniz.</p>
         <div id="sourceList"></div>
         <div class="row wrap">
           <input id="sName" placeholder="Kaynak adı" class="s-name">
-          <input id="sUrl" placeholder="https://…/liste.m3u" class="grow">
+          <input id="sUrl" placeholder="https://… veya dosya yolu (Download/liste.m3u)" class="grow">
           <button class="primary" id="sAdd">➕ Ekle</button>
+          <button class="ghost" id="sPickFile">📂 Dosya Seç</button>
         </div>
         <div class="row wrap">
           <button class="ghost" id="sRefresh">🔄 Tümünü şimdi güncelle</button>

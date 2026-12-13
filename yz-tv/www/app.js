@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.5.6';
+  const APP_VERSION = '1.5.7';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -836,6 +836,11 @@
   // ---------------- Kaynak Önbelleği ----------------
   async function ensureSourceLoaded(src, force = false) {
     const cached = m3uCache[src.id];
+    if (String(src.url || '').startsWith('local://')) {
+      return (cached && Array.isArray(cached.items))
+        ? { items: cached.items, fromCache: true }
+        : { items: [], error: 'Yerel M3U önbelleği bulunamadı; 📂 Dosya Seç ile tekrar ekleyin' };
+    }
     const fresh = cached && Array.isArray(cached.items) && (Date.now() - cached.fetchedAt < CACHE_TTL_MS);
     if (!force && fresh) return { items: cached.items, fromCache: true };
 
@@ -3227,22 +3232,77 @@
         cb.onchange = () => { importPreview[Number(cb.dataset.imp)]._sel = cb.checked; };
       });
     };
+    const isM3uPathOrUrl = (val) => {
+      const s = (val || '').trim();
+      return /^(https?:|file:|content:)/i.test(s)
+        || s.startsWith('/')
+        || s.startsWith('~/')
+        || /^(Download|Downloads|YZTV_Sync)\//i.test(s)
+        || /^[A-Za-z]:\\/.test(s);
+    };
+    const resolveSourceDisplayName = (urlOrPath, fallback = 'Özel M3U') => {
+      const s = (urlOrPath || '').trim();
+      if (!s) return fallback;
+      if (/^https?:/i.test(s)) {
+        try { return new URL(s).hostname || fallback; } catch { /* yoksay */ }
+      }
+      const clean = s.split('?')[0].split('#')[0];
+      const base = clean.split('/').pop()?.split('\\').pop() || '';
+      const decoded = (() => { try { return decodeURIComponent(base); } catch { return base; } })();
+      const leaf = decoded.includes(':') ? decoded.split(':').pop() : decoded;
+      return leaf || fallback;
+    };
+    const pickLocalM3uFile = async () => {
+      if (HAS_NATIVE && typeof window.YZNative.pickBackupFile === 'function') {
+        const r = await nativeCall('pickBackupFile');
+        if (r?.canceled) return { canceled: true };
+        if (r?.ok && r.body) return r;
+        toast('✖ Dosya okunamadı: ' + (r?.error || 'Seçim iptal edildi'));
+        return { ok: false };
+      }
+      return await new Promise((resolve) => {
+        const inp = $('#iFileInput');
+        if (!inp) return resolve({ ok: false });
+        inp.onchange = async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return resolve({ canceled: true });
+          const body = await file.text();
+          resolve({ ok: true, body, name: file.name, uri: '' });
+        };
+        inp.click();
+      });
+    };
+
     $('#iParse').onclick = async () => {
       let txt = $('#iText').value.trim();
       const url = $('#iUrl').value.trim();
       if (!txt && url) {
-        toast('M3U indiriliyor…');
+        if (!HAS_NATIVE && isM3uPathOrUrl(url) && !/^https?:/i.test(url)) {
+          return toast('Tarayıcı önizlemesinde yerel yol okunamaz; yanındaki 📂 Dosyadan Seç butonunu kullanın');
+        }
+        toast('M3U okunuyor…');
         const r = await httpFetchText(url);
-        if (r.status >= 200 && r.status < 400) txt = r.body;
-        else return toast('M3U indirilemedi: ' + (r.error || 'HTTP ' + r.status));
+        if (r.status >= 200 && r.status < 400 && r.body) txt = r.body;
+        else return toast('M3U okunamadı: ' + (r.error || 'HTTP ' + r.status));
       }
-      if (!txt) return toast('M3U adresi veya içeriği girin');
+      if (!txt) return toast('M3U adresi, dosya yolu veya içeriği girin');
       importPreview = parseM3U(txt, 'manual-m3u', 'İçe Aktarılan').map((x, idx) => ({ ...x, _idx: idx, _sel: true }));
       if (!importPreview.length) return toast('Geçerli kanal bulunamadı');
       $('#importBox').hidden = false;
       renderImportList();
       toast(`${importPreview.length} kanal okundu`);
     };
+    if ($('#iPickFile')) {
+      $('#iPickFile').onclick = async () => {
+        const r = await pickLocalM3uFile();
+        if (!r || r.canceled || !r.ok || !r.body) return;
+        $('#iText').value = r.body;
+        if (r.uri) $('#iUrl').value = r.uri;
+        else if (r.name && !$('#iUrl').value.trim()) $('#iUrl').value = 'Download/' + r.name;
+        $('#iParse').click();
+      };
+    }
     $('#iFilter').oninput = renderImportList;
     $('#iSelAll').onclick = () => {
       const q = cleanChannelName($('#iFilter').value);
@@ -3263,9 +3323,25 @@
     };
     $('#iAsSource').onclick = () => {
       const url = $('#iUrl').value.trim();
-      if (!url) return toast('Kaynak eklemek için M3U URL’si girin');
-      const name = new URL(url).hostname || 'Özel M3U';
-      state.sources.push({ id: 'src_' + Date.now(), name, url, enabled: true, builtin: false });
+      const rawTxt = $('#iText').value.trim();
+      if (!url && rawTxt) {
+        const sid = 'src_' + Date.now();
+        const items = parseM3U(rawTxt, sid, 'Yerel M3U');
+        if (!items.length) return toast('Geçerli M3U kanalı bulunamadı');
+        state.sources.push({ id: sid, name: 'Yerel M3U', url: 'local://' + sid, enabled: true, builtin: false });
+        m3uCache[sid] = { fetchedAt: Date.now(), items };
+        saveState(); scheduleSaveCache(); renderSources();
+        toast(`✔ ${items.length} kanallı yerel M3U kaynaklara eklendi`);
+        return switchTab('sources');
+      }
+      if (!isM3uPathOrUrl(url)) return toast('Geçerli bir M3U URL’si, dosya yolu veya seçilmiş dosya girin');
+      const name = resolveSourceDisplayName(url, 'Özel M3U');
+      const sid = 'src_' + Date.now();
+      state.sources.push({ id: sid, name, url, enabled: true, builtin: false });
+      if (rawTxt) {
+        const items = parseM3U(rawTxt, sid, name);
+        if (items.length) { m3uCache[sid] = { fetchedAt: Date.now(), items }; scheduleSaveCache(); }
+      }
       saveState(); renderSources();
       toast('Kaynak listesine eklendi');
       switchTab('sources');
@@ -3273,14 +3349,32 @@
 
     // Kaynaklar
     $('#sAdd').onclick = () => {
-      const name = $('#sName').value.trim() || 'Özel M3U';
       const url = $('#sUrl').value.trim();
-      if (!/^https?:\/\//i.test(url)) return toast('Geçerli bir http/https M3U adresi girin');
+      if (!isM3uPathOrUrl(url)) return toast('Geçerli bir http/https adresi veya dosya yolu (/storage/…, Download/…) girin');
+      const name = $('#sName').value.trim() || resolveSourceDisplayName(url, 'Özel M3U');
       state.sources.push({ id: 'src_' + Date.now(), name, url, enabled: true, builtin: false });
       $('#sName').value = ''; $('#sUrl').value = '';
       saveState(); renderSources();
       toast('M3U kaynağı eklendi');
     };
+    if ($('#sPickFile')) {
+      $('#sPickFile').onclick = async () => {
+        const r = await pickLocalM3uFile();
+        if (!r || r.canceled || !r.ok || !r.body) return;
+        const sid = 'src_' + Date.now();
+        const name = $('#sName').value.trim() || r.name || resolveSourceDisplayName(r.uri, 'Yerel M3U');
+        const srcUrl = r.uri || ('local://' + sid + '/' + (r.name || 'liste.m3u'));
+        const items = parseM3U(r.body, sid, name);
+        state.sources.push({ id: sid, name, url: srcUrl, enabled: true, builtin: false });
+        if (items.length) {
+          m3uCache[sid] = { fetchedAt: Date.now(), items };
+          scheduleSaveCache();
+        }
+        $('#sName').value = ''; $('#sUrl').value = '';
+        saveState(); renderSources();
+        toast(`📂 "${name}" (${items.length} kanal) kaynaklara eklendi`);
+      };
+    }
     $('#sRefresh').onclick = async () => {
       $('#sInfo').textContent = 'Güncelleniyor…';
       const { all, errors } = await gatherEnabledChannels(true, (m) => { $('#sInfo').textContent = m; });
