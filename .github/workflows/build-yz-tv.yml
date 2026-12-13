@@ -69,6 +69,7 @@ jobs:
         run: |
           cp native/release.keystore android/app/release.keystore
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
+          sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()|g' android/build.gradle
 
           cat << 'EOF' >> android/app/build.gradle
 
@@ -112,7 +113,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --max-workers=2
 
       - name: 7. İmzalı APK Dosyasını Hazırla
         run: |
