@@ -31,6 +31,16 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
+      - name: 3b. Gradle Önbelleğini Hazırla
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-yz-tv-${{ hashFiles('yz-tv/package.json', '.github/workflows/build-yz-tv.yml') }}
+          restore-keys: |
+            gradle-yz-tv-
+
       - name: 4. Capacitor Projesini ve Yerel Dosyaları Hazırla
         run: |
           npm install
@@ -69,7 +79,27 @@ jobs:
         run: |
           cp native/release.keystore android/app/release.keystore
           sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
-          sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()|g' android/build.gradle
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                  }
+              }
+          }
+          EOF
 
           cat << 'EOF' >> android/app/build.gradle
 
