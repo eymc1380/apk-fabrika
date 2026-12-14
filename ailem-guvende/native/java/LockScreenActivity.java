@@ -266,7 +266,10 @@ public class LockScreenActivity extends AppCompatActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         c112Lp.topMargin = dp(10);
         call112.setOnClickListener(v -> openDialer());
-        emCard.addView(call112, c112Lp);
+        Intent dialProbe = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:112"));
+        if (dialProbe.resolveActivity(getPackageManager()) != null) {
+            emCard.addView(call112, c112Lp);
+        }
 
         whitelistContainer = new LinearLayout(this);
         whitelistContainer.setOrientation(LinearLayout.VERTICAL);

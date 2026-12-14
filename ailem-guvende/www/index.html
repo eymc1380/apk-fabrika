@@ -447,6 +447,32 @@
 
       <!-- SEKME 4: APK GÜNCELLEME & GÜVENLİK -->
       <section id="tab-ota" class="tab-panel hidden">
+        <div class="card" style="border-color:#38bdf8">
+          <h3>⚡ TV / Hedef Yetkilerini Telefondan Ver (Wi-Fi ADB)</h3>
+          <p class="muted small">
+            TV Box cihazlar Cihaz Yöneticisi, Pil veya Erişilebilirlik menülerini gizler/kısıtlar.
+            Bilgisayara gerek kalmadan doğrudan bu telefondan tüm yetkileri (ve <strong>Device Owner</strong> silinmezliğini) verebilirsiniz:
+          </p>
+          <div class="alert alert-info" style="margin:8px 0">
+            <strong>TV'de 1 Seferlik Hazırlık:</strong> TV Ayarlar → Cihaz Tercihleri → Hakkında → Yapı Numarasına 7 kez basın →
+            Geliştirici Seçenekleri → <strong>USB / Ağ Hata Ayıklamayı</strong> açın. Aşağıya basınca TV ekranında çıkan izne <strong>Her Zaman İzin Ver</strong> deyin.
+          </div>
+          <div class="grid-2">
+            <label class="field">
+              <span>Hedef TV / Cihaz Wi-Fi IP</span>
+              <input id="adbTargetIp" type="text" placeholder="192.168.1.35" />
+            </label>
+            <label class="field">
+              <span>ADB Port (Varsayılan 5555)</span>
+              <input id="adbTargetPort" type="number" value="5555" />
+            </label>
+          </div>
+          <button id="btnProvisionAdb" type="button" class="btn btn-primary btn-block">
+            ⚡ Tüm İzinleri ve Silme Korumasını Telefondan Aktifleştir
+          </button>
+          <div id="adbProvisionResult" class="log-list" style="margin-top:8px"></div>
+        </div>
+
         <div class="card">
           <h3>Uzaktan &amp; Saatli APK Güncelleme</h3>
           <p class="muted small">

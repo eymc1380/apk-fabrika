@@ -854,14 +854,57 @@
         blockFactoryResetIfOwner: $('polReset').checked
       }, 'Koruma politikaları güncellendi');
     };
+
+    $('adbTargetIp').addEventListener('input', () => { $('adbTargetIp').dataset.dirty = '1'; });
+
+    $('btnGoRemoteAdb').onclick = () => {
+      activeTab = 'ota';
+      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'ota'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+      $('tab-ota').classList.remove('hidden');
+      $('adbTargetIp').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+
+    $('btnProvisionAdb').onclick = () => {
+      const ip = $('adbTargetIp').value.trim();
+      const port = parseInt($('adbTargetPort').value || '5555', 10) || 5555;
+      if (!ip) return showToast('Önce hedef TV/cihazın Wi-Fi IP adresini yazın.');
+      $('btnProvisionAdb').disabled = true;
+      $('btnProvisionAdb').textContent = '⏳ TV\'ye bağlanılıyor (TV ekranında onay çıkarsa İzin Ver\'e basın)…';
+      $('adbProvisionResult').innerHTML = '<div class="log-item">Wi-Fi ADB bağlantısı deneniyor: ' + esc(ip + ':' + port) + '…</div>';
+      N.provisionTargetViaAdb(ip, port);
+    };
   }
 
   // Native Callback Köprüleri
   window.onAilemStateChanged = () => loadState();
   window.onAilemPeersChanged = () => loadState();
+  window.onAilemSettingsError = (msg) => showToast(msg);
   window.onAilemPairingResult = (ok, message) => {
     showToast(message || (ok ? 'Eşleşme tamamlandı!' : 'Eşleşme başarısız'));
     loadState();
+  };
+  window.onAilemAdbProvisionResult = (jsonStr) => {
+    $('btnProvisionAdb').disabled = false;
+    $('btnProvisionAdb').textContent = '⚡ Tüm İzinleri ve Silme Korumasını Telefondan Aktifleştir';
+    try {
+      const r = JSON.parse(jsonStr);
+      const box = $('adbProvisionResult');
+      box.innerHTML = '';
+      if (r.error) {
+        box.innerHTML += `<div class="log-item" style="border-color:#ef4444;color:#fca5a5"><strong>Hata:</strong> ${esc(r.error)}</div>`;
+        showToast('ADB hatası: ' + r.error);
+      } else {
+        showToast(r.deviceOwnerGranted ? 'TV Device Owner ve tüm izinler aktifleştirildi!' : 'TV izinleri uzaktan verildi!');
+      }
+      (r.steps || []).forEach((st) => {
+        const d = document.createElement('div');
+        d.className = 'log-item';
+        d.textContent = st;
+        box.appendChild(d);
+      });
+      setTimeout(() => { N.refreshTargetsNow(); loadState(); }, 800);
+    } catch (e) { }
   };
   window.onAilemCommandDispatched = (cmd, wroteFile, lanSent, tunnelSent) => {
     const channels = [];

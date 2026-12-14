@@ -643,97 +643,129 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
+        @JavascriptInterface
+        public void provisionTargetViaAdb(String hostIp, int port) {
+            if (!state.isMasterSessionActive()) {
+                evalJs("window.onAilemAdbProvisionResult && window.onAilemAdbProvisionResult("
+                        + JSONObject.quote("{\"ok\":false,\"error\":\"Ana cihaz şifresi doğrulanmadan kullanılamaz.\"}") + ");");
+                return;
+            }
+            pool.execute(() -> {
+                JSONObject res = AdbWifiClient.provisionTargetPermissions(
+                        MainActivity.this, hostIp, port, getPackageName());
+                if (res.optBoolean("ok", false)) {
+                    try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
+                    GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                    if (svc != null && svc.getLanManager() != null) {
+                        svc.getLanManager().pollTargetsStatusNow();
+                    }
+                }
+                evalJs("window.onAilemAdbProvisionResult && window.onAilemAdbProvisionResult("
+                        + JSONObject.quote(res.toString()) + ");");
+            });
+        }
+
         // ---------------- İzin İsteme Yardımcıları ----------------
+
+        private boolean launchSettingsSafely(Intent primary, Intent fallback, String label) {
+            try {
+                if (primary != null && primary.resolveActivity(getPackageManager()) != null) {
+                    genericSettingsLauncher.launch(primary);
+                    return true;
+                }
+            } catch (Exception ignored) { }
+            try {
+                if (fallback != null && fallback.resolveActivity(getPackageManager()) != null) {
+                    genericSettingsLauncher.launch(fallback);
+                    return true;
+                }
+            } catch (Exception ignored) { }
+            String msg = label + " ekranı bu cihazda (TV) gizli veya desteklenmiyor. Ana Cihazdan 'Wi-Fi ADB ile Uzaktan Yetkilendir' butonunu kullanın.";
+            android.widget.Toast.makeText(MainActivity.this, msg, android.widget.Toast.LENGTH_LONG).show();
+            evalJs("window.onAilemSettingsError && window.onAilemSettingsError(" + JSONObject.quote(msg) + ");");
+            return false;
+        }
 
         @JavascriptInterface
         public void requestDeviceAdmin() {
             runOnUiThread(() -> {
-                try {
-                    ComponentName admin = new ComponentName(MainActivity.this, GuardianAdminReceiver.class);
-                    Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
-                    i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
-                    i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                            "Süreli ekran kilitleme ve silme koruması için Cihaz Yöneticisi yetkisi gereklidir.");
-                    genericSettingsLauncher.launch(i);
-                } catch (Exception ignored) { }
+                ComponentName admin = new ComponentName(MainActivity.this, GuardianAdminReceiver.class);
+                Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+                i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+                i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Süreli ekran kilitleme ve silme koruması için Cihaz Yöneticisi yetkisi gereklidir.");
+                launchSettingsSafely(i, new Intent(Settings.ACTION_SECURITY_SETTINGS), "Cihaz Yöneticisi");
             });
         }
 
         @JavascriptInterface
         public void openAccessibilitySettings() {
-            runOnUiThread(() -> {
-                try {
-                    genericSettingsLauncher.launch(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                } catch (Exception ignored) { }
-            });
+            runOnUiThread(() -> launchSettingsSafely(
+                    new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                    new Intent(Settings.ACTION_SETTINGS),
+                    "Erişilebilirlik"));
         }
 
         @JavascriptInterface
         public void requestOverlayPermission() {
             runOnUiThread(() -> {
-                try {
-                    if (Build.VERSION.SDK_INT >= 23) {
-                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:" + getPackageName()));
-                        genericSettingsLauncher.launch(i);
-                    }
-                } catch (Exception ignored) { }
+                if (Build.VERSION.SDK_INT >= 23) {
+                    Intent primary = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName()));
+                    Intent fallback = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+                    launchSettingsSafely(primary, fallback, "Üstte Gösterme");
+                }
             });
         }
 
         @JavascriptInterface
         public void requestUsageStatsPermission() {
-            runOnUiThread(() -> {
-                try {
-                    genericSettingsLauncher.launch(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
-                } catch (Exception ignored) { }
-            });
+            runOnUiThread(() -> launchSettingsSafely(
+                    new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                    new Intent(Settings.ACTION_SECURITY_SETTINGS),
+                    "Kullanım İstatistikleri"));
         }
 
         @JavascriptInterface
         public void requestBatteryExemption() {
             runOnUiThread(() -> {
-                try {
-                    if (Build.VERSION.SDK_INT >= 23) {
-                        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-                        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:" + getPackageName()));
-                            genericSettingsLauncher.launch(i);
-                        }
+                if (Build.VERSION.SDK_INT >= 23) {
+                    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                        Intent primary = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName()));
+                        Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                        launchSettingsSafely(primary, fallback, "Pil Optimizasyonu");
                     }
-                } catch (Exception ignored) { }
+                }
             });
         }
 
         @JavascriptInterface
         public void requestAllFilesPermission() {
             runOnUiThread(() -> {
-                try {
-                    if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-                        Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:" + getPackageName()));
-                        genericSettingsLauncher.launch(i);
-                    } else if (Build.VERSION.SDK_INT < 30) {
-                        permLauncher.launch(new String[]{
-                                Manifest.permission.READ_EXTERNAL_STORAGE,
-                                Manifest.permission.WRITE_EXTERNAL_STORAGE
-                        });
-                    }
-                } catch (Exception ignored) { }
+                if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                    Intent primary = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + getPackageName()));
+                    Intent fallback = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                    launchSettingsSafely(primary, fallback, "Tüm Dosyalara Erişim");
+                } else if (Build.VERSION.SDK_INT < 30) {
+                    permLauncher.launch(new String[]{
+                            Manifest.permission.READ_EXTERNAL_STORAGE,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    });
+                }
             });
         }
 
         @JavascriptInterface
         public void requestInstallPermission() {
             runOnUiThread(() -> {
-                try {
-                    if (Build.VERSION.SDK_INT >= 26) {
-                        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:" + getPackageName()));
-                        genericSettingsLauncher.launch(i);
-                    }
-                } catch (Exception ignored) { }
+                if (Build.VERSION.SDK_INT >= 26) {
+                    Intent primary = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + getPackageName()));
+                    launchSettingsSafely(primary, new Intent(Settings.ACTION_SECURITY_SETTINGS), "APK Yükleme İzni");
+                }
             });
         }
 

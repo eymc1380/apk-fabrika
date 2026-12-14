@@ -316,6 +316,7 @@ public class CommandProcessor {
             }
             o.put("batteryPct", pct);
             o.put("isCharging", charging);
+            o.put("localIp", LanLinkManager.getLocalIpv4());
 
             // Kilit durumu
             o.put("screenLocked", state.isScreenLocked());
@@ -327,6 +328,7 @@ public class CommandProcessor {
             // Yetki & Koruma Sağlığı
             JSONObject health = collectPermissionsHealth(ctx);
             o.put("health", health);
+            o.put("isTv", health.optBoolean("isTv", false));
             o.put("isAdminActive", health.optBoolean("deviceAdmin", false));
             o.put("isDeviceOwner", health.optBoolean("deviceOwner", false));
             o.put("isAccessibilityActive", health.optBoolean("accessibility", false));
@@ -368,12 +370,18 @@ public class CommandProcessor {
             boolean allFiles = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager();
             boolean notif = Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
 
+            android.app.UiModeManager umm = (android.app.UiModeManager) ctx.getSystemService(Context.UI_MODE_SERVICE);
+            boolean isTv = (umm != null && umm.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
+                    || !ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+            Intent bat = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            boolean hasBattery = bat == null || bat.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true);
+
             int score = 0;
             if (isAdmin) score += 25;
             if (acc) score += 25;
             if (overlay) score += 20;
             if (usage) score += 10;
-            if (battery) score += 10;
+            if (battery || !hasBattery) score += 10;
             if (install || isOwner) score += 4;
             if (allFiles) score += 3;
             if (notif) score += 3;
@@ -384,6 +392,8 @@ public class CommandProcessor {
             h.put("overlay", overlay);
             h.put("usageStats", usage);
             h.put("batteryExempt", battery);
+            h.put("hasBattery", hasBattery);
+            h.put("isTv", isTv);
             h.put("canInstallApk", install);
             h.put("allFilesAccess", allFiles);
             h.put("notifications", notif);
