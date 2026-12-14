@@ -91,6 +91,7 @@ public class LanSyncManager {
         public int channelCount;
         public long latestUpdatedAt;
         public String stateHash;
+        public String syncRole;
         public boolean canServeApk;
         public long lastSeenAt;
         public boolean manual;
@@ -166,6 +167,58 @@ public class LanSyncManager {
         String clean = name == null ? "" : name.trim();
         prefs.edit().putString("deviceName", clean).apply();
         sendDiscoveryBurst(false);
+    }
+
+    public static String normalizeSyncRole(String role) {
+        if ("master".equalsIgnoreCase(role)) return "master";
+        if ("receiver".equalsIgnoreCase(role)) return "receiver";
+        return "both";
+    }
+
+    public String getSyncRole() {
+        return normalizeSyncRole(prefs.getString("syncRole", "both"));
+    }
+
+    public void setSyncRole(String role) {
+        String norm = normalizeSyncRole(role);
+        prefs.edit().putString("syncRole", norm).apply();
+        sendDiscoveryBurst(false);
+    }
+
+    public String readRawStateJson() {
+        synchronized (stateLock) {
+            try {
+                File f = new File(ctx.getFilesDir(), "yztv_state.json");
+                if (!f.exists()) return "";
+                return readFileUtf8(f);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+    }
+
+    public boolean writeRawStateJson(String content) {
+        synchronized (stateLock) {
+            try {
+                File tmp = new File(ctx.getFilesDir(), "yztv_state.json.tmp");
+                writeFileBytes(tmp, (content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
+                File dst = new File(ctx.getFilesDir(), "yztv_state.json");
+                if (dst.exists()) dst.delete();
+                boolean ok = tmp.renameTo(dst);
+                if (content != null && !content.isEmpty()) {
+                    try {
+                        JSONObject st = new JSONObject(content);
+                        JSONObject sets = st.optJSONObject("settings");
+                        if (sets != null && sets.has("syncRole")) {
+                            prefs.edit().putString("syncRole", normalizeSyncRole(sets.optString("syncRole", "both"))).apply();
+                        }
+                    } catch (Exception ignored) { }
+                }
+                return ok;
+            } catch (Exception e) {
+                return false;
+            }
+        }
     }
 
     public synchronized void start() {
@@ -467,6 +520,7 @@ public class LanSyncManager {
             o.put("channelCount", count);
             o.put("latestUpdatedAt", latestUpd);
             o.put("stateHash", computeStateHash(st));
+            o.put("syncRole", getSyncRole());
             o.put("folderPath", getSyncDir().getAbsolutePath());
             o.put("publicFolderPath", getPublicFolderDisplay());
             o.put("canServeApk", hasApk);
@@ -493,6 +547,7 @@ public class LanSyncManager {
                 o.put("channelCount", p.channelCount);
                 o.put("latestUpdatedAt", p.latestUpdatedAt);
                 o.put("stateHash", p.stateHash == null ? "" : p.stateHash);
+                o.put("syncRole", normalizeSyncRole(p.syncRole));
                 o.put("canServeApk", p.canServeApk);
                 o.put("lastSeenAt", p.lastSeenAt);
                 o.put("isNewerApk", isRemoteApkNewer(p.versionCode, p.versionName));
@@ -526,7 +581,7 @@ public class LanSyncManager {
         try { return Integer.parseInt(s); } catch (Exception e) { return 0; }
     }
 
-    // ---------------- Durum Birleştirme (Yeni Eskiye Göre Günceller) ----------------
+    // ---------------- Durum Birleştirme (Ekleme/Silme Tarih-Saat & Yeni Eskiye Göre) ----------------
     private JSONObject readLocalStateObj() {
         synchronized (stateLock) {
             try {
@@ -554,34 +609,83 @@ public class LanSyncManager {
         try {
             synchronized (stateLock) {
                 JSONObject local = readLocalStateObj();
-                boolean replace = "replace".equalsIgnoreCase(mode);
-                int added = 0, updated = 0, deleted = 0;
+                String localRole = getSyncRole();
+                boolean forceReplace = "replace".equalsIgnoreCase(mode);
+                boolean masterPush = "master_push".equalsIgnoreCase(mode);
 
-                if (replace) {
-                    JSONArray remCh = remoteState.optJSONArray("channels");
-                    JSONArray remTomb = remoteState.optJSONArray("tombstones");
-                    if (remCh != null) local.put("channels", remCh);
-                    if (remTomb != null) local.put("tombstones", remTomb);
-                    JSONArray remSrc = remoteState.optJSONArray("sources");
-                    if (remSrc != null && remSrc.length() > 0) mergeSourcesInto(local, remSrc);
-                    local.put("lastSyncAt", System.currentTimeMillis());
-                    writeLocalStateObj(local);
-                    saveFolderBackup(local.toString(), buildM3u(local.optJSONArray("channels")), true);
+                // Ana Cihaz (Gönderici): otomatik gelen çift yönlü / master_push istekleriyle kendi listesini ezmez
+                if ("master".equals(localRole) && !forceReplace) {
                     summary.put("ok", true);
-                    summary.put("added", remCh == null ? 0 : remCh.length());
+                    summary.put("added", 0);
                     summary.put("updated", 0);
                     summary.put("deleted", 0);
-                    summary.put("changed", true);
+                    summary.put("changed", false);
+                    summary.put("metaChanged", false);
+                    summary.put("authoritative", true);
                     summary.put("state", local);
                     return summary;
                 }
 
-                // 1) Tombstone (silme geçmişi) birleştir - en son deletedAt kazanır
-                Map<String, JSONObject> tombMap = new LinkedHashMap<>();
-                collectTombstones(local.optJSONArray("tombstones"), tombMap);
-                collectTombstones(remoteState.optJSONArray("tombstones"), tombMap);
+                int added = 0, updated = 0, deleted = 0;
 
-                // 2) Kanalları eşle ve tarih/saat'e göre yeni eskiyi güncellesin
+                if (forceReplace || masterPush) {
+                    String beforeHash = computeStateHash(local);
+                    JSONArray oldCh = local.optJSONArray("channels");
+                    JSONArray remCh = remoteState.optJSONArray("channels");
+                    JSONArray remTomb = remoteState.optJSONArray("tombstones");
+
+                    java.util.Set<String> oldKeys = new java.util.HashSet<>();
+                    if (oldCh != null) {
+                        for (int i = 0; i < oldCh.length(); i++) {
+                            JSONObject oc = oldCh.optJSONObject(i);
+                            if (oc != null) oldKeys.add(channelKey(oc));
+                        }
+                    }
+                    java.util.Set<String> newKeys = new java.util.HashSet<>();
+                    if (remCh != null) {
+                        for (int i = 0; i < remCh.length(); i++) {
+                            JSONObject rc = remCh.optJSONObject(i);
+                            if (rc != null) newKeys.add(channelKey(rc));
+                        }
+                    }
+                    for (String k : newKeys) if (!oldKeys.contains(k)) added++;
+                    for (String k : oldKeys) if (!newKeys.contains(k)) deleted++;
+
+                    if (remCh != null) local.put("channels", remCh);
+                    if (remTomb != null) local.put("tombstones", remTomb);
+                    JSONArray remSrc = remoteState.optJSONArray("sources");
+                    boolean srcChanged = remSrc != null && remSrc.length() > 0 && mergeSourcesInto(local, remSrc);
+
+                    String afterHash = computeStateHash(local);
+                    boolean changed = !beforeHash.equals(afterHash) || srcChanged || forceReplace;
+                    if (changed) {
+                        long nextTs = Math.max(System.currentTimeMillis(), local.optLong("lastSyncAt", 0) + 1);
+                        local.put("lastSyncAt", nextTs);
+                        writeLocalStateObj(local);
+                        saveFolderBackup(local.toString(), buildM3u(local.optJSONArray("channels")), true);
+                    }
+                    summary.put("ok", true);
+                    summary.put("added", added);
+                    summary.put("updated", updated);
+                    summary.put("deleted", deleted);
+                    summary.put("changed", changed);
+                    summary.put("metaChanged", changed);
+                    summary.put("state", local);
+                    return summary;
+                }
+
+                long now = System.currentTimeMillis();
+                long cutoff = now - (90L * 24 * 3600 * 1000);
+                String beforeTombsSig = computeTombstonesSig(local.optJSONArray("tombstones"));
+
+                // 1) Tombstone (silme geçmişi) birleştir - hem isim (n:) hem id (i:) hem URL (u:) bazlı indeksle
+                Map<String, JSONObject> canonTombs = new LinkedHashMap<>();
+                collectCanonicalTombstones(local.optJSONArray("tombstones"), canonTombs, cutoff);
+                collectCanonicalTombstones(remoteState.optJSONArray("tombstones"), canonTombs, cutoff);
+                Map<String, JSONObject> tombLookup = buildTombstoneLookup(canonTombs);
+                java.util.Set<JSONObject> supersededTombs = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+                // 2) Kanalları eşle: silme tarihi (deletedAt) vs ekleme tarihi (addedAt) karşılaştır, yeni olan korunur
                 JSONArray locArr = local.optJSONArray("channels");
                 JSONArray remArr = remoteState.optJSONArray("channels");
                 Map<String, JSONObject> byKey = new LinkedHashMap<>();
@@ -590,9 +694,12 @@ public class LanSyncManager {
                         JSONObject c = locArr.optJSONObject(i);
                         if (c == null) continue;
                         String key = channelKey(c);
-                        if (isDeletedByTombstone(c, key, tombMap)) {
+                        if (isDeletedByTombstone(c, key, tombLookup, supersededTombs)) {
                             deleted++;
                             continue;
+                        }
+                        if (c.optLong("addedAt", 0) <= 0) {
+                            c.put("addedAt", getChannelAddedAt(c));
                         }
                         byKey.put(key, c);
                     }
@@ -602,12 +709,18 @@ public class LanSyncManager {
                         JSONObject rc = remArr.optJSONObject(i);
                         if (rc == null) continue;
                         String key = channelKey(rc);
-                        if (isDeletedByTombstone(rc, key, tombMap)) continue;
+                        if (isDeletedByTombstone(rc, key, tombLookup, supersededTombs)) continue;
+                        long rcAdded = getChannelAddedAt(rc);
                         JSONObject lc = byKey.get(key);
                         if (lc == null) {
-                            byKey.put(key, rc);
+                            JSONObject copy = new JSONObject(rc.toString());
+                            copy.put("addedAt", rcAdded);
+                            if (copy.optLong("updatedAt", 0) <= 0) copy.put("updatedAt", rcAdded);
+                            byKey.put(key, copy);
                             added++;
                         } else {
+                            long lcAdded = getChannelAddedAt(lc);
+                            long mergedAdded = Math.max(lcAdded, rcAdded);
                             long lu = getChannelUpdatedAt(lc);
                             long ru = getChannelUpdatedAt(rc);
                             JSONObject merged = new JSONObject((ru >= lu ? rc : lc).toString());
@@ -617,9 +730,10 @@ public class LanSyncManager {
                             if (merged.optString("logo", "").isEmpty() && !older.optString("logo", "").isEmpty()) {
                                 merged.put("logo", older.optString("logo", ""));
                             }
-                            merged.put("updatedAt", Math.max(lu, ru));
+                            merged.put("addedAt", mergedAdded);
+                            merged.put("updatedAt", Math.max(Math.max(lu, ru), mergedAdded));
                             byKey.put(key, merged);
-                            if (ru > lu) updated++;
+                            if (ru > lu || rcAdded > lcAdded) updated++;
                         }
                     }
                 }
@@ -627,27 +741,33 @@ public class LanSyncManager {
                 JSONArray newCh = new JSONArray();
                 for (JSONObject c : byKey.values()) newCh.put(c);
                 JSONArray newTombs = new JSONArray();
-                long cutoff = System.currentTimeMillis() - (90L * 24 * 3600 * 1000);
-                for (JSONObject t : tombMap.values()) {
+                for (JSONObject t : canonTombs.values()) {
+                    if (supersededTombs.contains(t)) continue;
                     if (t.optLong("deletedAt", 0) >= cutoff) newTombs.put(t);
                 }
 
-                boolean changed = (added > 0 || updated > 0 || deleted > 0);
-                if (remoteState.optJSONArray("sources") != null) {
-                    if (mergeSourcesInto(local, remoteState.optJSONArray("sources"))) changed = true;
-                }
+                String afterTombsSig = computeTombstonesSig(newTombs);
+                boolean tombChanged = !beforeTombsSig.equals(afterTombsSig);
+                boolean srcChanged = remoteState.optJSONArray("sources") != null
+                    && mergeSourcesInto(local, remoteState.optJSONArray("sources"));
+                boolean chChanged = (added > 0 || updated > 0 || deleted > 0 || srcChanged);
+
                 local.put("channels", newCh);
                 local.put("tombstones", newTombs);
-                local.put("lastSyncAt", System.currentTimeMillis());
-                if (changed) {
+                if (chChanged || tombChanged) {
+                    long nextTs = Math.max(now, local.optLong("lastSyncAt", 0) + 1);
+                    local.put("lastSyncAt", nextTs);
                     writeLocalStateObj(local);
                     saveFolderBackup(local.toString(), buildM3u(newCh), true);
+                } else {
+                    local.put("lastSyncAt", now);
                 }
                 summary.put("ok", true);
                 summary.put("added", added);
                 summary.put("updated", updated);
                 summary.put("deleted", deleted);
-                summary.put("changed", changed);
+                summary.put("changed", chChanged);
+                summary.put("metaChanged", tombChanged);
                 summary.put("state", local);
             }
         } catch (Exception e) {
@@ -683,30 +803,127 @@ public class LanSyncManager {
         return changed;
     }
 
-    private static void collectTombstones(JSONArray arr, Map<String, JSONObject> map) {
+    private static String tombstoneCanonicalKey(JSONObject t) {
+        if (t == null) return "";
+        String nk = t.optString("nameKey", "").trim();
+        if (!nk.isEmpty()) return "n:" + nk;
+        String uk = t.optString("urlKey", "").trim();
+        if (!uk.isEmpty()) return "u:" + uk;
+        String id = t.optString("id", "").trim();
+        if (!id.isEmpty()) return "i:" + id;
+        return "";
+    }
+
+    private static void collectCanonicalTombstones(JSONArray arr, Map<String, JSONObject> canonMap, long cutoff) {
         if (arr == null) return;
         for (int i = 0; i < arr.length(); i++) {
-            JSONObject t = arr.optJSONObject(i);
-            if (t == null) continue;
-            String k = !t.optString("nameKey", "").isEmpty() ? t.optString("nameKey") : t.optString("id", "");
-            if (k.isEmpty()) continue;
-            JSONObject prev = map.get(k);
-            if (prev == null || t.optLong("deletedAt", 0) > prev.optLong("deletedAt", 0)) {
-                map.put(k, t);
-            }
+            JSONObject raw = arr.optJSONObject(i);
+            if (raw == null) continue;
+            long delAt = raw.optLong("deletedAt", 0);
+            if (delAt < cutoff) continue;
+            String ck = tombstoneCanonicalKey(raw);
+            if (ck.isEmpty()) continue;
+            try {
+                JSONObject copy = new JSONObject(raw.toString());
+                JSONObject prev = canonMap.get(ck);
+                if (prev == null) {
+                    canonMap.put(ck, copy);
+                } else {
+                    long prevDel = prev.optLong("deletedAt", 0);
+                    if (delAt > prevDel) {
+                        if (copy.optString("id", "").isEmpty() && !prev.optString("id", "").isEmpty()) copy.put("id", prev.optString("id", ""));
+                        if (copy.optString("nameKey", "").isEmpty() && !prev.optString("nameKey", "").isEmpty()) copy.put("nameKey", prev.optString("nameKey", ""));
+                        if (copy.optString("urlKey", "").isEmpty() && !prev.optString("urlKey", "").isEmpty()) copy.put("urlKey", prev.optString("urlKey", ""));
+                        canonMap.put(ck, copy);
+                    } else {
+                        if (prev.optString("id", "").isEmpty() && !copy.optString("id", "").isEmpty()) prev.put("id", copy.optString("id", ""));
+                        if (prev.optString("nameKey", "").isEmpty() && !copy.optString("nameKey", "").isEmpty()) prev.put("nameKey", copy.optString("nameKey", ""));
+                        if (prev.optString("urlKey", "").isEmpty() && !copy.optString("urlKey", "").isEmpty()) prev.put("urlKey", copy.optString("urlKey", ""));
+                    }
+                }
+            } catch (Exception ignored) { }
         }
     }
 
-    private static boolean isDeletedByTombstone(JSONObject ch, String key, Map<String, JSONObject> tombMap) {
-        long cu = getChannelUpdatedAt(ch);
-        JSONObject t1 = tombMap.get(key);
-        if (t1 != null && t1.optLong("deletedAt", 0) > cu) return true;
+    private static void putTombLookupMax(Map<String, JSONObject> map, String lookupKey, JSONObject tomb) {
+        if (lookupKey == null || lookupKey.isEmpty() || tomb == null) return;
+        JSONObject prev = map.get(lookupKey);
+        if (prev == null || tomb.optLong("deletedAt", 0) > prev.optLong("deletedAt", 0)) {
+            map.put(lookupKey, tomb);
+        }
+    }
+
+    private static Map<String, JSONObject> buildTombstoneLookup(Map<String, JSONObject> canonMap) {
+        Map<String, JSONObject> lookup = new HashMap<>();
+        for (JSONObject t : canonMap.values()) {
+            String nk = t.optString("nameKey", "").trim();
+            String id = t.optString("id", "").trim();
+            String uk = t.optString("urlKey", "").trim();
+            if (!nk.isEmpty()) putTombLookupMax(lookup, "n:" + nk, t);
+            if (!id.isEmpty()) putTombLookupMax(lookup, "i:" + id, t);
+            if (!uk.isEmpty()) putTombLookupMax(lookup, "u:" + uk, t);
+        }
+        return lookup;
+    }
+
+    private static boolean isDeletedByTombstone(JSONObject ch, String key, Map<String, JSONObject> tombLookup, java.util.Set<JSONObject> supersededObjs) {
+        if (tombLookup == null || tombLookup.isEmpty()) return false;
+        long chAdded = getChannelAddedAt(ch);
+        List<JSONObject> matches = new ArrayList<>();
+        long maxDel = 0;
+
+        JSONObject tKey = tombLookup.get(key);
+        if (tKey != null) {
+            matches.add(tKey);
+            maxDel = Math.max(maxDel, tKey.optLong("deletedAt", 0));
+        }
+        String nk = cleanName(ch.optString("name", ""));
+        if (!nk.isEmpty()) {
+            JSONObject tn = tombLookup.get("n:" + nk);
+            if (tn != null) {
+                matches.add(tn);
+                maxDel = Math.max(maxDel, tn.optLong("deletedAt", 0));
+            }
+        }
         String id = ch.optString("id", "");
         if (!id.isEmpty()) {
-            JSONObject t2 = tombMap.get(id);
-            if (t2 != null && t2.optLong("deletedAt", 0) > cu) return true;
+            JSONObject ti = tombLookup.get("i:" + id);
+            if (ti != null) {
+                matches.add(ti);
+                maxDel = Math.max(maxDel, ti.optLong("deletedAt", 0));
+            }
         }
+        JSONArray urls = ch.optJSONArray("urls");
+        if (urls != null) {
+            for (int i = 0; i < urls.length(); i++) {
+                JSONObject uo = urls.optJSONObject(i);
+                String u = uo == null ? "" : uo.optString("url", "").trim();
+                if (!u.isEmpty()) {
+                    JSONObject tu = tombLookup.get("u:" + u);
+                    if (tu != null) {
+                        matches.add(tu);
+                        maxDel = Math.max(maxDel, tu.optLong("deletedAt", 0));
+                    }
+                }
+            }
+        }
+
+        if (matches.isEmpty()) return false;
+        if (maxDel > chAdded) return true; // Silme daha yeni
+        if (supersededObjs != null) supersededObjs.addAll(matches); // Ekleme daha yeni -> eski tombstone geçersiz
         return false;
+    }
+
+    private static String computeTombstonesSig(JSONArray tombs) {
+        if (tombs == null || tombs.length() == 0) return "";
+        List<String> parts = new ArrayList<>();
+        for (int i = 0; i < tombs.length(); i++) {
+            JSONObject t = tombs.optJSONObject(i);
+            if (t == null) continue;
+            parts.add(tombstoneCanonicalKey(t) + ":" + t.optLong("deletedAt", 0));
+        }
+        Collections.sort(parts);
+        return String.join("|", parts);
     }
 
     private static JSONArray mergeUrlArrays(JSONArray a, JSONArray b) {
@@ -731,6 +948,12 @@ public class LanSyncManager {
         return out;
     }
 
+    private static long getChannelAddedAt(JSONObject ch) {
+        long a = ch.optLong("addedAt", 0);
+        if (a > 0) return a;
+        return ch.optLong("updatedAt", 0);
+    }
+
     private static long getChannelUpdatedAt(JSONObject ch) {
         return Math.max(ch.optLong("updatedAt", 0), ch.optLong("addedAt", 0));
     }
@@ -745,10 +968,17 @@ public class LanSyncManager {
 
     private static String cleanName(String s) {
         if (s == null) return "";
-        String norm = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
-        norm = norm.toLowerCase(Locale.US).replace('ı', 'i').replace('ş', 's').replace('ğ', 'g')
-            .replace('ü', 'u').replace('ö', 'o').replace('ç', 'c');
-        return norm.replaceAll("[^a-z0-9]", "");
+        String folded = s
+            .replaceAll("(?i)\\((?:1440p|1080p|720p|480p|360p|4k|uhd|fhd|hd|sd)\\)", " ")
+            .replaceAll("\\[[^\\]]*\\]", " ")
+            .replace('İ', 'i').replace('I', 'i').replace('ı', 'i')
+            .replace('Ş', 's').replace('ş', 's')
+            .replace('Ğ', 'g').replace('ğ', 'g')
+            .replace('Ü', 'u').replace('ü', 'u')
+            .replace('Ö', 'o').replace('ö', 'o')
+            .replace('Ç', 'c').replace('ç', 'c');
+        String norm = Normalizer.normalize(folded, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return norm.toLowerCase(Locale.US).replaceAll("[^a-z0-9]", "");
     }
 
     private static String buildM3u(JSONArray chs) {
@@ -788,14 +1018,14 @@ public class LanSyncManager {
             if (chs != null) {
                 for (int i = 0; i < chs.length(); i++) {
                     JSONObject c = chs.optJSONObject(i);
-                    if (c != null) keys.add(channelKey(c) + ":" + getChannelUpdatedAt(c) + ":" + c.optString("engine", ""));
+                    if (c != null) keys.add(channelKey(c) + ":" + getChannelAddedAt(c) + ":" + getChannelUpdatedAt(c) + ":" + c.optString("engine", ""));
                 }
             }
             JSONArray tombs = st.optJSONArray("tombstones");
             if (tombs != null) {
                 for (int i = 0; i < tombs.length(); i++) {
                     JSONObject t = tombs.optJSONObject(i);
-                    if (t != null) keys.add("del:" + t.optString("nameKey", "") + ":" + t.optLong("deletedAt", 0));
+                    if (t != null) keys.add("del:" + tombstoneCanonicalKey(t) + ":" + t.optLong("deletedAt", 0));
                 }
             }
             Collections.sort(keys);
@@ -877,24 +1107,32 @@ public class LanSyncManager {
         HttpURLConnection c = null;
         try {
             int p = port > 0 ? port : HTTP_PORT;
+            String localRole = getSyncRole();
             if ("pull".equalsIgnoreCase(mode)) {
                 c = (HttpURLConnection) new URL("http://" + ip + ":" + p + "/api/state").openConnection();
                 c.setConnectTimeout(4500);
                 c.setReadTimeout(12000);
                 if (c.getResponseCode() >= 200 && c.getResponseCode() < 300) {
                     JSONObject rem = new JSONObject(new String(readStreamBytes(c.getInputStream()), StandardCharsets.UTF_8));
-                    return mergeWithRemoteState(rem, "sync", ip);
+                    String peerRole = normalizeSyncRole(rem.optString("syncRole", "both"));
+                    String applyMode = ("master".equals(peerRole) && !"master".equals(localRole)) ? "master_push" : "sync";
+                    return mergeWithRemoteState(rem, applyMode, ip);
                 }
                 res.put("ok", false);
                 res.put("error", "HTTP " + c.getResponseCode());
                 return res;
             }
 
+            String effMode = (mode == null || mode.isEmpty())
+                ? ("master".equals(localRole) ? "master_push" : "sync")
+                : mode;
+
             JSONObject local = readLocalStateObj();
             JSONObject payload = new JSONObject();
-            payload.put("mode", mode == null || mode.isEmpty() ? "sync" : mode);
+            payload.put("mode", effMode);
             payload.put("fromDeviceId", deviceId);
             payload.put("fromDeviceName", getDeviceName());
+            payload.put("fromSyncRole", localRole);
             payload.put("payload", local);
 
             c = (HttpURLConnection) new URL("http://" + ip + ":" + p + "/api/sync").openConnection();
@@ -909,8 +1147,10 @@ public class LanSyncManager {
             if (c.getResponseCode() >= 200 && c.getResponseCode() < 300) {
                 JSONObject resp = new JSONObject(new String(readStreamBytes(c.getInputStream()), StandardCharsets.UTF_8));
                 JSONObject remoteMerged = resp.optJSONObject("merged");
-                if (remoteMerged != null && !"replace".equalsIgnoreCase(mode)) {
-                    return mergeWithRemoteState(remoteMerged, "sync", ip);
+                boolean remoteAuth = resp.optBoolean("authoritative", false);
+                if (remoteMerged != null && !"replace".equalsIgnoreCase(effMode) && !"master_push".equalsIgnoreCase(effMode)) {
+                    String mergeBackMode = (remoteAuth && !"master".equals(localRole)) ? "master_push" : "sync";
+                    return mergeWithRemoteState(remoteMerged, mergeBackMode, ip);
                 }
                 res.put("ok", true);
                 res.put("added", resp.optInt("added", 0));
@@ -1065,6 +1305,7 @@ public class LanSyncManager {
                 st.put("deviceName", getDeviceName());
                 st.put("versionCode", versionCode);
                 st.put("versionName", versionName);
+                st.put("syncRole", getSyncRole());
                 sendJson(out, 200, st.toString());
             } else if ("POST".equals(method) && "/api/sync".equals(path)) {
                 byte[] bodyBytes = readFixed(in, Math.min(contentLen, 8 * 1024 * 1024));
@@ -1080,9 +1321,12 @@ public class LanSyncManager {
                 resp.put("updated", merged.optInt("updated", 0));
                 resp.put("deleted", merged.optInt("deleted", 0));
                 resp.put("changed", merged.optBoolean("changed", false));
+                resp.put("metaChanged", merged.optBoolean("metaChanged", false));
+                resp.put("authoritative", merged.optBoolean("authoritative", false));
                 resp.put("merged", merged.optJSONObject("state"));
                 sendJson(out, 200, resp.toString());
-                if (merged.optBoolean("changed", false) && callback != null && merged.optJSONObject("state") != null) {
+                if ((merged.optBoolean("changed", false) || merged.optBoolean("metaChanged", false))
+                    && callback != null && merged.optJSONObject("state") != null) {
                     callback.onStateSyncedFromPeer(merged.optJSONObject("state").toString(), fromName, resp.toString());
                 }
             } else if ("GET".equals(method) && "/api/apk".equals(path)) {
@@ -1259,9 +1503,11 @@ public class LanSyncManager {
         if (id.isEmpty() || deviceId.equals(id)) return false;
         PeerInfo existing = peers.get(id);
         PeerInfo p = existing != null ? existing : new PeerInfo();
+        String rRole = normalizeSyncRole(o.optString("syncRole", "both"));
         boolean changed = existing == null
             || p.versionCode != o.optLong("versionCode", 0)
             || !o.optString("stateHash", "").equals(p.stateHash)
+            || !rRole.equals(p.syncRole)
             || p.channelCount != o.optInt("channelCount", 0);
         p.deviceId = id;
         p.deviceName = o.optString("deviceName", ip);
@@ -1274,6 +1520,7 @@ public class LanSyncManager {
         p.channelCount = o.optInt("channelCount", 0);
         p.latestUpdatedAt = o.optLong("latestUpdatedAt", 0);
         p.stateHash = o.optString("stateHash", "");
+        p.syncRole = rRole;
         p.canServeApk = o.optBoolean("canServeApk", false);
         p.lastSeenAt = System.currentTimeMillis();
         peers.put(id, p);

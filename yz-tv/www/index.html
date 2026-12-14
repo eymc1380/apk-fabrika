@@ -155,12 +155,19 @@
       <div class="cards2">
         <div class="card">
           <h3>📡 Aynı Wi-Fi Cihazlar &amp; Senkronizasyon</h3>
-          <p class="muted small">Aynı Wi-Fi ağına bağlı YZ TV cihazları birbirini otomatik bulur. Tarih-saat bazlı birleştirme ile <b>yeni kayıt eskiyi günceller</b> ve daha yeni APK sürümü olan cihaz diğerini ağdan güncelleyebilir.</p>
+          <p class="muted small">Aynı Wi-Fi ağına bağlı YZ TV cihazları birbirini otomatik bulur. Hem <b>ekleme</b> hem <b>silme tarih-saatleri</b> karşılaştırılarak en yeni işlem korunur; isterseniz tek cihazı <b>Ana Cihaz (Gönderici)</b> yapabilirsiniz.</p>
           <div class="row wrap">
             <input id="syncDeviceName" placeholder="Bu cihazın adı (Örn: Salon TV)" class="grow">
             <button class="ghost" id="btnSaveDeviceName">✏️ Adı Kaydet</button>
           </div>
           <div class="path-box small" id="syncSelfMeta">Cihaz bilgisi hazırlanıyor…</div>
+          <label>Cihaz senkronizasyon rolü
+            <select id="setSyncRole">
+              <option value="both">🔄 Çift Yönlü (Ekleme/Silme Tarih-Saat · Yeni Korunur)</option>
+              <option value="master">👑 Ana Cihaz (Gönderici — Listeyi Bu Cihaz Yönetir)</option>
+              <option value="receiver">📥 Alıcı Cihaz (Ana Cihazdan / Ağdan Alır)</option>
+            </select>
+          </label>
           <label class="check"><input type="checkbox" id="setAutoLanSync"> Aynı Wi-Fi cihazlarıyla kayıtları otomatik senkronize tut</label>
           <div class="row wrap">
             <button class="primary" id="btnLanSyncNow">🔄 Şimdi Güncelle / Senkronize Et</button>

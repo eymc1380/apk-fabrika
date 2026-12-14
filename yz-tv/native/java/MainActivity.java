@@ -239,6 +239,9 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String readFile(String name) {
             try {
+                if ("yztv_state.json".equals(safe(name)) && lanSync != null) {
+                    return lanSync.readRawStateJson();
+                }
                 File f = new File(getFilesDir(), safe(name));
                 if (!f.exists()) return "";
                 FileInputStream in = new FileInputStream(f);
@@ -253,6 +256,9 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean writeFile(String name, String content) {
             try {
+                if ("yztv_state.json".equals(safe(name)) && lanSync != null) {
+                    return lanSync.writeRawStateJson(content);
+                }
                 File tmp = new File(getFilesDir(), safe(name) + ".tmp");
                 FileOutputStream out = new FileOutputStream(tmp, false);
                 out.write((content == null ? "" : content).getBytes(StandardCharsets.UTF_8));
@@ -370,6 +376,12 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String setDeviceName(String name) {
             try { if (lanSync != null) lanSync.setDeviceName(name); } catch (Throwable ignored) { }
+            return getSyncInfo();
+        }
+
+        @JavascriptInterface
+        public String setSyncRole(String role) {
+            try { if (lanSync != null) lanSync.setSyncRole(role); } catch (Throwable ignored) { }
             return getSyncInfo();
         }
 

@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.5.7';
+  const APP_VERSION = '1.5.8';
   const HAS_NATIVE = !!(window.YZNative && typeof window.YZNative.fetchText === 'function');
   const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -41,6 +41,7 @@
     confirmSave: true,
     autoTest: true,
     autoLanSync: true,
+    syncRole: 'both',
     autoTrAudio: true,
     autoTrSub: false,
     ttsSub: false,
@@ -450,7 +451,9 @@
       ch.urls = urls;
       ch.name = String(ch.name || 'Kanal').trim() || 'Kanal';
       ch.id = ch.id || ('ch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
-      ch.updatedAt = ch.updatedAt || ch.addedAt || Date.now();
+      const baseTs = ch.addedAt || ch.updatedAt || Date.now();
+      ch.addedAt = ch.addedAt || baseTs;
+      ch.updatedAt = Math.max(ch.updatedAt || 0, ch.addedAt);
       out.push(ch);
     }
     return out;
@@ -515,6 +518,9 @@
         ? (safeJsonParse(window.YZNative.getSyncInfo()).deviceName || 'Android Cihaz')
         : 'Web Tarayıcı';
     }
+    if (HAS_NATIVE && window.YZNative.setSyncRole) {
+      try { window.YZNative.setSyncRole(state.settings.syncRole || 'both'); } catch { /* yoksay */ }
+    }
     if (HAS_NATIVE) {
       const rawCache = window.YZNative.readFile('yztv_cache.json');
       if (rawCache) {
@@ -556,15 +562,58 @@
     return u ? ('u:' + u) : ('i:' + (ch?.id || ''));
   }
 
+  function tombCanonicalKey(t) {
+    if (!t) return '';
+    const nk = (t.nameKey || '').trim();
+    if (nk) return 'n:' + nk;
+    const uk = (t.urlKey || '').trim();
+    if (uk) return 'u:' + uk;
+    const id = (t.id || '').trim();
+    return id ? ('i:' + id) : '';
+  }
+
   function recordTombstone(ch) {
     if (!ch) return;
-    const now = Date.now();
     const nk = syncNameKey(ch.name || '');
-    const key = nk || ch.id || '';
-    if (!key) return;
+    const uk = (ch.urls?.[0]?.url || '').trim();
+    const id = (ch.id || '').trim();
+    const ck = nk ? ('n:' + nk) : (uk ? ('u:' + uk) : (id ? ('i:' + id) : ''));
+    if (!ck) return;
+    const chAdded = Number(ch.addedAt || ch.updatedAt || 0);
+    const now = Math.max(Date.now(), chAdded + 1);
     const cutoff = now - 90 * 24 * 3600 * 1000;
-    state.tombstones = (state.tombstones || []).filter(t => (t.deletedAt || 0) >= cutoff && (t.nameKey || t.id) !== key);
-    state.tombstones.push({ id: ch.id || '', nameKey: nk, deletedAt: now });
+    state.tombstones = (state.tombstones || []).filter(t => (t.deletedAt || 0) >= cutoff && tombCanonicalKey(t) !== ck);
+    state.tombstones.push({ id, nameKey: nk, urlKey: uk, deletedAt: now });
+  }
+
+  function clearTombstonesForChannel(info = {}) {
+    const nk = syncNameKey(info.name || info.n || '');
+    const id = (info.id || '').trim();
+    const urlSet = new Set();
+    if (info.url) urlSet.add(String(info.url).trim());
+    if (info.u) urlSet.add(String(info.u).trim());
+    if (Array.isArray(info.urls)) {
+      for (const u of info.urls) {
+        const raw = typeof u === 'string' ? u : u?.url;
+        if (raw) urlSet.add(String(raw).trim());
+      }
+    }
+    let maxTombTs = 0;
+    const kept = [];
+    for (const t of (state.tombstones || [])) {
+      if (!t) continue;
+      const tnk = (t.nameKey || '').trim();
+      const tid = (t.id || '').trim();
+      const tuk = (t.urlKey || '').trim();
+      const hit = (nk && tnk === nk) || (id && tid === id) || (tuk && urlSet.has(tuk));
+      if (hit) {
+        maxTombTs = Math.max(maxTombTs, Number(t.deletedAt || 0));
+      } else {
+        kept.push(t);
+      }
+    }
+    if (maxTombTs > 0) state.tombstones = kept;
+    return maxTombTs;
   }
 
   function mergeUrlArrays(a = [], b = []) {
@@ -582,45 +631,114 @@
     return [...map.values()].sort((x, y) => (y.ok === true ? 1 : 0) - (x.ok === true ? 1 : 0));
   }
 
+  function computeTombstonesSigJS(arr) {
+    if (!Array.isArray(arr) || !arr.length) return '';
+    return arr.filter(Boolean).map(t => `${tombCanonicalKey(t)}:${t.deletedAt || 0}`).sort().join('|');
+  }
+
   function mergeChannelSnapshots(remoteObj, mode = 'sync') {
     if (!remoteObj || typeof remoteObj !== 'object') {
       return { ok: false, added: 0, updated: 0, deleted: 0, changed: false };
+    }
+    const localRole = state.settings.syncRole || 'both';
+    if (localRole === 'master' && mode !== 'replace') {
+      return { ok: true, added: 0, updated: 0, deleted: 0, changed: false };
     }
     const remCh = Array.isArray(remoteObj.channels) ? remoteObj.channels : [];
     const remTombs = Array.isArray(remoteObj.tombstones) ? remoteObj.tombstones : [];
     const remSrc = Array.isArray(remoteObj.sources) ? remoteObj.sources : [];
 
-    if (mode === 'replace') {
-      state.channels = sanitizeChannelsList(remCh.map(c => ({ ...c, updatedAt: c.updatedAt || c.addedAt || Date.now() })));
+    if (mode === 'replace' || mode === 'master_push') {
+      const oldKeys = new Set(state.channels.map(syncChannelKey));
+      const newKeys = new Set(remCh.map(syncChannelKey));
+      let added = 0; let deleted = 0;
+      newKeys.forEach(k => { if (!oldKeys.has(k)) added++; });
+      oldKeys.forEach(k => { if (!newKeys.has(k)) deleted++; });
+      state.channels = sanitizeChannelsList(remCh.map(c => ({ ...c, addedAt: c.addedAt || c.updatedAt || Date.now(), updatedAt: c.updatedAt || c.addedAt || Date.now() })));
       state.tombstones = remTombs;
+      if (state.lastChannelId && !state.channels.some(c => c.id === state.lastChannelId)) state.lastChannelId = '';
       if (remSrc.length) {
         const urls = new Set(state.sources.map(s => s.url));
         remSrc.forEach(s => { if (s?.url && !urls.has(s.url)) state.sources.push(s); });
       }
       state.lastSyncAt = Date.now();
       saveState({ skipLan: true });
-      renderChannels(); renderSources();
-      return { ok: true, added: state.channels.length, updated: 0, deleted: 0, changed: true };
+      renderChannels(); renderSources(); renderSearchResults();
+      return { ok: true, added, updated: 0, deleted, changed: true };
     }
 
-    const tombMap = new Map();
-    const putTomb = (t) => {
+    const now = Date.now();
+    const cutoff = now - 90 * 24 * 3600 * 1000;
+    const beforeTombSig = computeTombstonesSigJS(state.tombstones || []);
+
+    const canonTombs = new Map();
+    const collectTomb = (t) => {
       if (!t) return;
-      const k = t.nameKey || t.id;
-      if (!k) return;
-      const prev = tombMap.get(k);
-      if (!prev || (t.deletedAt || 0) > (prev.deletedAt || 0)) tombMap.set(k, t);
+      const delAt = Number(t.deletedAt || 0);
+      if (delAt < cutoff) return;
+      const ck = tombCanonicalKey(t);
+      if (!ck) return;
+      const prev = canonTombs.get(ck);
+      if (!prev) {
+        canonTombs.set(ck, { ...t });
+      } else if (delAt > (prev.deletedAt || 0)) {
+        canonTombs.set(ck, {
+          ...t,
+          id: t.id || prev.id || '',
+          nameKey: t.nameKey || prev.nameKey || '',
+          urlKey: t.urlKey || prev.urlKey || ''
+        });
+      } else {
+        if (!prev.id && t.id) prev.id = t.id;
+        if (!prev.nameKey && t.nameKey) prev.nameKey = t.nameKey;
+        if (!prev.urlKey && t.urlKey) prev.urlKey = t.urlKey;
+      }
     };
-    (state.tombstones || []).forEach(putTomb);
-    remTombs.forEach(putTomb);
+    (state.tombstones || []).forEach(collectTomb);
+    remTombs.forEach(collectTomb);
+
+    const tombLookup = new Map();
+    const putLookup = (lk, t) => {
+      if (!lk || !t) return;
+      const prev = tombLookup.get(lk);
+      if (!prev || (t.deletedAt || 0) > (prev.deletedAt || 0)) tombLookup.set(lk, t);
+    };
+    for (const t of canonTombs.values()) {
+      const nk = (t.nameKey || '').trim();
+      const id = (t.id || '').trim();
+      const uk = (t.urlKey || '').trim();
+      if (nk) putLookup('n:' + nk, t);
+      if (id) putLookup('i:' + id, t);
+      if (uk) putLookup('u:' + uk, t);
+    }
+
+    const supersededTombs = new Set();
+    const getChAddedAt = (ch) => Number(ch.addedAt || 0) > 0 ? Number(ch.addedAt) : Number(ch.updatedAt || 0);
 
     const isDeleted = (ch) => {
-      const cu = Math.max(ch.updatedAt || 0, ch.addedAt || 0);
+      if (!tombLookup.size) return false;
+      const chAdded = getChAddedAt(ch);
+      const matches = [];
+      let maxDel = 0;
+      const checkLk = (lk) => {
+        const t = lk ? tombLookup.get(lk) : null;
+        if (t) {
+          matches.push(t);
+          if ((t.deletedAt || 0) > maxDel) maxDel = t.deletedAt || 0;
+        }
+      };
+      checkLk(syncChannelKey(ch));
       const nk = syncNameKey(ch.name || '');
-      const t1 = nk ? tombMap.get(nk) : null;
-      if (t1 && (t1.deletedAt || 0) > cu) return true;
-      const t2 = ch.id ? tombMap.get(ch.id) : null;
-      if (t2 && (t2.deletedAt || 0) > cu) return true;
+      if (nk) checkLk('n:' + nk);
+      if (ch.id) checkLk('i:' + ch.id);
+      if (Array.isArray(ch.urls)) {
+        for (const u of ch.urls) {
+          if (u?.url) checkLk('u:' + u.url.trim());
+        }
+      }
+      if (!matches.length) return false;
+      if (maxDel > chAdded) return true;
+      matches.forEach(m => supersededTombs.add(m));
       return false;
     };
 
@@ -628,48 +746,58 @@
     let added = 0; let updated = 0; let deleted = 0;
     for (const lc of state.channels) {
       if (isDeleted(lc)) { deleted++; continue; }
+      const lcAdded = getChAddedAt(lc) || now;
+      if (!lc.addedAt) lc.addedAt = lcAdded;
       byKey.set(syncChannelKey(lc), lc);
     }
     for (const rc of remCh) {
       if (isDeleted(rc)) continue;
       const key = syncChannelKey(rc);
+      const rcAdded = getChAddedAt(rc) || now;
       const lc = byKey.get(key);
       if (!lc) {
-        byKey.set(key, { ...rc, updatedAt: rc.updatedAt || rc.addedAt || Date.now() });
+        byKey.set(key, { ...rc, addedAt: rcAdded, updatedAt: Math.max(rc.updatedAt || 0, rcAdded) });
         added++;
       } else {
-        const lu = Math.max(lc.updatedAt || 0, lc.addedAt || 0);
-        const ru = Math.max(rc.updatedAt || 0, rc.addedAt || 0);
+        const lcAdded = getChAddedAt(lc);
+        const mergedAdded = Math.max(lcAdded, rcAdded);
+        const lu = Math.max(lc.updatedAt || 0, lcAdded);
+        const ru = Math.max(rc.updatedAt || 0, rcAdded);
         const newer = ru >= lu ? rc : lc;
         const older = ru >= lu ? lc : rc;
         const merged = {
           ...newer,
           urls: mergeUrlArrays(newer.urls, older.urls),
           logo: newer.logo || older.logo || '',
-          updatedAt: Math.max(lu, ru)
+          addedAt: mergedAdded,
+          updatedAt: Math.max(lu, ru, mergedAdded)
         };
         byKey.set(key, merged);
-        if (ru > lu) updated++;
+        if (ru > lu || rcAdded > lcAdded) updated++;
       }
     }
 
-    const cutoff = Date.now() - 90 * 24 * 3600 * 1000;
-    const nextTombs = [...tombMap.values()].filter(t => (t.deletedAt || 0) >= cutoff);
+    const nextTombs = [...canonTombs.values()].filter(t => !supersededTombs.has(t) && (t.deletedAt || 0) >= cutoff);
+    const afterTombSig = computeTombstonesSigJS(nextTombs);
+    const tombChanged = beforeTombSig !== afterTombSig;
     let srcChanged = false;
     if (remSrc.length) {
       const urls = new Set(state.sources.map(s => s.url));
       remSrc.forEach(s => { if (s?.url && !urls.has(s.url)) { state.sources.push(s); srcChanged = true; } });
     }
 
-    const changed = added > 0 || updated > 0 || deleted > 0 || srcChanged;
-    if (changed) {
+    const chChanged = added > 0 || updated > 0 || deleted > 0 || srcChanged;
+    if (chChanged || tombChanged) {
       state.channels = sanitizeChannelsList([...byKey.values()]);
       state.tombstones = nextTombs;
-      state.lastSyncAt = Date.now();
+      if (state.lastChannelId && !state.channels.some(c => c.id === state.lastChannelId)) state.lastChannelId = '';
+      state.lastSyncAt = now;
       saveState({ skipLan: true });
-      renderChannels(); renderSources();
+      if (chChanged) {
+        renderChannels(); renderSources(); renderSearchResults();
+      }
     }
-    return { ok: true, added, updated, deleted, changed };
+    return { ok: true, added, updated, deleted, changed: chChanged, metaChanged: tombChanged };
   }
 
   let folderTimer = null;
@@ -683,7 +811,7 @@
       clearTimeout(folderTimer);
       folderTimer = setTimeout(() => saveFolderSnapshot(true), 600);
     }
-    if (!opts.skipLan && HAS_NATIVE && state.settings.autoLanSync && lanPeers.length) {
+    if (!opts.skipLan && HAS_NATIVE && state.settings.autoLanSync && lanPeers.length && (state.settings.syncRole || 'both') !== 'receiver') {
       clearTimeout(lanPushTimer);
       lanPushTimer = setTimeout(() => { syncAllPeersQuiet().catch(() => {}); }, 1200);
     }
@@ -1364,14 +1492,19 @@
           existing.engine = candEngine;
         }
         if (!existing.urls.some(u => u.url === cand.u)) {
+          const maxTombTs = clearTombstonesForChannel({ id: existing.id, name: cand.n, urls: [cand.u] });
+          const addTs = Math.max(now, maxTombTs + 1);
           const uo = makeUrlObj(cand);
           if (uo.ok === true) existing.urls.unshift(uo);
           else existing.urls.push(uo);
-          existing.updatedAt = now;
+          existing.addedAt = Math.max(existing.addedAt || 0, addTs);
+          existing.updatedAt = Math.max(existing.updatedAt || 0, addTs);
           byUrl.set(cand.u, existing);
           added++;
         }
       } else {
+        const maxTombTs = clearTombstonesForChannel({ name: cand.n, urls: [cand.u] });
+        const addTs = Math.max(now, maxTombTs + 1);
         const created = {
           id: 'ch_' + now + '_' + idx + '_' + Math.random().toString(36).slice(2, 5),
           name: prettyChannelInfo(cand.n).title,
@@ -1380,8 +1513,8 @@
           engine: candEngine || 'auto',
           urls: [makeUrlObj(cand)],
           favorite: false,
-          addedAt: now,
-          updatedAt: now,
+          addedAt: addTs,
+          updatedAt: addTs,
           source: cand.sn || 'Manuel'
         };
         toInsert.push(created);
@@ -1414,6 +1547,9 @@
     );
     let addedUrl = false;
     const now = Date.now();
+    const allUrls = [cand, ...extraBackups].map(x => x?.u).filter(Boolean);
+    const maxTombTs = clearTombstonesForChannel({ id: existing?.id, name: cand.n, urls: allUrls });
+    const addTs = Math.max(now, maxTombTs + 1);
     const candEngine = cand.probe?.engine || suggestEngineFromProbe(detectStreamKind(cand.u), !HAS_NATIVE, !!(cand.ua || cand.ref));
 
     if (existing) {
@@ -1429,7 +1565,12 @@
           addedUrl = true;
         }
       }
-      if (addedUrl || cand.probe?.ok === true) existing.updatedAt = now;
+      if (addedUrl) {
+        existing.addedAt = Math.max(existing.addedAt || 0, addTs);
+        existing.updatedAt = Math.max(existing.updatedAt || 0, addTs);
+      } else if (cand.probe?.ok === true) {
+        existing.updatedAt = Math.max(existing.updatedAt || 0, now);
+      }
     } else {
       const urls = [makeUrlObj(cand)];
       for (const b of extraBackups) {
@@ -1443,8 +1584,8 @@
         engine: candEngine || 'auto',
         urls,
         favorite: false,
-        addedAt: now,
-        updatedAt: now,
+        addedAt: addTs,
+        updatedAt: addTs,
         source: cand.sn || 'Manuel'
       };
       state.channels.unshift(existing);
@@ -2530,9 +2671,8 @@
       toast(foundOk ? `✔ Seçilen motor: ${ENGINE_SHORT[ch.engine] || 'Otomatik'}` : '✖ Yayın doğrulanamadı');
     };
     $('#mDelete').onclick = () => {
-      recordTombstone(ch);
-      state.channels = state.channels.filter(c => c.id !== id);
-      saveState(); renderChannels(); renderSearchResults(); modal.hidden = true; toast('Kanal silindi');
+      deleteChannelById(id, 'Kanal silindi');
+      modal.hidden = true;
     };
     $('#mRename').onclick = () => {
       box.innerHTML = `
@@ -2751,6 +2891,7 @@
     if ($('#setConfirmSave')) $('#setConfirmSave').checked = state.settings.confirmSave !== false;
     $('#setAutoTest').checked = !!state.settings.autoTest;
     $('#setAutoLanSync').checked = state.settings.autoLanSync !== false;
+    if ($('#setSyncRole')) $('#setSyncRole').value = state.settings.syncRole || 'both';
     $('#setAutoTrAudio').checked = state.settings.autoTrAudio !== false;
     $('#setAutoTrSub').checked = !!state.settings.autoTrSub;
     $('#setTtsSub').checked = !!state.settings.ttsSub;
@@ -3394,6 +3535,7 @@
       state.settings.confirmSave = $('#setConfirmSave') ? $('#setConfirmSave').checked : true;
       state.settings.autoTest = $('#setAutoTest').checked;
       state.settings.autoLanSync = $('#setAutoLanSync').checked;
+      if ($('#setSyncRole')) state.settings.syncRole = $('#setSyncRole').value || 'both';
       state.settings.autoTrAudio = $('#setAutoTrAudio').checked;
       state.settings.autoTrSub = $('#setAutoTrSub').checked;
       state.settings.ttsSub = $('#setTtsSub').checked;
@@ -3405,12 +3547,26 @@
       $('#ttsRateLabel').textContent = state.settings.ttsRate.toFixed(2) + 'x';
       state.settings.testCount = Math.max(3, Math.min(100, Number($('#setTestCount').value) || 30));
       applyTvModeClass();
+      if (HAS_NATIVE && window.YZNative.setSyncRole) {
+        try { window.YZNative.setSyncRole(state.settings.syncRole || 'both'); } catch { /* yoksay */ }
+      }
       saveState();
       renderAiStatus();
     };
     ['#setKey', '#setModel', '#setCountry', '#setTestCount'].forEach(id => $(id).onchange = saveSettingsFromUi);
     ['#setTvMode', '#setEngine', '#setAutoSaveMode', '#setAutoSave', '#setConfirmSave', '#setAutoTest', '#setAutoLanSync', '#setAutoTrAudio', '#setAutoTrSub',
       '#setTtsSub', '#setTtsEngine', '#setGeminiVoice', '#setAndroidTtsVoice'].forEach(id => { if ($(id)) $(id).onchange = saveSettingsFromUi; });
+    if ($('#setSyncRole')) {
+      $('#setSyncRole').onchange = () => {
+        saveSettingsFromUi();
+        refreshSyncPage();
+        const role = state.settings.syncRole || 'both';
+        const txt = role === 'master'
+          ? '👑 Bu cihaz Ana Gönderici oldu (kendi listesini diğerlerine gönderir)'
+          : (role === 'receiver' ? '📥 Bu cihaz Alıcı oldu (ana cihazdan / ağdan alır)' : '🔄 Çift yönlü tarih-saat senkronizasyonu aktif');
+        toast(txt);
+      };
+    }
     $('#setTtsRate').oninput = saveSettingsFromUi;
     $('#setAndroidTtsPkg').onchange = () => {
       saveSettingsFromUi();
@@ -3751,9 +3907,14 @@
       if (manual && $('#lanSyncStatus')) $('#lanSyncStatus').textContent = 'Ağda senkronize edilecek başka YZ TV cihazı bulunamadı.';
       return;
     }
+    const localRole = state.settings.syncRole || 'both';
+    const ordered = [...lanPeers].sort((a, b) => ((b.syncRole === 'master' ? 1 : 0) - (a.syncRole === 'master' ? 1 : 0)));
     let totalAdd = 0; let totalUpd = 0; let totalDel = 0; let synced = 0;
-    for (const p of lanPeers) {
-      const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, 'sync');
+    for (const p of ordered) {
+      let mode = 'sync';
+      if (localRole === 'master') mode = 'master_push';
+      else if (localRole === 'receiver' || p.syncRole === 'master') mode = 'pull';
+      const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, mode);
       if (r.ok) {
         synced++;
         totalAdd += r.added || 0;
@@ -3777,6 +3938,7 @@
       el.innerHTML = `<div class="muted small">Henüz aynı Wi-Fi ağında başka YZ TV cihazı görünmedi. Diğer cihazda da YZ TV açık olmalı.</div>`;
       return;
     }
+    const localRole = state.settings.syncRole || 'both';
     el.innerHTML = lanPeers.map((p, idx) => `
       <div class="peer-card">
         <div class="peer-head">
@@ -3784,12 +3946,13 @@
             <b>${esc(p.deviceName || p.ip)}</b>
             ${p.isTv ? '<span class="badge hd">📺 TV</span>' : '<span class="badge">📱 Mobil</span>'}
             <span class="badge">v${esc(p.versionName || '?')}</span>
+            ${p.syncRole === 'master' ? '<span class="badge ai">👑 Ana Cihaz</span>' : (p.syncRole === 'receiver' ? '<span class="badge">📥 Alıcı</span>' : '')}
             ${p.isNewerApk ? '<span class="badge ai">🚀 Yeni Sürüm</span>' : ''}
           </div>
           <span class="muted small">${esc(p.ip)} · ${p.channelCount || 0} kanal</span>
         </div>
         <div class="row wrap" style="margin:0">
-          <button class="primary" data-peer-sync="${idx}">🔄 Senkronize Et (Yeni→Eski)</button>
+          <button class="primary" data-peer-sync="${idx}">${localRole === 'master' ? '👑 Ana Listeyi Gönder' : (localRole === 'receiver' ? '📥 Güncellemeyi Al' : '🔄 Senkronize Et (Tarih/Saat)')}</button>
           <button class="ghost" data-peer-push="${idx}">📤 Tümünü Gönder</button>
           <button class="ghost" data-peer-pull="${idx}">📥 Cihazdan Al</button>
           ${p.canServeApk ? `<button class="${p.isNewerApk ? 'primary' : 'ghost'}" data-peer-apk="${idx}">🚀 APK Güncelle (v${esc(p.versionName || '?')})</button>` : ''}
@@ -3799,10 +3962,12 @@
     el.querySelectorAll('[data-peer-sync]').forEach(b => {
       b.onclick = async () => {
         const p = lanPeers[Number(b.dataset.peerSync)];
-        $('#lanSyncStatus').textContent = `${p.deviceName} ile birleştiriliyor…`;
-        const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, 'sync');
+        const role = state.settings.syncRole || 'both';
+        const mode = role === 'master' ? 'master_push' : ((role === 'receiver' || p.syncRole === 'master') ? 'pull' : 'sync');
+        $('#lanSyncStatus').textContent = `${p.deviceName} ile senkronize ediliyor…`;
+        const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, mode);
         window.onYZResumeSync?.();
-        const msg = r.ok ? `✔ ${p.deviceName} ile senkron: +${r.added || 0} yeni, ${r.updated || 0} güncel` : ('✖ ' + (r.error || 'Hata'));
+        const msg = r.ok ? `✔ ${p.deviceName}: +${r.added || 0} yeni, ${r.updated || 0} güncel, ${r.deleted || 0} silindi` : ('✖ ' + (r.error || 'Hata'));
         $('#lanSyncStatus').textContent = msg;
         toast(msg);
       };
@@ -3823,7 +3988,7 @@
         $('#lanSyncStatus').textContent = `${p.deviceName} cihazından alınıyor…`;
         const r = await nativeCall('syncPeer', p.ip, p.httpPort || 47892, 'pull');
         window.onYZResumeSync?.();
-        const msg = r.ok ? `✔ ${p.deviceName} cihazından alındı (+${r.added || 0} yeni, ${r.updated || 0} güncel)` : ('✖ ' + (r.error || 'Hata'));
+        const msg = r.ok ? `✔ ${p.deviceName}: +${r.added || 0} yeni, ${r.updated || 0} güncel, ${r.deleted || 0} silindi` : ('✖ ' + (r.error || 'Hata'));
         $('#lanSyncStatus').textContent = msg;
         toast(msg);
       };
@@ -3889,7 +4054,7 @@
           return toast(`✔ ${items.length} kanal eklendi`);
         }
         const r = mergeChannelSnapshots(safeJsonParse(txt), 'sync');
-        toast(`✔ Birleştirildi (+${r.added} yeni, ${r.updated} güncel)`);
+        toast(`✔ Birleştirildi (+${r.added} yeni, ${r.updated} güncel${r.deleted ? `, ${r.deleted} silindi` : ''})`);
       };
     });
     listEl.querySelectorAll('[data-bk-restore]').forEach(b => {
@@ -3922,9 +4087,12 @@
       : { deviceName: state.deviceName || 'Web Tarayıcı', ip: 'Tarayıcı', httpPort: '-', versionName: APP_VERSION, versionCode: 1, channelCount: state.channels.length };
     if (info.deviceName && !state.deviceName) state.deviceName = info.deviceName;
     if ($('#syncDeviceName')) $('#syncDeviceName').value = state.deviceName || info.deviceName || '';
+    const role = state.settings.syncRole || info.syncRole || 'both';
+    if ($('#setSyncRole')) $('#setSyncRole').value = role;
+    const roleLabel = role === 'master' ? '👑 Ana Gönderici' : (role === 'receiver' ? '📥 Alıcı' : '🔄 Çift Yönlü');
     const lastTxt = state.lastSyncAt ? new Date(state.lastSyncAt).toLocaleString('tr-TR') : 'Henüz yapılmadı';
     if ($('#syncSelfMeta')) {
-      $('#syncSelfMeta').innerHTML = `<b>Cihaz:</b> ${esc(state.deviceName || info.deviceName || 'YZ TV')} · <b>IP:</b> ${esc(info.ip || 'Wi-Fi bekleniyor')}:${esc(info.httpPort || 47892)} · <b>Sürüm:</b> v${esc(info.versionName || APP_VERSION)} · <b>${state.channels.length} kanal</b> · <b>Son senkron:</b> ${esc(lastTxt)}`;
+      $('#syncSelfMeta').innerHTML = `<b>Cihaz:</b> ${esc(state.deviceName || info.deviceName || 'YZ TV')} · <b>Rol:</b> ${roleLabel} · <b>IP:</b> ${esc(info.ip || 'Wi-Fi bekleniyor')}:${esc(info.httpPort || 47892)} · <b>Sürüm:</b> v${esc(info.versionName || APP_VERSION)} · <b>${state.channels.length} kanal</b> · <b>Son senkron:</b> ${esc(lastTxt)}`;
     }
     if (HAS_NATIVE && window.YZNative.getPeers) {
       lanPeers = safeJsonParse(window.YZNative.getPeers(), lanPeers);
@@ -3941,11 +4109,14 @@
       if (Array.isArray(merged.channels)) state.channels = sanitizeChannelsList(merged.channels);
       if (Array.isArray(merged.tombstones)) state.tombstones = merged.tombstones;
       if (Array.isArray(merged.sources) && merged.sources.length) state.sources = merged.sources;
+      if (state.lastChannelId && !state.channels.some(c => c.id === state.lastChannelId)) state.lastChannelId = '';
       state.lastSyncAt = merged.lastSyncAt || Date.now();
-      saveState({ skipBackup: true, skipLan: true });
-      renderChannels(); renderSources();
+      try { localStorage.setItem('yztv_state_v1', JSON.stringify(state)); } catch { /* yoksay */ }
+      renderChannels(); renderSources(); renderSearchResults();
       if ($('#page-sync')?.classList.contains('active')) refreshSyncPage();
-      toast(`🔄 ${peerName} ile senkron: +${stats.added || 0} yeni, ${stats.updated || 0} güncel`);
+      if (stats.added || stats.updated || stats.deleted) {
+        toast(`🔄 ${peerName} ile senkron: +${stats.added || 0} yeni, ${stats.updated || 0} güncel, ${stats.deleted || 0} silindi`);
+      }
     } catch { /* yoksay */ }
   };
 
@@ -3969,9 +4140,10 @@
         state.channels = sanitizeChannelsList(disk.channels);
         if (Array.isArray(disk.tombstones)) state.tombstones = disk.tombstones;
         if (Array.isArray(disk.sources) && disk.sources.length) state.sources = disk.sources;
+        if (state.lastChannelId && !state.channels.some(c => c.id === state.lastChannelId)) state.lastChannelId = '';
         state.lastSyncAt = disk.lastSyncAt;
-        saveState({ skipBackup: true, skipLan: true });
-        renderChannels(); renderSources();
+        try { localStorage.setItem('yztv_state_v1', JSON.stringify(state)); } catch { /* yoksay */ }
+        renderChannels(); renderSources(); renderSearchResults();
       }
     }
     if (window.YZNative.getPeers) {
