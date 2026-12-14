@@ -41,6 +41,21 @@ public class LockScreenActivity extends AppCompatActivity {
     public static final String MODE_APP_LOCK = "app_lock";
     public static final String MODE_TAMPER_GATE = "tamper_gate";
 
+    private static volatile boolean activityVisible = false;
+    private static volatile long whitelistedGraceUntilMs = 0L;
+
+    public static boolean isCurrentlyVisible() {
+        return activityVisible;
+    }
+
+    public static boolean isInWhitelistedGrace() {
+        return System.currentTimeMillis() < whitelistedGraceUntilMs;
+    }
+
+    public static void clearWhitelistedGrace() {
+        whitelistedGraceUntilMs = 0L;
+    }
+
     private GuardianState state;
     private String mode = MODE_SCREEN_LOCK;
     private String lockedPkg = "";
@@ -101,6 +116,21 @@ public class LockScreenActivity extends AppCompatActivity {
         registerDynamicReceiver();
         refreshUiTick();
         handler.post(timerTask);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        activityVisible = true;
+        clearWhitelistedGrace();
+        GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+        if (svc != null) svc.hideOverlayShieldFromUi();
+    }
+
+    @Override
+    protected void onPause() {
+        activityVisible = false;
+        super.onPause();
     }
 
     @Override
@@ -287,15 +317,18 @@ public class LockScreenActivity extends AppCompatActivity {
             if (pkg.contains("dialer")) continue; // Acil Arama butonu zaten üstte
             try {
                 Intent launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch == null) launch = pm.getLeanbackLaunchIntentForPackage(pkg);
                 if (launch == null) continue;
+                final Intent finalLaunch = launch;
                 CharSequence lbl = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
                 Button b = makeButton("Muaf Aç: " + lbl, "#0c4a6e", Color.WHITE);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                 lp.topMargin = dp(8);
                 b.setOnClickListener(v -> {
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try { startActivity(launch); } catch (Exception ignored) { }
+                    whitelistedGraceUntilMs = System.currentTimeMillis() + 90_000L;
+                    finalLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try { startActivity(finalLaunch); } catch (Exception ignored) { }
                 });
                 whitelistContainer.addView(b, lp);
             } catch (Exception ignored) { }
@@ -501,6 +534,7 @@ public class LockScreenActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        activityVisible = false;
         handler.removeCallbacks(timerTask);
         try { unregisterReceiver(stateReceiver); } catch (Exception ignored) { }
         super.onDestroy();

@@ -251,6 +251,10 @@
         </div>
 
         <div id="selectedTargetStatus" class="status-grid"></div>
+        <div id="targetMissingPermsBar" class="alert alert-warn hidden" style="margin-top:10px">
+          <div id="targetMissingPermsText" class="small"></div>
+          <button id="btnGoRemoteAdb" type="button" class="btn btn-primary btn-sm" style="margin-top:8px">⚡ Telefondan (Wi-Fi ADB) İzin Ver</button>
+        </div>
       </section>
 
       <!-- Sekmeler -->
@@ -339,7 +343,11 @@
       <section id="tab-apps" class="tab-panel hidden">
         <div class="card">
           <div class="row-between">
-            <h3>Uygulama Şifre &amp; Muaf (Beyaz Liste)</h3>
+            <div>
+              <h3>Uygulama Şifre &amp; Muaf (Beyaz Liste)</h3>
+              <div id="targetAppsMeta" class="muted small">Hedef cihaz seçilmedi</div>
+            </div>
+            <button id="btnFetchTargetApps" type="button" class="btn btn-ghost btn-sm">🔄 Uygulamaları Çek</button>
           </div>
           <div class="btn-row">
             <button id="btnUnlockAllAppsPerm" class="btn btn-primary flex-1">🔓 Tüm Şifreleri Tek Tuşla Çöz</button>
@@ -471,6 +479,18 @@
             ⚡ Tüm İzinleri ve Silme Korumasını Telefondan Aktifleştir
           </button>
           <div id="adbProvisionResult" class="log-list" style="margin-top:8px"></div>
+
+          <div class="subcard">
+            <strong>Bilgisayardan (USB veya Ağ ADB) Tek Seferlik Komutlar</strong>
+            <p class="muted small">TV 5555 portunu ağa açmıyorsa PC'den USB ile <code>adb tcpip 5555</code> veya doğrudan şu komutları çalıştırın:</p>
+            <div id="pcAdbCmdBox" class="code-box">adb shell dpm set-device-owner com.erhan.ailemguvende/.GuardianAdminReceiver
+adb shell settings put secure enabled_accessibility_services com.erhan.ailemguvende/.GuardianAccessibilityService
+adb shell settings put secure accessibility_enabled 1
+adb shell appops set com.erhan.ailemguvende SYSTEM_ALERT_WINDOW allow
+adb shell appops set com.erhan.ailemguvende GET_USAGE_STATS allow
+adb shell dumpsys deviceidle whitelist +com.erhan.ailemguvende</div>
+            <button id="btnCopyPcAdb" type="button" class="btn btn-ghost btn-sm" style="margin-top:8px">PC ADB Komutlarını Kopyala</button>
+          </div>
         </div>
 
         <div class="card">

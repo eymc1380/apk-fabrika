@@ -43,7 +43,7 @@ public class AdbWifiClient {
     private static final int AUTH_RSAPUBLICKEY = 3;
 
     private static final int ADB_VERSION = 0x01000000;
-    private static final int MAX_PAYLOAD = 256 * 1024;
+    private static final int MAX_PAYLOAD = 4096;
 
     // RFC 3447 SHA-1 DigestInfo ASN.1 DER ön eki (20 byte token için)
     private static final byte[] SHA1_DIGEST_INFO_PREFIX = new byte[]{
@@ -139,14 +139,19 @@ public class AdbWifiClient {
             String rNotif = runShell(in, out, localStreamId++, "pm grant " + pkgName + " android.permission.POST_NOTIFICATIONS");
             steps.put("Bildirim İzni: " + cleanOut(rNotif, "Tamam"));
 
-            // Erişilebilirlik servisini mevcut servisleri bozmadan ekle
+            // Erişilebilirlik servisini mevcut servisleri bozmadan Java içinde birleştirerek yaz
             String comp = pkgName + "/.GuardianAccessibilityService";
-            String accCmd = "CUR=$(settings get secure enabled_accessibility_services); "
-                    + "case \":$CUR:\" in *:\"" + comp + "\":*) ;; *) "
-                    + "if [ -z \"$CUR\" ] || [ \"$CUR\" = \"null\" ]; then NEW=\"" + comp + "\"; else NEW=\"$CUR:" + comp + "\"; fi; "
-                    + "settings put secure enabled_accessibility_services \"$NEW\"; "
-                    + "esac; settings put secure accessibility_enabled 1";
-            String rAcc = runShell(in, out, localStreamId++, accCmd);
+            String curAcc = runShell(in, out, localStreamId++, "settings get secure enabled_accessibility_services").trim();
+            String nextAcc;
+            if (curAcc.isEmpty() || "null".equalsIgnoreCase(curAcc)) {
+                nextAcc = comp;
+            } else if (curAcc.contains(comp)) {
+                nextAcc = curAcc;
+            } else {
+                nextAcc = curAcc + ":" + comp;
+            }
+            String rAcc = runShell(in, out, localStreamId++,
+                    "settings put secure enabled_accessibility_services '" + nextAcc.replace("'", "") + "' && settings put secure accessibility_enabled 1");
             steps.put("Erişilebilirlik Servisi: " + cleanOut(rAcc, "Aktif edildi"));
 
             // Önce Device Owner dene (silinmezlik + sessiz OTA); hesap varsa Device Admin aktif et
@@ -159,18 +164,31 @@ public class AdbWifiClient {
                 String rAdmin = runShell(in, out, localStreamId++, "dpm set-active-admin " + adminComp);
                 boolean adminOk = rAdmin.toLowerCase().contains("success");
                 if (adminOk) {
-                    steps.put("Cihaz Yöneticisi (Device Admin): BAŞARILI! (Not: Device Owner için TV'de açık Google hesapları geçici kaldırılmalıdır: " + rOwner.trim() + ")");
+                    steps.put("Cihaz Yöneticisi (Device Admin): BAŞARILI! (Device Owner için TV'de açık Google hesapları geçici kaldırılmalıdır: " + rOwner.trim() + ")");
                 } else {
                     steps.put("Cihaz Yöneticisi / Owner: " + rOwner.trim() + " | " + rAdmin.trim());
                 }
             }
 
-            // Durum yenileme için ana aktivite / servis uyandır
-            runShell(in, out, localStreamId++, "am startservice -n " + pkgName + "/.GuardianForegroundService");
+            // Durum yenileme için servisi uyandır
+            runShell(in, out, localStreamId++,
+                    "am start-foreground-service -n " + pkgName + "/.GuardianForegroundService || am startservice -n " + pkgName + "/.GuardianForegroundService");
 
             res.put("ok", true);
             res.put("deviceOwnerGranted", ownerOk);
             res.put("steps", steps);
+        } catch (java.net.ConnectException ce) {
+            try {
+                res.put("ok", false);
+                res.put("error", "TV'nin 5555 portu kapalı (Bağlantı reddedildi). Eski Android TV kutularında 'USB Hata Ayıklama' ağa açmaz; 'Ağ Üzerinden Hata Ayıklama' yoksa bilgisayardan USB ile tek seferlik 'adb tcpip 5555' veya doğrudan PC'den dpm komutu gerekir.");
+                res.put("steps", steps);
+            } catch (Exception ignored) { }
+        } catch (java.net.SocketTimeoutException ste) {
+            try {
+                res.put("ok", false);
+                res.put("error", "TV yanıt vermedi (Zaman aşımı). IP adresini veya TV ekranında 'Hata Ayıklamaya İzin Ver' onay penceresini kontrol edin.");
+                res.put("steps", steps);
+            } catch (Exception ignored) { }
         } catch (Exception e) {
             try {
                 res.put("ok", false);

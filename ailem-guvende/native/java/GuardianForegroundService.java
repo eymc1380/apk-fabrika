@@ -12,8 +12,21 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -28,7 +41,7 @@ import org.json.JSONObject;
  * - Şifreli İnternet Tüneli (ntfy / WebDAV) ve Wi-Fi LAN sunucusunu çalıştırır
  * - Saat manipülasyonuna dayanıklı kilit sayacını ilerletir
  * - Uyku saatleri, günlük uygulama kotası ve saatli otomatik APK güncellemesini yönetir
- * - Erişilebilirlik kapalıysa UsageStats yedek denetimiyle kilitleri zorlar
+ * - Erişilebilirlik kapalıysa UsageStats + Üstte Gösterme (Overlay) kalkanı ile kilitleri zorlar
  */
 public class GuardianForegroundService extends Service {
     public static final String CHANNEL_ID = "ailem_guvende_koruma";
@@ -42,6 +55,11 @@ public class GuardianForegroundService extends Service {
     private EncryptedTunnelClient tunnel;
     private LanLinkManager lan;
     private ScheduledExecutorService ticker;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private WindowManager windowManager;
+    private View overlayShieldView;
+    private TextView overlayTimerText;
 
     private volatile boolean sleepLockWasActive = false;
     private volatile long lastStatusSyncMs = 0L;
@@ -57,6 +75,10 @@ public class GuardianForegroundService extends Service {
             String act = intent.getAction();
             if (CommandProcessor.ACTION_LOCK_STATE_CHANGED.equals(act)) {
                 updateOngoingNotification();
+                if (!state.isScreenLocked() && !state.isInSleepWindowNow()) {
+                    LockScreenActivity.clearWhitelistedGrace();
+                    hideOverlayShieldFromUi();
+                }
                 pushStatusEverywhereAsync(false);
             } else if (CommandProcessor.ACTION_STATUS_UPDATED.equals(act)) {
                 updateOngoingNotification();
@@ -111,6 +133,7 @@ public class GuardianForegroundService extends Service {
         super.onCreate();
         activeInstance = this;
         state = GuardianState.get(this);
+        windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         fileChannel = new FileCommandChannel(this);
         processor = new CommandProcessor(this, fileChannel);
 
@@ -120,7 +143,8 @@ public class GuardianForegroundService extends Service {
         fileChannel.setListener((rawJson, sourcePath) -> {
             JSONObject res = processor.applySignedCommand(rawJson, "Dosya Yolu", false);
             if (res.optBoolean("ok", false)) {
-                pushStatusEverywhereAsync(false);
+                boolean wantApps = "REQUEST_STATUS".equals(res.optString("cmd"));
+                pushStatusEverywhereAsync(wantApps);
             }
         });
         fileChannel.startWatching();
@@ -130,13 +154,20 @@ public class GuardianForegroundService extends Service {
             public void onCommandEnvelopeReceived(String rawEnvelopeJson, String channelName) {
                 JSONObject res = processor.applySignedCommand(rawEnvelopeJson, channelName, true);
                 if (res.optBoolean("ok", false)) {
-                    pushStatusEverywhereAsync(false);
+                    boolean wantApps = "REQUEST_STATUS".equals(res.optString("cmd"));
+                    pushStatusEverywhereAsync(wantApps);
                 }
             }
 
             @Override
             public void onTargetStatusReceived(JSONObject statusJson, String channelName) {
                 state.upsertPairedTarget(statusJson, channelName);
+                notifyWebUiRefresh();
+            }
+
+            @Override
+            public void onTargetAppsChunkReceived(JSONObject chunkJson, String channelName) {
+                state.upsertTargetAppsChunk(chunkJson, channelName);
                 notifyWebUiRefresh();
             }
         });
@@ -147,7 +178,8 @@ public class GuardianForegroundService extends Service {
             public JSONObject onCommandFromLan(String rawEnvelopeJson, String peerIp) {
                 JSONObject res = processor.applySignedCommand(rawEnvelopeJson, "Wi-Fi LAN (" + peerIp + ")", true);
                 if (res.optBoolean("ok", false)) {
-                    pushStatusEverywhereAsync(false);
+                    boolean wantApps = "REQUEST_STATUS".equals(res.optString("cmd"));
+                    pushStatusEverywhereAsync(wantApps);
                 }
                 return res;
             }
@@ -201,8 +233,9 @@ public class GuardianForegroundService extends Service {
 
         registerLocalReceivers();
 
-        ticker = Executors.newSingleThreadScheduledExecutor();
+        ticker = Executors.newScheduledThreadPool(2);
         ticker.scheduleWithFixedDelay(this::tickOneSecond, 1, 1, TimeUnit.SECONDS);
+        ticker.scheduleWithFixedDelay(this::watchLockFast, 600, 450, TimeUnit.MILLISECONDS);
 
         // Açılışta bekleyen talimat dosyası varsa hemen oku
         fileChannel.pollNow();
@@ -225,6 +258,7 @@ public class GuardianForegroundService extends Service {
     @Override
     public void onDestroy() {
         activeInstance = null;
+        hideOverlayShieldFromUi();
         try { unregisterReceiver(localReceiver); } catch (Exception ignored) { }
         if (ticker != null) ticker.shutdownNow();
         if (fileChannel != null) fileChannel.stopWatching();
@@ -391,6 +425,150 @@ public class GuardianForegroundService extends Service {
                 processor.launchLockScreenIfTarget(LockScreenActivity.MODE_APP_LOCK, fgPkg);
             }
         } catch (Exception ignored) { }
+    }
+
+    private volatile long lastForceLaunchMs = 0L;
+
+    private void watchLockFast() {
+        try {
+            if (!state.isConfigured() || !GuardianState.ROLE_TARGET.equals(state.getRole())) {
+                hideOverlayShieldFromUi();
+                return;
+            }
+            boolean locked = state.isScreenLocked() || state.isInSleepWindowNow();
+            if (!locked) {
+                hideOverlayShieldFromUi();
+                return;
+            }
+            if (LockScreenActivity.isCurrentlyVisible()) {
+                hideOverlayShieldFromUi();
+                return;
+            }
+            // Eğer muaf (beyaz liste) uygulama bilerek açıldıysa izin ver
+            if (LockScreenActivity.isInWhitelistedGrace()
+                    || (!lastUsagePkg.isEmpty() && state.isWhitelisted(lastUsagePkg))) {
+                hideOverlayShieldFromUi();
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+                showOrUpdateOverlayShield();
+            }
+            long now = System.currentTimeMillis();
+            if (now - lastForceLaunchMs > 1500L) {
+                lastForceLaunchMs = now;
+                processor.launchLockScreenIfTarget(LockScreenActivity.MODE_SCREEN_LOCK, "");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void showOrUpdateOverlayShield() {
+        mainHandler.post(() -> {
+            try {
+                if (windowManager == null) return;
+                if (LockScreenActivity.isCurrentlyVisible()
+                        || (!state.isScreenLocked() && !state.isInSleepWindowNow())) {
+                    return;
+                }
+                long remMs = state.getLockRemainingMs();
+                String remStr;
+                if (state.isInSleepWindowNow() && !state.isScreenLocked()) {
+                    remStr = "UYKU SAATİ KİLİDİ";
+                } else if (remMs < 0) {
+                    remStr = "SÜRESİZ KİLİT";
+                } else {
+                    long sec = (remMs + 999L) / 1000L;
+                    long m = sec / 60L;
+                    long s = sec % 60L;
+                    remStr = String.format(Locale.US, "KALAN SÜRE: %02d:%02d", m, s);
+                }
+                if (overlayShieldView != null) {
+                    if (overlayTimerText != null) overlayTimerText.setText(remStr);
+                    return;
+                }
+
+                LinearLayout root = new LinearLayout(this);
+                root.setOrientation(LinearLayout.VERTICAL);
+                root.setGravity(Gravity.CENTER);
+                root.setBackgroundColor(Color.parseColor("#F207101E"));
+                int pad = Math.round(28 * getResources().getDisplayMetrics().density);
+                root.setPadding(pad, pad, pad, pad);
+
+                TextView title = new TextView(this);
+                title.setText("AİLEM GÜVENDE • CİHAZ KİLİTLİ");
+                title.setTextColor(Color.WHITE);
+                title.setTextSize(22f);
+                title.setTypeface(Typeface.DEFAULT_BOLD);
+                title.setGravity(Gravity.CENTER);
+                root.addView(title);
+
+                overlayTimerText = new TextView(this);
+                overlayTimerText.setText(remStr);
+                overlayTimerText.setTextColor(Color.parseColor("#10b981"));
+                overlayTimerText.setTextSize(28f);
+                overlayTimerText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                overlayTimerText.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                tLp.topMargin = pad / 2;
+                root.addView(overlayTimerText, tLp);
+
+                TextView msg = new TextView(this);
+                msg.setText(state.getLockMessage());
+                msg.setTextColor(Color.parseColor("#94a3b8"));
+                msg.setTextSize(15f);
+                msg.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                mLp.topMargin = pad / 3;
+                root.addView(msg, mLp);
+
+                Button btn = new Button(this);
+                btn.setText("Şifre / Kod ile Aç");
+                btn.setAllCaps(false);
+                btn.setTextColor(Color.parseColor("#052e16"));
+                btn.setTextSize(16f);
+                btn.setTypeface(Typeface.DEFAULT_BOLD);
+                GradientDrawable gd = new GradientDrawable();
+                gd.setColor(Color.parseColor("#10b981"));
+                gd.setCornerRadius(16f);
+                btn.setBackground(gd);
+                btn.setPadding(pad, pad / 2, pad, pad / 2);
+                btn.setFocusable(true);
+                btn.setOnClickListener(v -> processor.launchLockScreenIfTarget(LockScreenActivity.MODE_SCREEN_LOCK, ""));
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                bLp.topMargin = pad;
+                root.addView(btn, bLp);
+
+                int type = Build.VERSION.SDK_INT >= 26
+                        ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_PHONE;
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        type,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                        PixelFormat.TRANSLUCENT);
+                windowManager.addView(root, lp);
+                overlayShieldView = root;
+            } catch (Exception ignored) { }
+        });
+    }
+
+    public void hideOverlayShieldFromUi() {
+        mainHandler.post(() -> {
+            try {
+                if (overlayShieldView != null && windowManager != null) {
+                    windowManager.removeViewImmediate(overlayShieldView);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                overlayShieldView = null;
+                overlayTimerText = null;
+            }
+        });
     }
 
     private void registerLocalReceivers() {

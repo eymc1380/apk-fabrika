@@ -1032,9 +1032,72 @@ public class GuardianState {
         synchronized (LOCK) {
             try {
                 JSONObject all = new JSONObject(prefs.getString("pairedTargetsJson", "{}"));
+                JSONObject prev = all.optJSONObject(tid);
+                if (prev != null) {
+                    JSONArray newApps = statusJson.optJSONArray("installedApps");
+                    if (newApps == null || newApps.length() == 0) {
+                        JSONArray oldApps = prev.optJSONArray("installedApps");
+                        if (oldApps != null && oldApps.length() > 0) {
+                            statusJson.put("installedApps", oldApps);
+                        }
+                    }
+                    if (statusJson.optString("localIp", "").isEmpty() && !prev.optString("localIp", "").isEmpty()) {
+                        statusJson.put("localIp", prev.optString("localIp", ""));
+                    }
+                }
                 statusJson.put("lastSeenAt", System.currentTimeMillis());
                 if (channel != null && !channel.isEmpty()) statusJson.put("lastChannel", channel);
                 all.put(tid, statusJson);
+                prefs.edit().putString("pairedTargetsJson", all.toString()).apply();
+            } catch (Exception ignored) { }
+        }
+    }
+
+    private final Map<String, Map<Integer, JSONArray>> pendingAppChunks = new HashMap<>();
+
+    public void upsertTargetAppsChunk(JSONObject chunkJson, String channel) {
+        if (chunkJson == null) return;
+        String tid = chunkJson.optString("deviceId", "");
+        if (tid.isEmpty() || tid.equals(getDeviceId())) return;
+        int idx = chunkJson.optInt("chunkIndex", 0);
+        int total = chunkJson.optInt("totalChunks", 1);
+        JSONArray apps = chunkJson.optJSONArray("apps");
+        if (apps == null || total <= 0) return;
+
+        synchronized (LOCK) {
+            try {
+                Map<Integer, JSONArray> map = pendingAppChunks.get(tid);
+                if (map == null || idx == 0) {
+                    map = new HashMap<>();
+                    pendingAppChunks.put(tid, map);
+                }
+                map.put(idx, apps);
+                if (map.size() < total) return;
+
+                JSONArray merged = new JSONArray();
+                for (int i = 0; i < total; i++) {
+                    JSONArray part = map.get(i);
+                    if (part == null) return;
+                    for (int j = 0; j < part.length(); j++) {
+                        JSONObject raw = part.optJSONObject(j);
+                        if (raw == null) continue;
+                        JSONObject item = new JSONObject();
+                        item.put("packageName", raw.optString("p", raw.optString("packageName", "")));
+                        item.put("appName", raw.optString("n", raw.optString("appName", "")));
+                        item.put("isSystem", raw.optInt("s", raw.optBoolean("isSystem", false) ? 1 : 0) == 1);
+                        merged.put(item);
+                    }
+                }
+                pendingAppChunks.remove(tid);
+
+                JSONObject all = new JSONObject(prefs.getString("pairedTargetsJson", "{}"));
+                JSONObject prev = all.optJSONObject(tid);
+                if (prev == null) prev = new JSONObject();
+                prev.put("deviceId", tid);
+                prev.put("installedApps", merged);
+                prev.put("lastSeenAt", System.currentTimeMillis());
+                if (channel != null && !channel.isEmpty()) prev.put("lastChannel", channel);
+                all.put(tid, prev);
                 prefs.edit().putString("pairedTargetsJson", all.toString()).apply();
             } catch (Exception ignored) { }
         }

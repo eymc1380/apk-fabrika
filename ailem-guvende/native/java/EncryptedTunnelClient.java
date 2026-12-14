@@ -24,6 +24,7 @@ public class EncryptedTunnelClient {
     public interface Callback {
         void onCommandEnvelopeReceived(String rawEnvelopeJson, String channelName);
         void onTargetStatusReceived(JSONObject statusJson, String channelName);
+        void onTargetAppsChunkReceived(JSONObject chunkJson, String channelName);
     }
 
     private final Context ctx;
@@ -85,14 +86,47 @@ public class EncryptedTunnelClient {
         if (!state.isConfigured() || statusJson == null) return false;
         boolean anyOk = false;
         try {
-            String encrypted = GuardianCrypto.encryptAesGcm(statusJson.toString(), state.getAesKeyB64());
+            // ntfy.sh 4 KB mesaj sınırını aşmamak için çekirdek durumu ve uygulama listesini ayır
+            org.json.JSONArray apps = statusJson.optJSONArray("installedApps");
+            JSONObject coreStatus = new JSONObject(statusJson.toString());
+            coreStatus.remove("installedApps");
+
+            String encryptedCore = GuardianCrypto.encryptAesGcm(coreStatus.toString(), state.getAesKeyB64());
             if (state.isTunnelEnabled() && !getStatusTopic().isEmpty()) {
                 String url = state.getTunnelBaseUrl() + "/" + getStatusTopic();
-                if (httpPostText(url, encrypted, "")) anyOk = true;
+                if (httpPostText(url, encryptedCore, "")) anyOk = true;
+
+                if (apps != null && apps.length() > 0) {
+                    int chunkSize = 22;
+                    int total = (apps.length() + chunkSize - 1) / chunkSize;
+                    for (int cIdx = 0; cIdx < total; cIdx++) {
+                        org.json.JSONArray slice = new org.json.JSONArray();
+                        int end = Math.min(apps.length(), (cIdx + 1) * chunkSize);
+                        for (int j = cIdx * chunkSize; j < end; j++) {
+                            JSONObject a = apps.optJSONObject(j);
+                            if (a == null) continue;
+                            JSONObject compact = new JSONObject();
+                            compact.put("p", a.optString("packageName", ""));
+                            compact.put("n", a.optString("appName", ""));
+                            compact.put("s", a.optBoolean("isSystem", false) ? 1 : 0);
+                            slice.put(compact);
+                        }
+                        JSONObject chunkMsg = new JSONObject();
+                        chunkMsg.put("type", "APPS_CHUNK");
+                        chunkMsg.put("deviceId", statusJson.optString("deviceId", ""));
+                        chunkMsg.put("familyId", statusJson.optString("familyId", ""));
+                        chunkMsg.put("chunkIndex", cIdx);
+                        chunkMsg.put("totalChunks", total);
+                        chunkMsg.put("apps", slice);
+                        String encChunk = GuardianCrypto.encryptAesGcm(chunkMsg.toString(), state.getAesKeyB64());
+                        httpPostText(url, encChunk, "");
+                    }
+                }
             }
             String customStatusUrl = state.getCustomStatusUrl();
             if (!customStatusUrl.isEmpty()) {
-                if (httpPutText(customStatusUrl, encrypted, state.getCustomFileAuth())) anyOk = true;
+                String encryptedFull = GuardianCrypto.encryptAesGcm(statusJson.toString(), state.getAesKeyB64());
+                if (httpPutText(customStatusUrl, encryptedFull, state.getCustomFileAuth())) anyOk = true;
             }
         } catch (Exception ignored) { }
         return anyOk;
@@ -245,8 +279,12 @@ public class EncryptedTunnelClient {
             if (expectingCommand) {
                 if (callback != null) callback.onCommandEnvelopeReceived(plain, channelName);
             } else {
-                JSONObject status = new JSONObject(plain);
-                if (callback != null) callback.onTargetStatusReceived(status, channelName);
+                JSONObject obj = new JSONObject(plain);
+                if ("APPS_CHUNK".equals(obj.optString("type"))) {
+                    if (callback != null) callback.onTargetAppsChunkReceived(obj, channelName);
+                } else {
+                    if (callback != null) callback.onTargetStatusReceived(obj, channelName);
+                }
             }
         } catch (Exception ignored) { }
     }

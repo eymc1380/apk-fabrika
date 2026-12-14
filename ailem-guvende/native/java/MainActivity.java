@@ -252,8 +252,8 @@ public class MainActivity extends BridgeActivity {
                 o.put("githubRepo", state.getGithubRepo());
                 o.put("githubTag", state.getGithubTag());
 
-                // Yerel cihazın yüklü uygulamaları (Hem hedef özeti hem test için)
-                if (GuardianState.ROLE_TARGET.equals(state.getRole()) || state.isMasterSessionActive()) {
+                // Yerel cihazın yüklü uygulamaları yalnızca Hedef modda doldurulur (Ana cihaz kendi uygulamalarını hedef gibi göstermez)
+                if (GuardianState.ROLE_TARGET.equals(state.getRole())) {
                     o.put("localApps", CommandProcessor.collectLaunchableAppsJson(MainActivity.this));
                 } else {
                     o.put("localApps", new JSONArray());

@@ -448,25 +448,55 @@ public class CommandProcessor {
         JSONArray arr = new JSONArray();
         try {
             PackageManager pm = ctx.getPackageManager();
-            Intent main = new Intent(Intent.ACTION_MAIN, null);
-            main.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<android.content.pm.ResolveInfo> infos = pm.queryIntentActivities(main, 0);
             List<JSONObject> rows = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();
-            for (android.content.pm.ResolveInfo ri : infos) {
-                if (ri.activityInfo == null) continue;
-                String pkg = ri.activityInfo.packageName;
-                if (pkg == null || pkg.equals(ctx.getPackageName()) || seen.contains(pkg)) continue;
-                seen.add(pkg);
-                CharSequence lbl = ri.loadLabel(pm);
-                String appName = lbl != null ? lbl.toString() : pkg;
-                boolean isSys = (ri.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
-                JSONObject item = new JSONObject();
-                item.put("packageName", pkg);
-                item.put("appName", appName);
-                item.put("isSystem", isSys);
-                rows.add(item);
+
+            String[] categories = new String[]{
+                    Intent.CATEGORY_LAUNCHER,
+                    "android.intent.category.LEANBACK_LAUNCHER"
+            };
+            for (String cat : categories) {
+                Intent main = new Intent(Intent.ACTION_MAIN, null);
+                main.addCategory(cat);
+                List<android.content.pm.ResolveInfo> infos = pm.queryIntentActivities(main, 0);
+                for (android.content.pm.ResolveInfo ri : infos) {
+                    if (ri.activityInfo == null) continue;
+                    String pkg = ri.activityInfo.packageName;
+                    if (pkg == null || pkg.equals(ctx.getPackageName()) || seen.contains(pkg)) continue;
+                    seen.add(pkg);
+                    CharSequence lbl = ri.loadLabel(pm);
+                    String appName = lbl != null ? lbl.toString() : pkg;
+                    boolean isSys = (ri.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                    JSONObject item = new JSONObject();
+                    item.put("packageName", pkg);
+                    item.put("appName", appName);
+                    item.put("isSystem", isSys);
+                    rows.add(item);
+                }
             }
+
+            // Bazı TV kutularında LAUNCHER/LEANBACK kategorisi eksik olan kullanıcı uygulamalarını da ekle
+            try {
+                List<ApplicationInfo> allApps = pm.getInstalledApplications(0);
+                for (ApplicationInfo ai : allApps) {
+                    String pkg = ai.packageName;
+                    if (pkg == null || pkg.equals(ctx.getPackageName()) || seen.contains(pkg)) continue;
+                    boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+                    boolean hasLaunch = pm.getLaunchIntentForPackage(pkg) != null
+                            || pm.getLeanbackLaunchIntentForPackage(pkg) != null;
+                    if (!isSys || hasLaunch) {
+                        seen.add(pkg);
+                        CharSequence lbl = pm.getApplicationLabel(ai);
+                        String appName = lbl != null ? lbl.toString() : pkg;
+                        JSONObject item = new JSONObject();
+                        item.put("packageName", pkg);
+                        item.put("appName", appName);
+                        item.put("isSystem", isSys);
+                        rows.add(item);
+                    }
+                }
+            } catch (Exception ignored) { }
+
             Collections.sort(rows, new Comparator<JSONObject>() {
                 @Override
                 public int compare(JSONObject a, JSONObject b) {
