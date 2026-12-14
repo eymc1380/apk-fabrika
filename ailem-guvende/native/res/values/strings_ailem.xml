@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_admin_label">Ailem Güvende Yöneticisi</string>
+    <string name="device_admin_description">Ana cihazdan gelen süreli ekran kilitleme talimatlarını uygular ve uygulamanın izinsiz kaldırılmasını önler.</string>
+    <string name="accessibility_service_description">Seçili uygulamalara şifre kilidi koyar ve yönetici şifresi olmadan uygulamanın silinmesini veya ayarlarının kapatılmasını engeller.</string>
+</resources>

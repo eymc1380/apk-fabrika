@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ailem Güvende</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">🛡️</div>
+        <div>
+          <div class="brand-title">Ailem Güvende</div>
+          <div id="headerSub" class="brand-sub">Başlatılıyor…</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="roleBadge" class="pill pill-muted">Kurulum</span>
+        <button id="btnRefreshTop" class="icon-btn" title="Yenile">↻</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- 1. İLK KURULUM EKRANI -->
+    <main id="viewSetup" class="container hidden">
+      <section class="card hero-card">
+        <h1>Ailem Güvende Kurulumu</h1>
+        <p class="muted">
+          Bu uygulama tek APK içinde hem <strong>Ana Cihaz (Yönetici)</strong> hem de
+          <strong>Hedef Cihaz (Korumalı)</strong> modunu içerir.
+        </p>
+
+        <div class="role-grid">
+          <button type="button" class="role-btn active" data-role="master" id="pickRoleMaster">
+            <span class="role-emoji">👨‍👩‍👧</span>
+            <strong>Ana Cihaz (Yönetici)</strong>
+            <small>Kilitle, süre ver, uygulama şifrele &amp; güncelle</small>
+          </button>
+          <button type="button" class="role-btn" data-role="target" id="pickRoleTarget">
+            <span class="role-emoji">📱</span>
+            <strong>Hedef Cihaz (Çocuk)</strong>
+            <small>Silme korumalı, yönetici ayarlı kilitlenen cihaz</small>
+          </button>
+        </div>
+
+        <div id="setupMasterNotice" class="alert alert-info">
+          <strong>Başlangıç Şifresi Zorunludur:</strong> Belirlediğiniz veya eşleştirdiğiniz
+          Ana Şifre girilmediği sürece hiçbir cihaz Ana Cihaz sayılmaz ve komut gönderemez.
+        </div>
+
+        <label class="field">
+          <span>Cihaz Adı</span>
+          <input id="setupDeviceName" type="text" placeholder="Örn. Baba Telefonu veya Çocuk Tableti" />
+        </label>
+
+        <label class="field">
+          <span id="setupFamLabel">Aile Eşleştirme Kodu (Boş bırakılırsa otomatik üretilir)</span>
+          <input id="setupFamilyInput" type="text" placeholder="AG-XXXX-XXXX veya AG1CFG:..." />
+        </label>
+
+        <label class="field">
+          <span>Başlangıç Ana Şifresi (En az 4 karakter)</span>
+          <input id="setupPass1" type="password" placeholder="Yönetici şifrenizi yazın" />
+        </label>
+
+        <label class="field">
+          <span>Şifre Tekrar</span>
+          <input id="setupPass2" type="password" placeholder="Şifreyi tekrar yazın" />
+        </label>
+
+        <button id="btnFinishSetup" class="btn btn-primary btn-block">
+          Kurulumu Tamamla ve Başlat
+        </button>
+      </section>
+    </main>
+
+    <!-- 2. ANA CİHAZ ŞİFRE KAPISI -->
+    <main id="viewMasterGate" class="container hidden">
+      <section class="card hero-card">
+        <div class="gate-badge">🔒 ANA CİHAZ DOĞRULAMASI</div>
+        <h2>Ana Cihaz Oturumu Kilitli</h2>
+        <p class="muted">
+          Başlangıç şifresi girilmediği sürece bu cihaz <strong>Ana Cihaz</strong> olarak işlem yapamaz.
+        </p>
+        <div class="meta-line">
+          <span>Aile Kodu: <strong id="gateFamilyId">-</strong></span>
+          <span>Cihaz: <strong id="gateDeviceName">-</strong></span>
+        </div>
+
+        <label class="field">
+          <span>Ana Yönetici Şifresi</span>
+          <input id="gatePasswordInput" type="password" placeholder="Başlangıç şifresini girin…" />
+        </label>
+
+        <button id="btnUnlockMaster" class="btn btn-primary btn-block">
+          Şifreyi Doğrula ve Ana Cihazı Aç
+        </button>
+
+        <div class="divider"></div>
+        <button id="btnSwitchTargetFromGate" class="btn btn-ghost btn-block">
+          Şifre ile Hedef Cihaz Moduna Geç
+        </button>
+      </section>
+    </main>
+
+    <!-- 3. HEDEF CİHAZ KORUMA PANELİ -->
+    <main id="viewTarget" class="container hidden">
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">HEDEF CİHAZ DURUMU</div>
+            <h2 id="targetMyTitle">Hedef Cihaz</h2>
+          </div>
+          <div id="targetHealthRing" class="score-pill">%0</div>
+        </div>
+
+        <div id="targetModeBanner" class="alert alert-warn"></div>
+        <div id="targetMaintBanner" class="alert alert-info hidden"></div>
+
+        <div class="btn-row">
+          <button id="btnTargetMaintToggle" class="btn btn-secondary">Yönetici Bakım İzni (Şifre)</button>
+          <button id="btnTargetSyncNow" class="btn btn-ghost">Durum Gönder</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>Yönetici Ayarları &amp; Silme Koruması</h3>
+        <p class="muted small">
+          Cihaz Yöneticisi ve Erişilebilirlik aktif olmadan uygulama silme korumalı sayılmaz.
+        </p>
+        <div id="permList" class="perm-list"></div>
+
+        <div class="subcard">
+          <div class="row-between">
+            <strong>Kesin Silinmezlik &amp; Onaysız Güncelleme (Device Owner)</strong>
+            <span id="ownerStatePill" class="pill pill-muted">Kontrol</span>
+          </div>
+          <p class="muted small">
+            Tek seferlik bilgisayardan ADB ile Device Owner yetkisi verilirse uygulama kesinlikle silinemez,
+            Güvenli Mod engellenir ve planlı APK güncellemeleri karşı onay olmadan sessiz kurulur:
+          </p>
+          <div class="code-box" id="adbCmdBox">adb shell dpm set-device-owner com.erhan.ailemguvende/.GuardianAdminReceiver</div>
+          <button id="btnCopyAdb" class="btn btn-ghost btn-sm">ADB Komutunu Kopyala</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>Dosya Yolu &amp; Çoklu Bağlantı</h3>
+        <div class="kv"><span>İzlenen Talimat Yolu:</span><strong id="targetCmdPath">-</strong></div>
+        <div class="kv"><span>Yerel Wi-Fi IP:</span><strong id="targetLocalIp">-</strong></div>
+        <div class="kv"><span>Aile Kodu:</span><strong id="targetFamilyId">-</strong></div>
+        <div class="kv"><span>Son Güncelleme Durumu:</span><strong id="targetOtaStatus">-</strong></div>
+
+        <div class="btn-row">
+          <button id="btnTargetPickFolder" class="btn btn-ghost btn-sm">Klasör Seç (SAF)</button>
+          <button id="btnTargetAllFiles" class="btn btn-ghost btn-sm">Tüm Dosyalar İzni</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h3>Güvenlik &amp; Kurcalama Kayıtları</h3>
+          <button id="btnTargetToMaster" class="btn btn-ghost btn-sm">Ana Moda Geç</button>
+        </div>
+        <div id="targetLogs" class="log-list"></div>
+      </section>
+    </main>
+
+    <!-- 4. ANA CİHAZ YÖNETİM PANELİ -->
+    <main id="viewMaster" class="container hidden">
+      <!-- Hedef Cihaz Seçici & Canlı Durum -->
+      <section class="card target-summary-card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">YÖNETİLEN HEDEF CİHAZ</div>
+            <select id="masterTargetSelect" class="select-inline"></select>
+          </div>
+          <div class="btn-row compact">
+            <button id="btnCopyPairCode" class="btn btn-ghost btn-sm">Eşleştirme Kodu</button>
+            <button id="btnLockSession" class="btn btn-danger-soft btn-sm">Oturumu Kilitle</button>
+          </div>
+        </div>
+
+        <div id="selectedTargetStatus" class="status-grid"></div>
+      </section>
+
+      <!-- Sekmeler -->
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="lock">Kilit &amp; Süre</button>
+        <button class="tab" data-tab="apps">Uygulama &amp; Muaf</button>
+        <button class="tab" data-tab="links">Dosya &amp; Bağlantı</button>
+        <button class="tab" data-tab="ota">APK &amp; Güvenlik</button>
+      </nav>
+
+      <!-- SEKME 1: KİLİT & SÜRE -->
+      <section id="tab-lock" class="tab-panel">
+        <div class="card">
+          <h3>Hazır Süre İle Ekran Kilitleme</h3>
+          <div class="preset-grid">
+            <button class="preset-btn" data-mins="15">15 dk</button>
+            <button class="preset-btn active" data-mins="30">30 dk</button>
+            <button class="preset-btn" data-mins="45">45 dk</button>
+            <button class="preset-btn" data-mins="60">1 saat</button>
+            <button class="preset-btn" data-mins="120">2 saat</button>
+            <button class="preset-btn" data-mins="0">Süresiz</button>
+          </div>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>Özel Süre (Dakika, 0 = Süresiz)</span>
+              <input id="lockCustomMins" type="number" min="0" value="30" />
+            </label>
+            <label class="field">
+              <span>Kilit Ekranı Mesajı</span>
+              <input id="lockMessageInput" type="text" value="Dinlenme / ödev saati. Süre dolunca veya ana cihazdan açılır." />
+            </label>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnSendLock" class="btn btn-danger flex-1">🔒 Cihazı Kilitle</button>
+            <button id="btnSendUnlock" class="btn btn-primary flex-1">🔓 Erken / Şimdi Aç</button>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnPlus15" class="btn btn-secondary flex-1">+15 dk Ekle</button>
+            <button id="btnMinus15" class="btn btn-ghost flex-1">-15 dk Azalt</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Otomatik Uyku / Dinlenme Saatleri</h3>
+          <div class="grid-3">
+            <label class="switch-field">
+              <input id="sleepEnabled" type="checkbox" />
+              <span>Aktif</span>
+            </label>
+            <label class="field">
+              <span>Başlangıç</span>
+              <input id="sleepStart" type="time" value="22:00" />
+            </label>
+            <label class="field">
+              <span>Bitiş</span>
+              <input id="sleepEnd" type="time" value="07:30" />
+            </label>
+          </div>
+          <button id="btnSaveSleep" class="btn btn-secondary btn-block">Uyku Zamanlamasını Gönder</button>
+        </div>
+
+        <div class="card">
+          <h3>Çevrimdışı 8 Haneli Kurtarma / Süre Kodu</h3>
+          <p class="muted small">
+            İnternet ve Wi-Fi yokken dahi hedef cihaz kilit ekranına bu tek kullanımlık 8 haneli kodu girerek açabilirsiniz.
+          </p>
+          <div class="grid-2">
+            <select id="offlineCodeOption">
+              <option value="0">Kalıcı Erken Aç</option>
+              <option value="1">15 Dakika Serbest Bırak</option>
+              <option value="2" selected>30 Dakika Serbest Bırak</option>
+              <option value="3">60 Dakika Serbest Bırak</option>
+              <option value="4">120 Dakika Serbest Bırak</option>
+              <option value="5">Tüm Uygulama Şifrelerini 30 dk Çöz</option>
+            </select>
+            <button id="btnGenOfflineCode" class="btn btn-secondary">Kod Üret</button>
+          </div>
+          <div id="offlineCodeOut" class="code-display hidden"></div>
+        </div>
+      </section>
+
+      <!-- SEKME 2: UYGULAMA ŞİFRELEME & BEYAZ LİSTE -->
+      <section id="tab-apps" class="tab-panel hidden">
+        <div class="card">
+          <div class="row-between">
+            <h3>Uygulama Şifre &amp; Muaf (Beyaz Liste)</h3>
+          </div>
+          <div class="btn-row">
+            <button id="btnUnlockAllAppsPerm" class="btn btn-primary flex-1">🔓 Tüm Şifreleri Tek Tuşla Çöz</button>
+            <button id="btnUnlockAllApps30" class="btn btn-secondary flex-1">⏱ Tümünü 30 dk Serbest Bırak</button>
+          </div>
+
+          <div class="grid-2" style="margin-top:10px">
+            <input id="appSearchInput" type="search" placeholder="Uygulama ara (YouTube, Oyun, WhatsApp…)" />
+            <select id="appFilterSelect">
+              <option value="all">Tüm Uygulamalar</option>
+              <option value="locked">Sadece Şifreliler</option>
+              <option value="whitelist">Sadece Muaf (Beyaz Liste)</option>
+              <option value="user">Sistem Dışı Uygulamalar</option>
+            </select>
+          </div>
+
+          <div class="grid-2" style="margin-top:8px">
+            <input id="customAppPinInput" type="text" placeholder="Opsiyonel Özel Uygulama PIN'i (Boş = Ana Şifre)" />
+            <input id="appDailyLimitInput" type="number" min="0" placeholder="Günlük Kota (dk, opsiyonel)" />
+          </div>
+
+          <div id="appsList" class="app-list"></div>
+        </div>
+      </section>
+
+      <!-- SEKME 3: ÇOKLU BAĞLANTI & DOSYA YOLU -->
+      <section id="tab-links" class="tab-panel hidden">
+        <div class="card">
+          <h3>Dosya Yolu &amp; Çoklu Bağlantı (Firebase'siz)</h3>
+          <p class="muted small">
+            Tüm kanallar hedef cihazdaki <code>talimat.json</code> dosya yoluna HMAC imzalı talimat yazar.
+            Syncthing / Klasör Eşitleyici ile yerel klasör, aynı Wi-Fi (LAN) veya AES-256 şifreli tünel birlikte çalışır.
+          </p>
+
+          <label class="field">
+            <span>Yerel Talimat Klasör Yolu (Hedef &amp; Ana)</span>
+            <input id="cfgLocalFolder" type="text" />
+          </label>
+          <div class="btn-row">
+            <button id="btnMasterPickSaf" class="btn btn-ghost btn-sm">SAF Klasör Seç</button>
+            <button id="btnMasterClearSaf" class="btn btn-ghost btn-sm">Varsayılan Yola Dön</button>
+          </div>
+
+          <div class="divider"></div>
+          <div class="grid-2">
+            <label class="switch-field">
+              <input id="cfgLanEnabled" type="checkbox" checked />
+              <span>Aynı Wi-Fi (LAN)</span>
+            </label>
+            <label class="switch-field">
+              <input id="cfgTunnelEnabled" type="checkbox" checked />
+              <span>Şifreli İnternet Tüneli</span>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Tünel Sunucu Adresi (Anonim AES-256-GCM)</span>
+            <input id="cfgTunnelBase" type="text" placeholder="https://ntfy.sh" />
+          </label>
+
+          <label class="field">
+            <span>Özel WebDAV / HTTP Talimat URL (Opsiyonel)</span>
+            <input id="cfgCustomCmdUrl" type="text" placeholder="https://sunucunuz/ailem/talimat.json" />
+          </label>
+
+          <label class="field">
+            <span>Özel WebDAV / HTTP Durum URL (Opsiyonel)</span>
+            <input id="cfgCustomStatusUrl" type="text" placeholder="https://sunucunuz/ailem/durum.json" />
+          </label>
+
+          <label class="field">
+            <span>Özel HTTP Authorization Başlığı (Opsiyonel)</span>
+            <input id="cfgCustomAuth" type="password" placeholder="Bearer ... veya Basic ..." />
+          </label>
+
+          <label class="field">
+            <span>Bu Ana Cihazın Adı</span>
+            <input id="cfgDeviceName" type="text" />
+          </label>
+
+          <button id="btnSaveConnCfg" class="btn btn-primary btn-block">Bağlantı Ayarlarını Kaydet</button>
+        </div>
+
+        <div class="card">
+          <h3>Wi-Fi Ağındaki Cihazlar &amp; Manuel IP</h3>
+          <div class="grid-2">
+            <input id="manualLanIpInput" type="text" placeholder="Hedef IP (ör. 192.168.1.42)" />
+            <button id="btnProbeLanIp" class="btn btn-secondary">IP Tara &amp; Eşleştir</button>
+          </div>
+          <div id="lanPeersList" class="log-list" style="margin-top:10px"></div>
+        </div>
+
+        <div class="card">
+          <h3>Ana Şifre &amp; Rol Yönetimi</h3>
+          <div class="grid-2">
+            <input id="chgOldPass" type="password" placeholder="Mevcut Ana Şifre" />
+            <input id="chgNewPass" type="password" placeholder="Yeni Ana Şifre" />
+          </div>
+          <div class="btn-row">
+            <button id="btnChangePass" class="btn btn-secondary flex-1">Ana Şifreyi Güncelle</button>
+            <button id="btnMasterToTarget" class="btn btn-ghost flex-1">Bu Cihazı Hedef Yap</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SEKME 4: APK GÜNCELLEME & GÜVENLİK -->
+      <section id="tab-ota" class="tab-panel hidden">
+        <div class="card">
+          <h3>Uzaktan &amp; Saatli APK Güncelleme</h3>
+          <p class="muted small">
+            Hedef cihazda <strong>Device Owner</strong> yetkisi varsa güncelleme karşı taraf onayı olmadan
+            belirlenen saatte veya anında <strong>tam sessiz</strong> kurulur.
+          </p>
+
+          <div class="btn-row">
+            <button id="btnCheckGithub" class="btn btn-secondary flex-1">GitHub Son Sürümü Kontrol Et</button>
+            <button id="btnUseLanApk" class="btn btn-ghost flex-1">Ana Cihaz APK Linkini Kullan</button>
+          </div>
+          <div id="githubReleaseInfo" class="muted small" style="margin-top:8px"></div>
+
+          <label class="field">
+            <span>Güncelleme APK Adresi (GitHub, LAN veya Özel URL)</span>
+            <input id="otaUrlInput" type="text" placeholder="github veya https://.../ailem-guvende-signed.apk" value="github" />
+          </label>
+
+          <div class="grid-2">
+            <label class="field">
+              <span>Otomatik Güncelleme Saati (HH:MM)</span>
+              <input id="otaScheduleTime" type="time" value="03:00" />
+            </label>
+            <div style="display:flex;align-items:flex-end">
+              <button id="btnSendOtaScheduled" class="btn btn-secondary btn-block">Saatli Plan Gönder</button>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnSendOtaNow" class="btn btn-primary flex-1">Hedefi Şimdi Güncelle</button>
+            <button id="btnSelfUpdate" class="btn btn-ghost flex-1">Bu Cihazı Güncelle</button>
+          </div>
+
+          <div id="otaProgressBox" class="muted small" style="margin-top:8px"></div>
+        </div>
+
+        <div class="card">
+          <h3>Hedef Koruma Politikası</h3>
+          <div class="grid-3">
+            <label class="switch-field"><input id="polSettings" type="checkbox" checked /><span>Ayar Kilidi</span></label>
+            <label class="switch-field"><input id="polUninstall" type="checkbox" checked /><span>Silme Engeli</span></label>
+            <label class="switch-field"><input id="polReset" type="checkbox" checked /><span>Sıfırlama Engeli</span></label>
+          </div>
+          <button id="btnSavePolicies" class="btn btn-secondary btn-block">Koruma Politikasını Gönder</button>
+        </div>
+
+        <div class="card">
+          <h3>Hedef Cihaz Kurcalama &amp; İşlem Kayıtları</h3>
+          <div id="masterTargetLogs" class="log-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

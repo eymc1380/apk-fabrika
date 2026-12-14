@@ -1,0 +1,679 @@
+(function () {
+  const N = window.AilemNative || null;
+  let state = null;
+  let activeTab = 'lock';
+  let selectedRole = 'master';
+  let selectedTargetId = 'ALL';
+  let toastTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatDuration(sec) {
+    if (sec < 0) return 'Süresiz';
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return `${h} sa ${m} dk`;
+    if (m > 0) return `${m} dk ${s} sn`;
+    return `${s} sn`;
+  }
+
+  function timeAgo(ts) {
+    if (!ts) return 'Bilinmiyor';
+    const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diff < 60) return `${diff} sn önce`;
+    if (diff < 3600) return `${Math.floor(diff / 60)} dk önce`;
+    return `${Math.floor(diff / 3600)} sa önce`;
+  }
+
+  function loadState() {
+    if (!N) return;
+    try {
+      state = JSON.parse(N.getDashboardState());
+      render();
+    } catch (e) {
+      showToast('Durum okuma hatası: ' + e.message);
+    }
+  }
+
+  function render() {
+    if (!state) return;
+
+    $('headerSub').textContent = `v${state.versionName || '1.0.0'} • ${state.deviceName || 'Cihaz'}`;
+    ['viewSetup', 'viewMasterGate', 'viewTarget', 'viewMaster'].forEach((v) => $(v).classList.add('hidden'));
+
+    const badge = $('roleBadge');
+    if (!state.configured) {
+      badge.textContent = 'Kurulum';
+      badge.className = 'pill pill-sky';
+      $('viewSetup').classList.remove('hidden');
+      return;
+    }
+
+    if (state.role === 'master') {
+      if (!state.masterSessionActive) {
+        badge.textContent = 'Ana • Kilitli';
+        badge.className = 'pill pill-warn';
+        $('gateFamilyId').textContent = state.familyId || '-';
+        $('gateDeviceName').textContent = state.deviceName || '-';
+        $('viewMasterGate').classList.remove('hidden');
+        return;
+      }
+      badge.textContent = 'Ana Cihaz';
+      badge.className = 'pill pill-ok';
+      $('viewMaster').classList.remove('hidden');
+      renderMaster();
+    } else {
+      badge.textContent = state.screenLocked ? 'KİLİTLİ' : 'Hedef Cihaz';
+      badge.className = state.screenLocked ? 'pill pill-danger' : 'pill pill-sky';
+      $('viewTarget').classList.remove('hidden');
+      renderTarget();
+    }
+  }
+
+  function renderTarget() {
+    const h = state.health || {};
+    $('targetMyTitle').textContent = `${state.deviceName || 'Hedef Cihaz'} (${h.deviceOwner ? 'Device Owner' : 'Standart Mod'})`;
+    $('targetHealthRing').textContent = `%${h.score || 0}`;
+
+    const banner = $('targetModeBanner');
+    if (h.deviceOwner) {
+      banner.className = 'alert alert-ok';
+      banner.innerHTML = '<strong>Tam Yetkili Koruma Aktif:</strong> Uygulama kesinlikle silinemez ve planlı APK güncellemeleri onaysız sessiz yüklenir.';
+    } else if (h.deviceAdmin && h.accessibility && h.overlay) {
+      banner.className = 'alert alert-info';
+      banner.innerHTML = '<strong>Standart Silme Koruması Aktif:</strong> Cihaz Yöneticisi + Erişilebilirlik koruması açık. Tam silinmezlik ve sessiz güncelleme için aşağıdan Device Owner kurabilirsiniz.';
+    } else {
+      banner.className = 'alert alert-warn';
+      banner.innerHTML = '<strong>Eksik Yönetici İzinleri Var!</strong> Silme koruması için aşağıdaki kırmızı izinleri etkinleştirin.';
+    }
+
+    const maint = $('targetMaintBanner');
+    if (state.maintenanceActive) {
+      maint.classList.remove('hidden');
+      maint.textContent = `Yönetici Bakım İzni Açık (${formatDuration(state.maintenanceRemainingSec)} kaldı) — Ayarları düzenleyebilirsiniz.`;
+      $('btnTargetMaintToggle').textContent = 'Korumayı Şimdi Kilitle';
+    } else {
+      maint.classList.add('hidden');
+      $('btnTargetMaintToggle').textContent = 'Yönetici Bakım İzni (Şifre)';
+    }
+
+    $('ownerStatePill').textContent = h.deviceOwner ? 'Aktif' : 'Kurulmadı';
+    $('ownerStatePill').className = h.deviceOwner ? 'pill pill-ok' : 'pill pill-warn';
+    $('adbCmdBox').textContent = state.adbDeviceOwnerCommand || '';
+
+    const perms = [
+      { key: 'deviceAdmin', title: 'Cihaz Yöneticisi (Device Admin)', desc: 'Ekran kilitleme ve kaldırma engeli', fn: () => N.requestDeviceAdmin() },
+      { key: 'accessibility', title: 'Erişilebilirlik Servisi', desc: 'Ayarları koruma & uygulama şifreleme', fn: () => N.openAccessibilitySettings() },
+      { key: 'overlay', title: 'Üstte Gösterme (Overlay)', desc: 'Kilit ve şifre penceresi gösterimi', fn: () => N.requestOverlayPermission() },
+      { key: 'usageStats', title: 'Kullanım İstatistikleri', desc: 'Günlük kota ve yedek kilit kontrolü', fn: () => N.requestUsageStatsPermission() },
+      { key: 'batteryExempt', title: 'Pil Optimizasyonu Muafiyeti', desc: 'Arka planda kesintisiz çalışma', fn: () => N.requestBatteryExemption() },
+      { key: 'allFilesAccess', title: 'Tüm Dosyalara Erişim', desc: 'Ortak talimat.json klasörünü izleme', fn: () => N.requestAllFilesPermission() },
+      { key: 'canInstallApk', title: 'APK Yükleme İzni', desc: 'Uzaktan sürüm güncellemesi için', fn: () => N.requestInstallPermission() },
+      { key: 'notifications', title: 'Bildirim İzni', desc: 'Kilit ve uyarı bildirimleri için', fn: () => N.requestNotificationPermission() }
+    ];
+
+    const list = $('permList');
+    list.innerHTML = '';
+    perms.forEach((p) => {
+      const ok = !!h[p.key];
+      const div = document.createElement('div');
+      div.className = 'perm-item';
+      div.innerHTML = `
+        <div>
+          <strong>${esc(p.title)}</strong>
+          <div class="muted small">${esc(p.desc)}</div>
+        </div>
+        <div>
+          ${ok
+            ? '<span class="pill pill-ok">Aktif</span>'
+            : '<button class="btn btn-primary btn-sm">Etkinleştir</button>'}
+        </div>`;
+      if (!ok) {
+        div.querySelector('button').onclick = p.fn;
+      }
+      list.appendChild(div);
+    });
+
+    const conn = state.connectionConfig || {};
+    $('targetCmdPath').textContent = conn.localCommandPath || '-';
+    $('targetLocalIp').textContent = conn.localIp || 'Wi-Fi bağlı değil';
+    $('targetFamilyId').textContent = state.familyId || '-';
+    $('targetOtaStatus').textContent = state.lastUpdateStatus || '-';
+
+    renderLogs($('targetLogs'), state.tamperLogs || []);
+  }
+
+  function renderMaster() {
+    const targets = state.pairedTargets || [];
+    const sel = $('masterTargetSelect');
+    const prevVal = selectedTargetId;
+    sel.innerHTML = '<option value="ALL">Tüm Eşleşen Hedef Cihazlar</option>';
+    targets.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t.deviceId;
+      opt.textContent = `${t.deviceName || t.model || 'Hedef'} (${t.isDeviceOwner ? 'Owner' : (t.isAdminActive ? 'Admin' : 'Eksik')})`;
+      sel.appendChild(opt);
+    });
+    if ([...sel.options].some((o) => o.value === prevVal)) {
+      sel.value = prevVal;
+    } else if (targets.length > 0 && prevVal === 'ALL') {
+      sel.value = 'ALL';
+    }
+    selectedTargetId = sel.value;
+
+    const currentTarget = targets.find((t) => t.deviceId === selectedTargetId) || targets[0] || null;
+    const statusGrid = $('selectedTargetStatus');
+    if (!currentTarget) {
+      statusGrid.innerHTML = `
+        <div class="stat-box" style="grid-column:span 2">
+          <small>Durum</small>
+          <strong>Henüz hedef cihaz raporu gelmedi. Hedef telefonda "Eşleştirme Kodu" + başlangıç şifresiyle kurulum yapın.</strong>
+        </div>`;
+    } else {
+      const h = currentTarget.health || {};
+      const lockTxt = currentTarget.screenLocked
+        ? `KİLİTLİ (${formatDuration(currentTarget.lockRemainingSec)})`
+        : (currentTarget.inSleepSchedule ? 'Uyku Kilidi' : 'Açık');
+      statusGrid.innerHTML = `
+        <div class="stat-box"><small>Kilit Durumu</small><strong style="color:${currentTarget.screenLocked ? '#f87171' : '#34d399'}">${esc(lockTxt)}</strong></div>
+        <div class="stat-box"><small>Koruma Sağlığı</small><strong>%${h.score || 0} • ${currentTarget.isDeviceOwner ? 'Device Owner' : (currentTarget.isAdminActive ? 'Device Admin' : 'Admin Yok')}</strong></div>
+        <div class="stat-box"><small>Pil &amp; Sürüm</small><strong>%${currentTarget.batteryPct ?? '?'} ${currentTarget.isCharging ? '⚡' : ''} • v${esc(currentTarget.versionName || '1.0')}</strong></div>
+        <div class="stat-box"><small>Son Bağlantı</small><strong>${esc(currentTarget.lastChannel || '-')} (${timeAgo(currentTarget.lastSeenAt)})</strong></div>
+      `;
+      if (currentTarget.sleepSchedule && !$('sleepEnabled').dataset.dirty) {
+        $('sleepEnabled').checked = !!currentTarget.sleepSchedule.enabled;
+        $('sleepStart').value = currentTarget.sleepSchedule.startHHMM || '22:00';
+        $('sleepEnd').value = currentTarget.sleepSchedule.endHHMM || '07:30';
+      }
+      if (currentTarget.lastUpdateStatus) {
+        $('otaProgressBox').textContent = `Hedef OTA: ${currentTarget.lastUpdateStatus}`;
+      }
+    }
+
+    renderAppsTab(currentTarget);
+    renderConnectionTab();
+    renderLogs($('masterTargetLogs'), (currentTarget && currentTarget.tamperLogs) || state.tamperLogs || []);
+  }
+
+  function renderAppsTab(targetObj) {
+    const list = $('appsList');
+    const q = ($('appSearchInput').value || '').trim().toLowerCase();
+    const filter = $('appFilterSelect').value;
+
+    const installed = (targetObj && targetObj.installedApps) || state.localApps || [];
+    const rules = (targetObj && targetObj.appLocks) || state.appLocks || [];
+    const wl = new Set((targetObj && targetObj.whitelistPackages) || state.whitelistPackages || []);
+
+    const ruleMap = new Map();
+    rules.forEach((r) => ruleMap.set(r.packageName, r));
+
+    // Eğer hedef henüz tam uygulama listesi göndermediyse en azından kuralları listele
+    const combined = [...installed];
+    const seen = new Set(installed.map((x) => x.packageName));
+    rules.forEach((r) => {
+      if (!seen.has(r.packageName)) {
+        combined.push({ packageName: r.packageName, appName: r.appName || r.packageName, isSystem: false });
+      }
+    });
+
+    const filtered = combined.filter((app) => {
+      const rule = ruleMap.get(app.packageName);
+      const isLocked = !!(rule && rule.locked);
+      const isWl = wl.has(app.packageName);
+      if (filter === 'locked' && !isLocked) return false;
+      if (filter === 'whitelist' && !isWl) return false;
+      if (filter === 'user' && app.isSystem) return false;
+      if (q && !(app.appName || '').toLowerCase().includes(q) && !app.packageName.toLowerCase().includes(q)) return false;
+      return true;
+    }).slice(0, 120);
+
+    list.innerHTML = '';
+    if (filtered.length === 0) {
+      list.innerHTML = '<div class="muted small">Eşleşen uygulama bulunamadı. Hedef cihaz bağlı olduğunda liste otomatik güncellenir.</div>';
+      return;
+    }
+
+    filtered.forEach((app) => {
+      const rule = ruleMap.get(app.packageName);
+      const isLocked = !!(rule && rule.locked);
+      const isWl = wl.has(app.packageName);
+      const tempActive = rule && rule.tempUnlockUntilMs > Date.now();
+
+      const item = document.createElement('div');
+      item.className = 'app-item';
+
+      let statusHtml = '<span class="pill pill-muted">Serbest</span>';
+      if (isWl) statusHtml = '<span class="pill pill-sky">Muaf (Beyaz Liste)</span>';
+      else if (tempActive) statusHtml = '<span class="pill pill-warn">Geçici Çözüldü</span>';
+      else if (isLocked) statusHtml = `<span class="pill pill-danger">Şifreli${rule.hasCustomPin ? ' (Özel PIN)' : ''}</span>`;
+
+      item.innerHTML = `
+        <div class="row-between">
+          <div>
+            <strong>${esc(app.appName)}</strong>
+            <div class="muted small">${esc(app.packageName)}${rule && rule.dailyLimitMin > 0 ? ` • Kota: ${rule.dailyLimitMin} dk/gün` : ''}</div>
+          </div>
+          ${statusHtml}
+        </div>
+        <div class="app-actions">
+          ${isLocked
+            ? `<button class="btn btn-primary btn-sm act-unlock-1tap">🔓 Tek Tuşla Şifreyi Çöz</button>
+               <button class="btn btn-secondary btn-sm act-unlock-30">⏱ 30 dk Aç</button>`
+            : `<button class="btn btn-danger-soft btn-sm act-lock">🔒 Şifrele</button>`}
+          <button class="btn btn-ghost btn-sm act-wl">${isWl ? 'Muafiyetten Çıkar' : '★ Muaf Yap (Beyaz Liste)'}</button>
+        </div>
+      `;
+
+      const lockBtn = item.querySelector('.act-lock');
+      if (lockBtn) {
+        lockBtn.onclick = () => {
+          const pin = ($('customAppPinInput').value || '').trim();
+          const lim = parseInt($('appDailyLimitInput').value || '0', 10) || 0;
+          sendCmd('SET_APP_LOCK', {
+            packageName: app.packageName,
+            appName: app.appName,
+            locked: true,
+            customPin: pin,
+            dailyLimitMin: lim
+          }, `${app.appName} şifrelendi`);
+        };
+      }
+
+      const u1 = item.querySelector('.act-unlock-1tap');
+      if (u1) {
+        u1.onclick = () => sendCmd('UNLOCK_APP_ONE_TAP', { packageName: app.packageName, tempMinutes: 0 }, `${app.appName} şifresi tek tuşla çözüldü`);
+      }
+
+      const u30 = item.querySelector('.act-unlock-30');
+      if (u30) {
+        u30.onclick = () => sendCmd('UNLOCK_APP_ONE_TAP', { packageName: app.packageName, tempMinutes: 30 }, `${app.appName} 30 dk serbest bırakıldı`);
+      }
+
+      item.querySelector('.act-wl').onclick = () => {
+        sendCmd('SET_WHITELIST', { packageName: app.packageName, exempt: !isWl }, `${app.appName} ${!isWl ? 'muaf listeye eklendi' : 'muafiyetten çıkarıldı'}`);
+      };
+
+      list.appendChild(item);
+    });
+  }
+
+  function renderConnectionTab() {
+    const conn = state.connectionConfig || {};
+    if (!$('cfgLocalFolder').dataset.dirty) {
+      $('cfgLocalFolder').value = conn.localFolderPath || '';
+      $('cfgLanEnabled').checked = conn.lanEnabled !== false;
+      $('cfgTunnelEnabled').checked = conn.tunnelEnabled !== false;
+      $('cfgTunnelBase').value = conn.tunnelBaseUrl || 'https://ntfy.sh';
+      $('cfgCustomCmdUrl').value = conn.customFileUrl || '';
+      $('cfgCustomStatusUrl').value = conn.customStatusUrl || '';
+      $('cfgCustomAuth').value = conn.customFileAuth || '';
+      $('cfgDeviceName').value = state.deviceName || '';
+    }
+
+    const peers = state.lanPeers || [];
+    const box = $('lanPeersList');
+    box.innerHTML = '';
+    if (peers.length === 0) {
+      box.innerHTML = '<div class="muted small">Aynı Wi-Fi ağında cihaz henüz keşfedilmedi. (Yerel IP: ' + esc(conn.localIp || '-') + ')</div>';
+    } else {
+      peers.forEach((p) => {
+        const div = document.createElement('div');
+        div.className = 'log-item';
+        div.innerHTML = `<div class="log-top"><span>${esc(p.deviceName)} (${esc(p.role)})</span><span>${esc(p.ip)}:${p.httpPort}</span></div>
+          <div class="muted">Model: ${esc(p.model)} • v${esc(p.versionName)}</div>`;
+        box.appendChild(div);
+      });
+    }
+  }
+
+  function renderLogs(container, logs) {
+    container.innerHTML = '';
+    if (!logs || logs.length === 0) {
+      container.innerHTML = '<div class="muted small">Henüz kayıt yok.</div>';
+      return;
+    }
+    logs.slice(0, 25).forEach((l) => {
+      const d = document.createElement('div');
+      d.className = 'log-item';
+      d.innerHTML = `<div class="log-top"><span>${esc(l.type || 'OLAY')}</span><span>${esc(l.time || '')}</span></div>
+        <div>${esc(l.message || '')}</div>`;
+      container.appendChild(d);
+    });
+  }
+
+  function sendCmd(cmd, params, okMsg) {
+    if (!N) return;
+    const res = JSON.parse(N.sendMasterCommand(selectedTargetId || 'ALL', cmd, JSON.stringify(params || {})));
+    if (!res.ok) {
+      showToast(res.error || 'Komut gönderilemedi');
+      if (res.requireAuth) loadState();
+      return false;
+    }
+    showToast(okMsg || 'Talimat tüm kanallara gönderildi');
+    setTimeout(loadState, 350);
+    return true;
+  }
+
+  // ---------------- Event Bağlantıları ----------------
+
+  function bindEvents() {
+    $('btnRefreshTop').onclick = () => {
+      if (N) N.refreshTargetsNow();
+      loadState();
+      showToast('Durum yenilendi');
+    };
+
+    document.querySelectorAll('.role-btn').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.role-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedRole = btn.dataset.role;
+        $('setupFamLabel').textContent = selectedRole === 'master'
+          ? 'Aile Eşleştirme Kodu (Boş bırakılırsa otomatik üretilir)'
+          : 'Ana Cihazdan Alınan Aile / Eşleştirme Kodu';
+      };
+    });
+
+    $('btnFinishSetup').onclick = () => {
+      const p1 = $('setupPass1').value;
+      const p2 = $('setupPass2').value;
+      if (p1.length < 4) return showToast('Ana şifre en az 4 karakter olmalıdır.');
+      if (p1 !== p2) return showToast('Girilen şifreler uyuşmuyor.');
+      const fam = $('setupFamilyInput').value.trim();
+      if (selectedRole === 'target' && !fam) {
+        return showToast('Hedef cihaz kurulumu için Ana Cihazdaki Aile/Eşleştirme kodunu girin.');
+      }
+      const res = JSON.parse(N.setupDevice(selectedRole, fam, p1, $('setupDeviceName').value.trim()));
+      if (!res.ok) return showToast(res.error || 'Kurulum başarısız');
+      showToast('Kurulum tamamlandı!');
+      loadState();
+    };
+
+    $('btnUnlockMaster').onclick = () => {
+      const res = JSON.parse(N.unlockMasterSession($('gatePasswordInput').value));
+      if (!res.ok) return showToast(res.error || 'Şifre hatalı');
+      $('gatePasswordInput').value = '';
+      loadState();
+    };
+
+    $('btnSwitchTargetFromGate').onclick = () => {
+      const pass = $('gatePasswordInput').value;
+      if (!pass) return showToast('Önce Ana Şifreyi yazın');
+      const res = JSON.parse(N.switchRole('target', pass));
+      if (!res.ok) return showToast(res.error || 'Şifre hatalı');
+      loadState();
+    };
+
+    // Hedef cihaz butonları
+    $('btnTargetMaintToggle').onclick = () => {
+      if (state.maintenanceActive) {
+        N.lockMaintenanceNow();
+        showToast('Bakım izni kapatıldı, tam koruma devrede');
+        loadState();
+        return;
+      }
+      const pass = prompt('Yönetici Bakım İzni (5 dk) için Ana Şifreyi girin:');
+      if (!pass) return;
+      const res = JSON.parse(N.unlockMaintenance(pass, 5));
+      showToast(res.ok ? '5 dk bakım izni açıldı' : (res.error || 'Hatalı şifre'));
+      loadState();
+    };
+
+    $('btnTargetSyncNow').onclick = () => {
+      N.refreshTargetsNow();
+      showToast('Güncel durum gönderildi');
+    };
+
+    $('btnCopyAdb').onclick = () => {
+      N.copyText(state.adbDeviceOwnerCommand || '');
+      showToast('ADB Device Owner komutu kopyalandı');
+    };
+
+    $('btnTargetPickFolder').onclick = () => N.pickSafCommandFolder();
+    $('btnTargetAllFiles').onclick = () => N.requestAllFilesPermission();
+
+    $('btnTargetToMaster').onclick = () => {
+      const pass = prompt('Ana Cihaz moduna geçmek için Başlangıç Ana Şifresini girin:');
+      if (!pass) return;
+      const res = JSON.parse(N.switchRole('master', pass));
+      showToast(res.ok ? 'Ana Cihaz moduna geçildi' : (res.error || 'Şifre hatalı'));
+      loadState();
+    };
+
+    // Ana cihaz üst & sekmeler
+    $('masterTargetSelect').onchange = () => {
+      selectedTargetId = $('masterTargetSelect').value;
+      renderMaster();
+    };
+
+    $('btnCopyPairCode').onclick = () => {
+      N.copyText(state.pairingCode || state.familyId || '');
+      showToast('Eşleştirme kodu panoya kopyalandı (Şifre içermez)');
+    };
+
+    $('btnLockSession').onclick = () => {
+      N.lockMasterSession();
+      loadState();
+    };
+
+    document.querySelectorAll('.tab').forEach((t) => {
+      t.onclick = () => {
+        activeTab = t.dataset.tab;
+        document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
+        t.classList.add('active');
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+        $('tab-' + activeTab).classList.remove('hidden');
+      };
+    });
+
+    // Kilit & Süre sekmesi
+    document.querySelectorAll('.preset-btn').forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll('.preset-btn').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        $('lockCustomMins').value = b.dataset.mins;
+      };
+    });
+
+    $('btnSendLock').onclick = () => {
+      const mins = parseInt($('lockCustomMins').value || '0', 10) || 0;
+      const msg = $('lockMessageInput').value.trim();
+      sendCmd('LOCK_SCREEN', { durationMinutes: mins, message: msg },
+        mins > 0 ? `Cihaz ${mins} dk kilitlendi` : 'Cihaz süresiz kilitlendi');
+    };
+
+    $('btnSendUnlock').onclick = () => {
+      sendCmd('UNLOCK_SCREEN', { reason: 'Ana cihazdan erken açıldı' }, 'Erken kilit açma talimatı gönderildi');
+    };
+
+    $('btnPlus15').onclick = () => sendCmd('EXTEND_LOCK', { deltaMinutes: 15 }, '+15 dk süre eklendi');
+    $('btnMinus15').onclick = () => sendCmd('EXTEND_LOCK', { deltaMinutes: -15 }, '15 dk süre azaltıldı');
+
+    ['sleepEnabled', 'sleepStart', 'sleepEnd'].forEach((id) => {
+      $(id).addEventListener('change', () => { $('sleepEnabled').dataset.dirty = '1'; });
+    });
+
+    $('btnSaveSleep').onclick = () => {
+      delete $('sleepEnabled').dataset.dirty;
+      sendCmd('SET_SCHEDULE', {
+        enabled: $('sleepEnabled').checked,
+        startHHMM: $('sleepStart').value || '22:00',
+        endHHMM: $('sleepEnd').value || '07:30'
+      }, 'Uyku zamanlaması güncellendi');
+    };
+
+    $('btnGenOfflineCode').onclick = () => {
+      const opt = parseInt($('offlineCodeOption').value || '0', 10);
+      const res = JSON.parse(N.generateOfflineCode(opt));
+      if (!res.ok) return showToast(res.error || 'Kod üretilemedi');
+      const raw = res.code;
+      $('offlineCodeOut').textContent = raw.slice(0, 4) + ' ' + raw.slice(4);
+      $('offlineCodeOut').classList.remove('hidden');
+      N.copyText(raw);
+      showToast('8 haneli çevrimdışı kod üretildi ve kopyalandı');
+    };
+
+    // Uygulama & Beyaz Liste
+    $('btnUnlockAllAppsPerm').onclick = () => {
+      sendCmd('UNLOCK_APP_ONE_TAP', { packageName: '*', tempMinutes: 0 }, 'Tüm uygulama şifreleri tek tuşla çözüldü');
+    };
+    $('btnUnlockAllApps30').onclick = () => {
+      sendCmd('UNLOCK_APP_ONE_TAP', { packageName: '*', tempMinutes: 30 }, 'Tüm uygulamalar 30 dk serbest bırakıldı');
+    };
+    $('appSearchInput').oninput = () => renderMaster();
+    $('appFilterSelect').onchange = () => renderMaster();
+
+    // Bağlantı & Dosya Yolu sekmesi
+    ['cfgLocalFolder', 'cfgTunnelBase', 'cfgCustomCmdUrl', 'cfgCustomStatusUrl', 'cfgCustomAuth', 'cfgDeviceName'].forEach((id) => {
+      $(id).addEventListener('input', () => { $('cfgLocalFolder').dataset.dirty = '1'; });
+    });
+
+    $('btnMasterPickSaf').onclick = () => N.pickSafCommandFolder();
+    $('btnMasterClearSaf').onclick = () => N.clearSafCommandFolder();
+
+    $('btnSaveConnCfg').onclick = () => {
+      N.setConnectionConfig(
+        $('cfgLanEnabled').checked,
+        $('cfgTunnelEnabled').checked,
+        $('cfgTunnelBase').value.trim(),
+        $('cfgCustomCmdUrl').value.trim(),
+        $('cfgCustomStatusUrl').value.trim(),
+        $('cfgCustomAuth').value.trim(),
+        $('cfgLocalFolder').value.trim(),
+        $('cfgDeviceName').value.trim()
+      );
+      delete $('cfgLocalFolder').dataset.dirty;
+      showToast('Bağlantı ve dosya yolu ayarları kaydedildi');
+      loadState();
+    };
+
+    $('btnProbeLanIp').onclick = () => {
+      const ip = $('manualLanIpInput').value.trim();
+      if (!ip) return showToast('IP adresi yazın');
+      N.probeManualLanIp(ip);
+      showToast(ip + ' taranıyor…');
+    };
+
+    $('btnChangePass').onclick = () => {
+      const o = $('chgOldPass').value;
+      const n = $('chgNewPass').value;
+      const res = JSON.parse(N.changeMasterPassword(o, n));
+      if (!res.ok) return showToast(res.error || 'Şifre değiştirilemedi');
+      $('chgOldPass').value = '';
+      $('chgNewPass').value = '';
+      showToast('Ana şifre güncellendi (Hedef cihazlara yeni şifreyi de tanıtmayı unutmayın)');
+    };
+
+    $('btnMasterToTarget').onclick = () => {
+      const pass = prompt('Bu cihazı Hedef Cihaza çevirmek için Ana Şifreyi girin:');
+      if (!pass) return;
+      const res = JSON.parse(N.switchRole('target', pass));
+      showToast(res.ok ? 'Hedef Cihaz moduna geçildi' : (res.error || 'Şifre hatalı'));
+      loadState();
+    };
+
+    // OTA & Güvenlik sekmesi
+    $('btnCheckGithub').onclick = () => {
+      $('githubReleaseInfo').textContent = 'GitHub kontrol ediliyor…';
+      N.checkLatestGithubRelease();
+    };
+
+    $('btnUseLanApk').onclick = () => {
+      const url = state.connectionConfig && state.connectionConfig.localApkUrl;
+      if (!url) return showToast('Yerel Wi-Fi APK adresi henüz hazır değil');
+      $('otaUrlInput').value = url;
+      showToast('Yerel Wi-Fi APK adresi seçildi');
+    };
+
+    $('btnSendOtaScheduled').onclick = () => {
+      const hhmm = $('otaScheduleTime').value || '03:00';
+      const url = $('otaUrlInput').value.trim() || 'github';
+      sendCmd('UPDATE_APK', { apkUrl: url, mode: 'scheduled', scheduledTime: hhmm },
+        `Saat ${hhmm} için otomatik güncelleme talimatı gönderildi`);
+    };
+
+    $('btnSendOtaNow').onclick = () => {
+      const url = $('otaUrlInput').value.trim() || 'github';
+      sendCmd('UPDATE_APK', { apkUrl: url, mode: 'now', scheduledTime: '' },
+        'Hedef cihaza anında güncelleme talimatı gönderildi');
+    };
+
+    $('btnSelfUpdate').onclick = () => {
+      const url = $('otaUrlInput').value.trim() || 'github';
+      $('otaProgressBox').textContent = 'Bu cihaz için güncelleme başlatılıyor…';
+      N.selfUpdateApk(url);
+    };
+
+    $('btnSavePolicies').onclick = () => {
+      sendCmd('SET_PROTECTION', {
+        blockSettingsTamper: $('polSettings').checked,
+        blockUninstall: $('polUninstall').checked,
+        blockFactoryResetIfOwner: $('polReset').checked
+      }, 'Koruma politikaları güncellendi');
+    };
+  }
+
+  // Native Callback Köprüleri
+  window.onAilemStateChanged = () => loadState();
+  window.onAilemPeersChanged = () => loadState();
+  window.onAilemCommandDispatched = (cmd, wroteFile, lanSent, tunnelSent) => {
+    const channels = [];
+    if (wroteFile) channels.push('Dosya');
+    if (lanSent) channels.push('Wi-Fi');
+    if (tunnelSent) channels.push('İnternet');
+    if (channels.length > 0) {
+      showToast(`${cmd} gönderildi (${channels.join(' + ')})`);
+    }
+  };
+  window.onAilemGithubRelease = (jsonStr) => {
+    try {
+      const r = JSON.parse(jsonStr);
+      if (!r.ok) {
+        $('githubReleaseInfo').textContent = 'GitHub: ' + (r.error || 'Sürüm bulunamadı');
+        return;
+      }
+      const mb = r.size ? (r.size / (1024 * 1024)).toFixed(1) + ' MB' : '';
+      $('githubReleaseInfo').textContent = `${r.releaseTitle} (${mb}) • Mevcut: v${r.currentVersionName}`;
+      if (r.apkUrl) $('otaUrlInput').value = r.apkUrl;
+    } catch (e) { }
+  };
+  window.onAilemOtaProgress = (pct, msg) => {
+    $('otaProgressBox').textContent = `%${pct} — ${msg}`;
+  };
+  window.onAilemSelfUpdateResult = (jsonStr) => {
+    try {
+      const r = JSON.parse(jsonStr);
+      $('otaProgressBox').textContent = r.ok
+        ? (r.silent ? 'Sessiz kurulum tamamlanıyor…' : 'Kurulum penceresi açıldı')
+        : ('Hata: ' + (r.error || 'Bilinmeyen hata'));
+    } catch (e) { }
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    bindEvents();
+    loadState();
+    setInterval(() => {
+      if (state && state.role === 'master' && state.masterSessionActive && N) {
+        N.refreshTargetsNow();
+      }
+    }, 20000);
+  });
+})();

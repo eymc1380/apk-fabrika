@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#10b981</item>
+        <item name="colorPrimaryDark">#07101e</item>
+        <item name="colorAccent">#38bdf8</item>
+        <item name="android:windowBackground">@color/splash_bg</item>
+        <item name="android:statusBarColor">#07101e</item>
+        <item name="android:navigationBarColor">#07101e</item>
+    </style>
+
+    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/launch_screen</item>
+    </style>
+
+    <style name="AppTheme.LockScreen" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#10b981</item>
+        <item name="colorPrimaryDark">#050a14</item>
+        <item name="colorAccent">#38bdf8</item>
+        <item name="android:windowBackground">@color/splash_bg</item>
+        <item name="android:statusBarColor">#050a14</item>
+        <item name="android:navigationBarColor">#050a14</item>
+        <item name="android:windowShowWallpaper">false</item>
+    </style>
+</resources>

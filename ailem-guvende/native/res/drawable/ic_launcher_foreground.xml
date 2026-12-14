@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dış kalkan -->
+    <path
+        android:fillColor="#10b981"
+        android:pathData="M54,18 L82,28 L82,53 C82,70 69,83 54,90 C39,83 26,70 26,53 L26,28 Z" />
+    <!-- İç koyu kalkan -->
+    <path
+        android:fillColor="#0b172a"
+        android:pathData="M54,23 L77,31.5 L77,52.5 C77,66.5 66,77.5 54,84 C42,77.5 31,66.5 31,52.5 L31,31.5 Z" />
+    <!-- Kilit halkası -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38bdf8"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M45,50 L45,43 C45,38 49,34 54,34 C59,34 63,38 63,43 L63,50" />
+    <!-- Kilit gövdesi -->
+    <path
+        android:fillColor="#38bdf8"
+        android:pathData="M42,49 L66,49 Q69,49 69,52 L69,67 Q69,70 66,70 L42,70 Q39,70 39,67 L39,52 Q39,49 42,49 Z" />
+    <!-- Anahtar deliği -->
+    <path
+        android:fillColor="#0b172a"
+        android:pathData="M54,55 A3,3 0 1,1 53.9,55 Z M52.2,58.5 L55.8,58.5 L56.5,65 L51.5,65 Z" />
+</vector>

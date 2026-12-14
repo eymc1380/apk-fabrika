@@ -1,0 +1,652 @@
+package com.erhan.ailemguvende;
+
+import android.Manifest;
+import android.app.admin.DevicePolicyManager;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.BridgeActivity;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Ailem Güvende ana aktivitesi ve Capacitor WebView köprüsü ("AilemNative").
+ */
+public class MainActivity extends BridgeActivity {
+    private GuardianState state;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+
+    private ActivityResultLauncher<Intent> folderPickerLauncher;
+    private ActivityResultLauncher<Intent> genericSettingsLauncher;
+    private ActivityResultLauncher<String[]> permLauncher;
+
+    private final BroadcastReceiver uiReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String act = intent.getAction();
+            if ("com.erhan.ailemguvende.ACTION_OTA_PROGRESS".equals(act)) {
+                int pct = intent.getIntExtra("pct", 0);
+                String msg = intent.getStringExtra("message");
+                evalJs("window.onAilemOtaProgress && window.onAilemOtaProgress(" + pct + ", " + JSONObject.quote(msg == null ? "" : msg) + ");");
+            } else if ("com.erhan.ailemguvende.ACTION_PEERS_UPDATED".equals(act)) {
+                String peers = intent.getStringExtra("peersJson");
+                evalJs("window.onAilemPeersChanged && window.onAilemPeersChanged(" + JSONObject.quote(peers == null ? "[]" : peers) + ");");
+            } else {
+                evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+            }
+        }
+    };
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        state = GuardianState.get(this);
+
+        WebView webView = this.getBridge().getWebView();
+        WebSettings ws = webView.getSettings();
+        ws.setDomStorageEnabled(true);
+        webView.addJavascriptInterface(new Bridge(), "AilemNative");
+
+        folderPickerLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                        Uri treeUri = result.getData().getData();
+                        if (treeUri != null) {
+                            int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                            try {
+                                getContentResolver().takePersistableUriPermission(treeUri, flags);
+                            } catch (Exception ignored) { }
+                            state.setSafTreeUri(treeUri.toString());
+                            GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                            if (svc != null && svc.getFileChannel() != null) {
+                                svc.getFileChannel().pollNow();
+                            }
+                            evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+                        }
+                    }
+                });
+
+        genericSettingsLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> evalJs("window.onAilemStateChanged && window.onAilemStateChanged();"));
+
+        permLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestMultiplePermissions(),
+                result -> evalJs("window.onAilemStateChanged && window.onAilemStateChanged();"));
+
+        IntentFilter f = new IntentFilter();
+        f.addAction(CommandProcessor.ACTION_LOCK_STATE_CHANGED);
+        f.addAction(CommandProcessor.ACTION_STATUS_UPDATED);
+        f.addAction("com.erhan.ailemguvende.ACTION_UI_REFRESH");
+        f.addAction("com.erhan.ailemguvende.ACTION_PEERS_UPDATED");
+        f.addAction("com.erhan.ailemguvende.ACTION_OTA_PROGRESS");
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(uiReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(uiReceiver, f);
+        }
+
+        if (state.isConfigured()) {
+            GuardianForegroundService.ensureRunning(this);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (state != null && state.isConfigured()) {
+            GuardianForegroundService.ensureRunning(this);
+        }
+        evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+    }
+
+    @Override
+    public void onDestroy() {
+        try { unregisterReceiver(uiReceiver); } catch (Exception ignored) { }
+        super.onDestroy();
+    }
+
+    private void evalJs(String js) {
+        try {
+            WebView wv = getBridge().getWebView();
+            if (wv != null) wv.post(() -> wv.evaluateJavascript(js, null));
+        } catch (Exception ignored) { }
+    }
+
+    private String buildPairingCodeString() {
+        try {
+            JSONObject cfg = new JSONObject();
+            cfg.put("familyId", state.getFamilyId());
+            cfg.put("tunnelBaseUrl", state.getTunnelBaseUrl());
+            cfg.put("customFileUrl", state.getCustomFileUrl());
+            cfg.put("customStatusUrl", state.getCustomStatusUrl());
+            cfg.put("localFolderPath", state.getLocalFolderPath());
+            String b64 = Base64.encodeToString(cfg.toString().getBytes(StandardCharsets.UTF_8),
+                    Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            return "AG1CFG:" + b64;
+        } catch (Exception e) {
+            return state.getFamilyId();
+        }
+    }
+
+    public class Bridge {
+
+        @JavascriptInterface
+        public String getDashboardState() {
+            JSONObject o = new JSONObject();
+            try {
+                boolean configured = state.isConfigured();
+                o.put("configured", configured);
+                o.put("role", state.getRole());
+                o.put("masterSessionActive", state.isMasterSessionActive());
+                o.put("maintenanceActive", state.isMaintenanceWindowActive());
+                o.put("maintenanceRemainingSec", state.getMaintenanceRemainingSec());
+                o.put("pinCooldownSec", state.getPinCooldownRemainingSec());
+                o.put("deviceId", state.getDeviceId());
+                o.put("deviceName", state.getDeviceName());
+                o.put("familyId", state.getFamilyId());
+                o.put("topicPrefix", state.getTopicPrefix());
+                o.put("pairingCode", configured ? buildPairingCodeString() : "");
+
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                o.put("versionName", pi.versionName);
+                o.put("versionCode", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : (long) pi.versionCode);
+
+                o.put("screenLocked", state.isScreenLocked());
+                o.put("inSleepSchedule", state.isInSleepWindowNow());
+                long remMs = state.getLockRemainingMs();
+                o.put("lockRemainingSec", remMs < 0 ? -1L : (remMs + 999L) / 1000L);
+                o.put("lockMessage", state.getLockMessage());
+
+                o.put("health", CommandProcessor.collectPermissionsHealth(MainActivity.this));
+                o.put("adbDeviceOwnerCommand",
+                        "adb shell dpm set-device-owner " + getPackageName() + "/.GuardianAdminReceiver");
+
+                JSONObject conn = new JSONObject();
+                FileCommandChannel fcc = new FileCommandChannel(MainActivity.this);
+                conn.put("localCommandPath", fcc.getActiveDisplayPath());
+                conn.put("localFolderPath", state.getLocalFolderPath());
+                conn.put("safTreeUri", state.getSafTreeUri());
+                conn.put("lanEnabled", state.isLanEnabled());
+                conn.put("tunnelEnabled", state.isTunnelEnabled());
+                conn.put("tunnelBaseUrl", state.getTunnelBaseUrl());
+                conn.put("customFileUrl", state.getCustomFileUrl());
+                conn.put("customStatusUrl", state.getCustomStatusUrl());
+                conn.put("customFileAuth", state.getCustomFileAuth());
+                conn.put("localIp", LanLinkManager.getLocalIpv4());
+                GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                conn.put("localApkUrl", svc != null && svc.getLanManager() != null
+                        ? svc.getLanManager().getLocalApkServeUrl() : "");
+                o.put("connectionConfig", conn);
+
+                o.put("sleepSchedule", state.getSleepSchedule());
+                JSONObject prot = new JSONObject();
+                prot.put("blockSettingsTamper", state.isBlockSettingsTamper());
+                prot.put("blockUninstall", state.isBlockUninstall());
+                prot.put("blockFactoryResetIfOwner", state.isBlockFactoryResetIfOwner());
+                o.put("protectionFlags", prot);
+
+                o.put("whitelistPackages", state.getWhitelistJsonArray());
+                JSONArray appLocksArr = new JSONArray();
+                for (GuardianState.AppLockRule r : state.getAppLocks().values()) {
+                    appLocksArr.put(r.toJson());
+                }
+                o.put("appLocks", appLocksArr);
+                o.put("tamperLogs", state.getTamperLogs());
+                o.put("pairedTargets", state.getPairedTargetsList());
+                o.put("lanPeers", svc != null && svc.getLanManager() != null
+                        ? new JSONArray(svc.getLanManager().getPeersJson()) : new JSONArray());
+
+                o.put("lastUpdateStatus", state.getLastUpdateStatus());
+                o.put("scheduledUpdateHHMM", state.getScheduledUpdateHHMM());
+                o.put("pendingUpdateUrl", state.getPendingUpdateUrl());
+                o.put("githubRepo", state.getGithubRepo());
+                o.put("githubTag", state.getGithubTag());
+
+                // Yerel cihazın yüklü uygulamaları (Hem hedef özeti hem test için)
+                if (GuardianState.ROLE_TARGET.equals(state.getRole()) || state.isMasterSessionActive()) {
+                    o.put("localApps", CommandProcessor.collectLaunchableAppsJson(MainActivity.this));
+                } else {
+                    o.put("localApps", new JSONArray());
+                }
+            } catch (Exception ignored) { }
+            return o.toString();
+        }
+
+        @JavascriptInterface
+        public String setupDevice(String role, String familyIdOrPairingCode, String masterPassword, String deviceName) {
+            JSONObject res = new JSONObject();
+            try {
+                if (masterPassword == null || masterPassword.trim().length() < 4) {
+                    res.put("ok", false);
+                    res.put("error", "Ana şifre en az 4 karakter olmalıdır.");
+                    return res.toString();
+                }
+
+                String famId = familyIdOrPairingCode == null ? "" : familyIdOrPairingCode.trim();
+                if (famId.startsWith("AG1CFG:")) {
+                    String b64 = famId.substring(7).trim();
+                    String json = new String(Base64.decode(b64, Base64.URL_SAFE | Base64.NO_WRAP), StandardCharsets.UTF_8);
+                    JSONObject cfg = new JSONObject(json);
+                    famId = cfg.optString("familyId", "");
+                    state.setConnectionConfig(
+                            true,
+                            true,
+                            cfg.optString("tunnelBaseUrl", "https://ntfy.sh"),
+                            cfg.optString("customFileUrl", ""),
+                            cfg.optString("customStatusUrl", ""),
+                            state.getCustomFileAuth()
+                    );
+                    String lfp = cfg.optString("localFolderPath", "");
+                    if (!lfp.isEmpty()) state.setLocalFolderPath(lfp);
+                }
+
+                boolean ok = state.configureDevice(role, famId, masterPassword.trim(), deviceName);
+                if (ok) {
+                    GuardianAdminReceiver.applyDeviceOwnerPolicies(MainActivity.this);
+                    GuardianForegroundService.ensureRunning(MainActivity.this);
+                    GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                    if (svc != null) {
+                        svc.pushStatusEverywhereAsync(true);
+                    }
+                }
+                res.put("ok", ok);
+                res.put("familyId", state.getFamilyId());
+                res.put("role", state.getRole());
+            } catch (Exception e) {
+                try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+            }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String unlockMasterSession(String password) {
+            JSONObject res = new JSONObject();
+            try {
+                long cool = state.getPinCooldownRemainingSec();
+                if (cool > 0) {
+                    res.put("ok", false);
+                    res.put("error", "Çok fazla yanlış deneme. " + cool + " sn bekleyin.");
+                    return res.toString();
+                }
+                boolean ok = state.unlockMasterSession(password, 20);
+                res.put("ok", ok);
+                if (!ok) res.put("error", "Ana cihaz şifresi hatalı! Şifre girilmeden Ana Cihaz yetkisi açılmaz.");
+            } catch (Exception ignored) { }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public void lockMasterSession() {
+            state.lockMasterSessionNow();
+            evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+        }
+
+        @JavascriptInterface
+        public String switchRole(String targetRole, String password) {
+            JSONObject res = new JSONObject();
+            try {
+                boolean ok = state.switchRoleWithPassword(targetRole, password);
+                res.put("ok", ok);
+                if (ok) {
+                    GuardianAdminReceiver.applyDeviceOwnerPolicies(MainActivity.this);
+                    GuardianForegroundService.ensureRunning(MainActivity.this);
+                    GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                    if (svc != null) svc.pushStatusEverywhereAsync(true);
+                } else {
+                    res.put("error", "Rol değiştirmek için Ana Şifre gereklidir.");
+                }
+            } catch (Exception ignored) { }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String unlockMaintenance(String password, int minutes) {
+            JSONObject res = new JSONObject();
+            try {
+                boolean ok = state.unlockMaintenanceWindow(password, minutes <= 0 ? 5 : minutes);
+                if (ok) GuardianAdminReceiver.applyDeviceOwnerPolicies(MainActivity.this);
+                res.put("ok", ok);
+                if (!ok) res.put("error", "Yönetici şifresi hatalı!");
+            } catch (Exception ignored) { }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public void lockMaintenanceNow() {
+            state.lockMaintenanceWindow();
+            GuardianAdminReceiver.applyDeviceOwnerPolicies(MainActivity.this);
+            evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+        }
+
+        @JavascriptInterface
+        public String changeMasterPassword(String oldPassword, String newPassword) {
+            JSONObject res = new JSONObject();
+            try {
+                boolean ok = state.changeMasterPassword(oldPassword, newPassword);
+                res.put("ok", ok);
+                if (!ok) res.put("error", "Mevcut şifre hatalı veya yeni şifre 4 karakterden kısa.");
+            } catch (Exception ignored) { }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String sendMasterCommand(String targetDeviceId, String cmd, String paramsJsonStr) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!state.isMasterSessionActive()) {
+                    res.put("ok", false);
+                    res.put("requireAuth", true);
+                    res.put("error", "Ana cihaz şifresi doğrulanmadan talimat gönderilemez.");
+                    return res.toString();
+                }
+
+                JSONObject params = (paramsJsonStr == null || paramsJsonStr.trim().isEmpty())
+                        ? new JSONObject() : new JSONObject(paramsJsonStr);
+                long seq = state.nextOutboundSeq();
+                JSONObject env = GuardianCrypto.createSignedCommand(
+                        state.getFamilyId(),
+                        state.getHmacKeyB64(),
+                        state.getDeviceId(),
+                        state.getDeviceName(),
+                        targetDeviceId,
+                        cmd,
+                        params,
+                        seq
+                );
+
+                // 1) Ana cihazın kendi yerel talimat dosya yoluna da yaz (Syncthing/Klasör eşitleyici için)
+                FileCommandChannel fcc = new FileCommandChannel(MainActivity.this);
+                boolean wroteFile = fcc.writeCommandFile(env);
+
+                // 2) Arka planda Wi-Fi LAN + Şifreli İnternet Tüneli (ntfy/WebDAV) üzerinden gönder
+                pool.execute(() -> {
+                    GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                    boolean lanSent = false;
+                    boolean tunnelSent = false;
+                    if (svc != null) {
+                        if (svc.getLanManager() != null) {
+                            lanSent = svc.getLanManager().sendCommandToLanTargets(env);
+                        }
+                        if (svc.getTunnelClient() != null) {
+                            tunnelSent = svc.getTunnelClient().publishEncryptedCommand(env);
+                        }
+                    } else {
+                        EncryptedTunnelClient tc = new EncryptedTunnelClient(MainActivity.this, null);
+                        tunnelSent = tc.publishEncryptedCommand(env);
+                    }
+                    final boolean fLan = lanSent;
+                    final boolean fTun = tunnelSent;
+                    evalJs("window.onAilemCommandDispatched && window.onAilemCommandDispatched("
+                            + JSONObject.quote(cmd) + ", " + wroteFile + ", " + fLan + ", " + fTun + ");");
+                });
+
+                state.addTamperLog("GONDERILDI", cmd + " talimatı gönderildi (Hedef: " + targetDeviceId + ")");
+                res.put("ok", true);
+                res.put("wroteFile", wroteFile);
+                res.put("commandId", env.optString("commandId"));
+            } catch (Exception e) {
+                try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+            }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String generateOfflineCode(int optionIdx) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!state.isMasterSessionActive()) {
+                    res.put("ok", false);
+                    res.put("error", "Kod üretmek için Ana Cihaz şifresi gereklidir.");
+                    return res.toString();
+                }
+                String code = GuardianCrypto.generateOfflineCode(
+                        state.getFamilyId(), state.getHmacKeyB64(), optionIdx, System.currentTimeMillis());
+                res.put("ok", !code.isEmpty());
+                res.put("code", code);
+            } catch (Exception ignored) { }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public void refreshTargetsNow() {
+            pool.execute(() -> {
+                GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                if (svc != null) {
+                    if (svc.getLanManager() != null) {
+                        svc.getLanManager().sendDiscoveryBurst(true);
+                        svc.getLanManager().pollTargetsStatusNow();
+                    }
+                    if (svc.getTunnelClient() != null) {
+                        svc.getTunnelClient().pollOnceNow();
+                    }
+                    if (GuardianState.ROLE_TARGET.equals(state.getRole())) {
+                        svc.pushStatusEverywhereAsync(true);
+                    }
+                }
+                // Ana cihaz klasöründeki durum.json (Syncthing ile geldiyse) okunur
+                if (GuardianState.ROLE_MASTER.equals(state.getRole())) {
+                    FileCommandChannel fcc = new FileCommandChannel(MainActivity.this);
+                    String statusTxt = fcc.readStatusFileText();
+                    if (statusTxt != null && !statusTxt.trim().isEmpty()) {
+                        try {
+                            JSONObject st = new JSONObject(statusTxt);
+                            if (state.getFamilyId().equalsIgnoreCase(st.optString("familyId", ""))) {
+                                state.upsertPairedTarget(st, "Yerel Dosya Yolu");
+                            }
+                        } catch (Exception ignored) { }
+                    }
+                }
+                evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+            });
+        }
+
+        @JavascriptInterface
+        public void probeManualLanIp(String ip) {
+            if (ip == null || ip.trim().isEmpty()) return;
+            pool.execute(() -> {
+                GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                if (svc != null && svc.getLanManager() != null) {
+                    svc.getLanManager().probeHostHttp(ip.trim(), LanLinkManager.HTTP_PORT);
+                    svc.getLanManager().pollTargetsStatusNow();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setConnectionConfig(boolean lan, boolean tunnel, String tunnelBaseUrl,
+                                        String customFileUrl, String customStatusUrl, String customAuth,
+                                        String localFolderPath, String deviceName) {
+            state.setConnectionConfig(lan, tunnel, tunnelBaseUrl, customFileUrl, customStatusUrl, customAuth);
+            if (localFolderPath != null && !localFolderPath.trim().isEmpty()) {
+                state.setLocalFolderPath(localFolderPath.trim());
+            }
+            if (deviceName != null && !deviceName.trim().isEmpty()) {
+                state.setDeviceName(deviceName.trim());
+            }
+            GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+            if (svc != null && svc.getFileChannel() != null) {
+                svc.getFileChannel().startWatching();
+            }
+            evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+        }
+
+        @JavascriptInterface
+        public void pickSafCommandFolder() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    folderPickerLauncher.launch(i);
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void clearSafCommandFolder() {
+            state.setSafTreeUri("");
+            evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+        }
+
+        @JavascriptInterface
+        public void checkLatestGithubRelease() {
+            pool.execute(() -> {
+                JSONObject rel = ApkUpdateManager.checkLatestGithubRelease(MainActivity.this);
+                evalJs("window.onAilemGithubRelease && window.onAilemGithubRelease(" + JSONObject.quote(rel.toString()) + ");");
+            });
+        }
+
+        @JavascriptInterface
+        public void selfUpdateApk(String apkUrl) {
+            pool.execute(() -> {
+                JSONObject res = ApkUpdateManager.downloadAndInstall(MainActivity.this, apkUrl, (pct, msg) ->
+                        evalJs("window.onAilemOtaProgress && window.onAilemOtaProgress(" + pct + ", " + JSONObject.quote(msg) + ");"));
+                evalJs("window.onAilemSelfUpdateResult && window.onAilemSelfUpdateResult(" + JSONObject.quote(res.toString()) + ");");
+            });
+        }
+
+        // ---------------- İzin İsteme Yardımcıları ----------------
+
+        @JavascriptInterface
+        public void requestDeviceAdmin() {
+            runOnUiThread(() -> {
+                try {
+                    ComponentName admin = new ComponentName(MainActivity.this, GuardianAdminReceiver.class);
+                    Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+                    i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+                    i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                            "Süreli ekran kilitleme ve silme koruması için Cihaz Yöneticisi yetkisi gereklidir.");
+                    genericSettingsLauncher.launch(i);
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            runOnUiThread(() -> {
+                try {
+                    genericSettingsLauncher.launch(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestOverlayPermission() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        genericSettingsLauncher.launch(i);
+                    }
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestUsageStatsPermission() {
+            runOnUiThread(() -> {
+                try {
+                    genericSettingsLauncher.launch(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestBatteryExemption() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:" + getPackageName()));
+                            genericSettingsLauncher.launch(i);
+                        }
+                    }
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestAllFilesPermission() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        genericSettingsLauncher.launch(i);
+                    } else if (Build.VERSION.SDK_INT < 30) {
+                        permLauncher.launch(new String[]{
+                                Manifest.permission.READ_EXTERNAL_STORAGE,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        });
+                    }
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestInstallPermission() {
+            runOnUiThread(() -> {
+                try {
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        genericSettingsLauncher.launch(i);
+                    }
+                } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        permLauncher.launch(new String[]{Manifest.permission.POST_NOTIFICATIONS});
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void copyText(String text) {
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Ailem Güvende", text == null ? "" : text));
+                    }
+                } catch (Exception ignored) { }
+            });
+        }
+    }
+}

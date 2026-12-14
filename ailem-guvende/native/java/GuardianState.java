@@ -1,0 +1,1021 @@
+package com.erhan.ailemguvende;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Environment;
+import android.os.SystemClock;
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Ailem Güvende kalıcı durum deposu:
+ * - Rol (unconfigured / master / target), Başlangıç Şifresi doğrulama ve bakım izin penceresi
+ * - Saat manipülasyonuna dayanıklı (monotonic elapsedRealtime) kilit zamanlayıcı
+ * - Uygulama bazlı şifre kuralları ve Muaf (Beyaz Liste) uygulamalar
+ * - Uyku saatleri, çoklu bağlantı yolları, OTA güncelleme planı ve kurcalama günlükleri
+ */
+public class GuardianState {
+    private static final String PREFS_NAME = "ailem_guvende_state";
+    private static final Object LOCK = new Object();
+
+    public static final String ROLE_UNCONFIGURED = "unconfigured";
+    public static final String ROLE_MASTER = "master";
+    public static final String ROLE_TARGET = "target";
+
+    public static final Set<String> SYSTEM_EMERGENCY_PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.samsung.android.incallui",
+            "com.android.incallui",
+            "com.android.phone",
+            "com.android.server.telecom",
+            "com.android.emergency",
+            "com.android.contacts",
+            "com.google.android.contacts",
+            "com.samsung.android.app.contacts"
+    )));
+
+    private static volatile GuardianState instance;
+
+    private final Context ctx;
+    private final SharedPreferences prefs;
+
+    // Bellek içi geçici oturum süreleri (uygulama kapanınca otomatik kilitlenir)
+    private volatile long masterUnlockedUntilMs = 0L;
+    private volatile long maintenanceUnlockedUntilMs = 0L;
+    private volatile String activeSessionUnlockedPkg = "";
+    private volatile long lastElapsedTickMs = 0L;
+    private volatile long failedPinAttempts = 0L;
+    private volatile long pinCooldownUntilMs = 0L;
+
+    public static class AppLockRule {
+        public String packageName;
+        public String appName;
+        public boolean locked;
+        public String pinHash;       // Boş ise Ana Şifre ile açılır
+        public long tempUnlockUntilMs;
+        public int dailyLimitMin;    // 0 = günlük kota yok
+        public long usedTodayMs;
+        public String usedDayKey;
+
+        public JSONObject toJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("packageName", packageName);
+                o.put("appName", appName == null ? packageName : appName);
+                o.put("locked", locked);
+                o.put("pinHash", pinHash == null ? "" : pinHash);
+                o.put("hasCustomPin", pinHash != null && !pinHash.isEmpty());
+                o.put("tempUnlockUntilMs", tempUnlockUntilMs);
+                o.put("dailyLimitMin", dailyLimitMin);
+                o.put("usedTodayMs", usedTodayMs);
+                o.put("usedDayKey", usedDayKey == null ? "" : usedDayKey);
+            } catch (Exception ignored) { }
+            return o;
+        }
+
+        public static AppLockRule fromJson(JSONObject o) {
+            AppLockRule r = new AppLockRule();
+            r.packageName = o.optString("packageName", "");
+            r.appName = o.optString("appName", r.packageName);
+            r.locked = o.optBoolean("locked", false);
+            r.pinHash = o.optString("pinHash", "");
+            r.tempUnlockUntilMs = o.optLong("tempUnlockUntilMs", 0L);
+            r.dailyLimitMin = o.optInt("dailyLimitMin", 0);
+            r.usedTodayMs = o.optLong("usedTodayMs", 0L);
+            r.usedDayKey = o.optString("usedDayKey", "");
+            return r;
+        }
+    }
+
+    private GuardianState(Context context) {
+        this.ctx = context.getApplicationContext();
+        this.prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        ensureDefaults();
+    }
+
+    public static GuardianState get(Context context) {
+        if (instance == null) {
+            synchronized (LOCK) {
+                if (instance == null) {
+                    instance = new GuardianState(context);
+                }
+            }
+        }
+        return instance;
+    }
+
+    private void ensureDefaults() {
+        synchronized (LOCK) {
+            SharedPreferences.Editor ed = prefs.edit();
+            boolean changed = false;
+            if (prefs.getString("deviceId", "").isEmpty()) {
+                ed.putString("deviceId", UUID.randomUUID().toString());
+                changed = true;
+            }
+            if (prefs.getString("deviceName", "").isEmpty()) {
+                String model = Build.MODEL == null ? "Android" : Build.MODEL.trim();
+                ed.putString("deviceName", model);
+                changed = true;
+            }
+            if (prefs.getString("localFolderPath", "").isEmpty()) {
+                File docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS);
+                File defDir = new File(docs, "AilemGuvende");
+                ed.putString("localFolderPath", defDir.getAbsolutePath());
+                changed = true;
+            }
+            if (!prefs.contains("tunnelBaseUrl")) {
+                ed.putString("tunnelBaseUrl", "https://ntfy.sh");
+                changed = true;
+            }
+            if (!prefs.contains("githubRepo")) {
+                ed.putString("githubRepo", "eymc1380/apk-fabrika");
+                changed = true;
+            }
+            if (!prefs.contains("githubTag")) {
+                ed.putString("githubTag", "ailem-guvende-latest");
+                changed = true;
+            }
+            if (!prefs.contains("whitelistJson")) {
+                JSONArray wl = new JSONArray();
+                wl.put("com.android.dialer");
+                wl.put("com.google.android.dialer");
+                wl.put("com.samsung.android.dialer");
+                wl.put("com.android.mms");
+                wl.put("com.google.android.apps.messaging");
+                ed.putString("whitelistJson", wl.toString());
+                changed = true;
+            }
+            if (changed) ed.apply();
+        }
+    }
+
+    // ---------------- Kimlik, Rol ve Şifre Doğrulama ----------------
+
+    public String getRole() {
+        return prefs.getString("role", ROLE_UNCONFIGURED);
+    }
+
+    public String getDeviceId() {
+        return prefs.getString("deviceId", "");
+    }
+
+    public String getDeviceName() {
+        return prefs.getString("deviceName", Build.MODEL);
+    }
+
+    public void setDeviceName(String name) {
+        if (name == null || name.trim().isEmpty()) return;
+        prefs.edit().putString("deviceName", name.trim()).apply();
+    }
+
+    public String getFamilyId() {
+        return prefs.getString("familyId", "");
+    }
+
+    public String getAesKeyB64() {
+        return prefs.getString("aesKeyB64", "");
+    }
+
+    public String getHmacKeyB64() {
+        return prefs.getString("hmacKeyB64", "");
+    }
+
+    public String getTopicPrefix() {
+        return prefs.getString("topicPrefix", "");
+    }
+
+    public boolean isConfigured() {
+        return !ROLE_UNCONFIGURED.equals(getRole())
+                && !getFamilyId().isEmpty()
+                && !getHmacKeyB64().isEmpty()
+                && !prefs.getString("masterPassHash", "").isEmpty();
+    }
+
+    /**
+     * İlk kurulum veya Ana/Hedef Cihaz eşleştirme.
+     * Ana Cihaz olarak sayılabilmesi için başlangıç şifresinin doğru girilmiş olması zorunludur.
+     */
+    public boolean configureDevice(String role, String familyId, String masterPassword, String deviceName) {
+        synchronized (LOCK) {
+            if (masterPassword == null || masterPassword.trim().length() < 4) return false;
+            String normFam = GuardianCrypto.normalizeFamilyId(familyId);
+            if (normFam.isEmpty()) normFam = GuardianCrypto.generateFamilyId();
+
+            String salt = GuardianCrypto.randomSaltB64();
+            String passHash = GuardianCrypto.hashPassword(masterPassword, salt);
+            GuardianCrypto.DerivedFamilyKeys keys = GuardianCrypto.deriveFamilyKeys(normFam, masterPassword);
+
+            SharedPreferences.Editor ed = prefs.edit();
+            ed.putString("role", ROLE_MASTER.equals(role) ? ROLE_MASTER : ROLE_TARGET);
+            ed.putString("familyId", keys.familyId);
+            ed.putString("masterSalt", salt);
+            ed.putString("masterPassHash", passHash);
+            ed.putString("aesKeyB64", keys.aesKeyB64);
+            ed.putString("hmacKeyB64", keys.hmacKeyB64);
+            ed.putString("topicPrefix", keys.topicPrefix);
+            if (deviceName != null && !deviceName.trim().isEmpty()) {
+                ed.putString("deviceName", deviceName.trim());
+            }
+            ed.apply();
+
+            if (ROLE_MASTER.equals(role)) {
+                masterUnlockedUntilMs = System.currentTimeMillis() + 15L * 60L * 1000L;
+                maintenanceUnlockedUntilMs = 0L;
+            } else {
+                masterUnlockedUntilMs = 0L;
+                // İlk kurulumda izinleri sorunsuz verebilmek için 10 dk kurulum penceresi
+                maintenanceUnlockedUntilMs = System.currentTimeMillis() + 10L * 60L * 1000L;
+            }
+            addTamperLog("KURULUM", "Cihaz '" + (ROLE_MASTER.equals(role) ? "Ana Cihaz" : "Hedef Cihaz") + "' olarak ayarlandı");
+            return true;
+        }
+    }
+
+    public boolean verifyMasterPassword(String enteredPassword) {
+        synchronized (LOCK) {
+            long now = System.currentTimeMillis();
+            if (now < pinCooldownUntilMs) {
+                return false;
+            }
+            String salt = prefs.getString("masterSalt", "");
+            String hash = prefs.getString("masterPassHash", "");
+            boolean ok = GuardianCrypto.verifyPassword(enteredPassword, salt, hash);
+            if (ok) {
+                failedPinAttempts = 0;
+                pinCooldownUntilMs = 0;
+            } else {
+                failedPinAttempts++;
+                if (failedPinAttempts >= 3) {
+                    long sec = Math.min(300L, 15L * (failedPinAttempts - 2));
+                    pinCooldownUntilMs = now + sec * 1000L;
+                }
+                addTamperLog("YANLIS_SIFRE", "Başarısız yönetici şifresi denemesi (#" + failedPinAttempts + ")");
+            }
+            return ok;
+        }
+    }
+
+    public long getPinCooldownRemainingSec() {
+        long rem = pinCooldownUntilMs - System.currentTimeMillis();
+        return rem > 0 ? (rem + 999) / 1000 : 0;
+    }
+
+    /**
+     * Ana Cihaz oturumunu şifre ile açar; şifre girilmedikçe Ana Cihaz yetkisi verilmez.
+     */
+    public boolean unlockMasterSession(String enteredPassword, int minutes) {
+        if (!verifyMasterPassword(enteredPassword)) return false;
+        masterUnlockedUntilMs = System.currentTimeMillis() + Math.max(1, minutes) * 60_000L;
+        return true;
+    }
+
+    public void lockMasterSessionNow() {
+        masterUnlockedUntilMs = 0L;
+    }
+
+    public boolean isMasterSessionActive() {
+        return ROLE_MASTER.equals(getRole()) && System.currentTimeMillis() < masterUnlockedUntilMs;
+    }
+
+    /**
+     * Hedef cihazda Ayarlar/Yönetici bakımı için geçici yönetici izni verir.
+     */
+    public boolean unlockMaintenanceWindow(String enteredPassword, int minutes) {
+        if (!verifyMasterPassword(enteredPassword)) return false;
+        maintenanceUnlockedUntilMs = System.currentTimeMillis() + Math.max(1, minutes) * 60_000L;
+        addTamperLog("BAKIM_IZNI", minutes + " dk yönetici bakım izni verildi");
+        return true;
+    }
+
+    public void lockMaintenanceWindow() {
+        maintenanceUnlockedUntilMs = 0L;
+    }
+
+    public boolean isMaintenanceWindowActive() {
+        return System.currentTimeMillis() < maintenanceUnlockedUntilMs;
+    }
+
+    public long getMaintenanceRemainingSec() {
+        long rem = maintenanceUnlockedUntilMs - System.currentTimeMillis();
+        return rem > 0 ? (rem + 999) / 1000 : 0;
+    }
+
+    public boolean changeMasterPassword(String oldPassword, String newPassword) {
+        synchronized (LOCK) {
+            if (!verifyMasterPassword(oldPassword)) return false;
+            if (newPassword == null || newPassword.trim().length() < 4) return false;
+            String role = getRole();
+            return configureDevice(role, getFamilyId(), newPassword, getDeviceName());
+        }
+    }
+
+    public boolean switchRoleWithPassword(String targetRole, String password) {
+        synchronized (LOCK) {
+            if (!verifyMasterPassword(password)) return false;
+            String norm = ROLE_MASTER.equals(targetRole) ? ROLE_MASTER : ROLE_TARGET;
+            prefs.edit().putString("role", norm).apply();
+            if (ROLE_MASTER.equals(norm)) {
+                masterUnlockedUntilMs = System.currentTimeMillis() + 15L * 60L * 1000L;
+            } else {
+                masterUnlockedUntilMs = 0L;
+            }
+            addTamperLog("ROL_DEGISIMI", "Cihaz rolü '" + norm + "' olarak değiştirildi");
+            return true;
+        }
+    }
+
+    // ---------------- Ekran Kilidi & Saat Manipülasyonuna Dayanıklı Sayaç ----------------
+
+    public boolean isScreenLocked() {
+        return prefs.getBoolean("screenLocked", false);
+    }
+
+    public long getLockDurationMs() {
+        return prefs.getLong("lockDurationMs", 0L);
+    }
+
+    public long getLockRemainingMs() {
+        synchronized (LOCK) {
+            if (!isScreenLocked()) return 0L;
+            long dur = prefs.getLong("lockDurationMs", 0L);
+            if (dur <= 0L) return -1L; // Süresiz (manuel açılana kadar)
+            long rem = prefs.getLong("lockRemainingMs", 0L);
+            if (lastElapsedTickMs > 0L) {
+                long nowElapsed = SystemClock.elapsedRealtime();
+                if (nowElapsed >= lastElapsedTickMs) {
+                    rem = Math.max(0L, rem - (nowElapsed - lastElapsedTickMs));
+                }
+            }
+            return rem;
+        }
+    }
+
+    public String getLockMessage() {
+        return prefs.getString("lockMessage", "Cihaz yönetici tarafından kilitlendi.");
+    }
+
+    public void startScreenLock(int durationMinutes, String message) {
+        synchronized (LOCK) {
+            long durMs = durationMinutes > 0 ? durationMinutes * 60_000L : 0L;
+            long now = System.currentTimeMillis();
+            lastElapsedTickMs = SystemClock.elapsedRealtime();
+            prefs.edit()
+                    .putBoolean("screenLocked", true)
+                    .putLong("lockDurationMs", durMs)
+                    .putLong("lockRemainingMs", durMs)
+                    .putLong("lockStartedAtMs", now)
+                    .putLong("lockUntilWallMs", durMs > 0 ? now + durMs : 0L)
+                    .putString("lockMessage", (message == null || message.trim().isEmpty())
+                            ? "Cihaz yönetici tarafından kilitlendi." : message.trim())
+                    .apply();
+            addTamperLog("EKRAN_KILIT", durationMinutes > 0 ? (durationMinutes + " dk kilit başlatıldı") : "Süresiz kilit başlatıldı");
+        }
+    }
+
+    public void extendScreenLock(int deltaMinutes) {
+        synchronized (LOCK) {
+            if (!isScreenLocked()) {
+                if (deltaMinutes > 0) startScreenLock(deltaMinutes, getLockMessage());
+                return;
+            }
+            long dur = prefs.getLong("lockDurationMs", 0L);
+            if (dur <= 0L) return; // Süresiz kilit
+            long currentRem = Math.max(0L, getLockRemainingMs());
+            long updated = Math.max(0L, currentRem + deltaMinutes * 60_000L);
+            lastElapsedTickMs = SystemClock.elapsedRealtime();
+            if (updated == 0L) {
+                unlockScreen("Süre sıfırlandı");
+                return;
+            }
+            prefs.edit()
+                    .putLong("lockDurationMs", Math.max(dur, updated))
+                    .putLong("lockRemainingMs", updated)
+                    .putLong("lockUntilWallMs", System.currentTimeMillis() + updated)
+                    .apply();
+            addTamperLog("SURE_GUNCELLEME", (deltaMinutes >= 0 ? "+" : "") + deltaMinutes + " dk güncellendi");
+        }
+    }
+
+    /**
+     * ForegroundService her saniye bu metodu çağırır; sistem saati ileri alınsa bile monotonic süreyi eksiltir.
+     * Süre dolduysa true döner.
+     */
+    public boolean tickLockTimer() {
+        synchronized (LOCK) {
+            if (!isScreenLocked()) {
+                lastElapsedTickMs = 0L;
+                return false;
+            }
+            long dur = prefs.getLong("lockDurationMs", 0L);
+            if (dur <= 0L) return false; // Süresiz
+
+            long nowElapsed = SystemClock.elapsedRealtime();
+            if (lastElapsedTickMs <= 0L || nowElapsed < lastElapsedTickMs) {
+                lastElapsedTickMs = nowElapsed;
+                return false;
+            }
+            long delta = nowElapsed - lastElapsedTickMs;
+            lastElapsedTickMs = nowElapsed;
+            long rem = Math.max(0L, prefs.getLong("lockRemainingMs", 0L) - delta);
+            prefs.edit().putLong("lockRemainingMs", rem).apply();
+            if (rem <= 0L) {
+                unlockScreen("Süre tamamlandı");
+                return true;
+            }
+            return false;
+        }
+    }
+
+    public void unlockScreen(String reason) {
+        synchronized (LOCK) {
+            lastElapsedTickMs = 0L;
+            prefs.edit()
+                    .putBoolean("screenLocked", false)
+                    .putLong("lockDurationMs", 0L)
+                    .putLong("lockRemainingMs", 0L)
+                    .putLong("lockUntilWallMs", 0L)
+                    .apply();
+            addTamperLog("KILIT_ACILDI", reason == null ? "Yönetici kilidi açtı" : reason);
+        }
+    }
+
+    // ---------------- Muaf (Beyaz Liste) Uygulamalar ----------------
+
+    public Set<String> getWhitelistPackages() {
+        synchronized (LOCK) {
+            Set<String> set = new LinkedHashSet<>();
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("whitelistJson", "[]"));
+                for (int i = 0; i < arr.length(); i++) {
+                    String p = arr.optString(i, "").trim();
+                    if (!p.isEmpty()) set.add(p);
+                }
+            } catch (Exception ignored) { }
+            return set;
+        }
+    }
+
+    public JSONArray getWhitelistJsonArray() {
+        JSONArray arr = new JSONArray();
+        for (String p : getWhitelistPackages()) arr.put(p);
+        return arr;
+    }
+
+    public boolean isWhitelisted(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return false;
+        if (ctx.getPackageName().equals(packageName)) return true;
+        if (SYSTEM_EMERGENCY_PACKAGES.contains(packageName)) return true;
+        return getWhitelistPackages().contains(packageName);
+    }
+
+    public void setPackageWhitelisted(String packageName, boolean exempt) {
+        if (packageName == null || packageName.trim().isEmpty()) return;
+        synchronized (LOCK) {
+            Set<String> set = getWhitelistPackages();
+            if (exempt) {
+                set.add(packageName.trim());
+                // Beyaz listeye alınan uygulamanın kilidini de otomatik çöz
+                Map<String, AppLockRule> rules = getAppLocks();
+                AppLockRule r = rules.get(packageName.trim());
+                if (r != null && r.locked) {
+                    r.locked = false;
+                    saveAppLocks(rules);
+                }
+            } else {
+                set.remove(packageName.trim());
+            }
+            JSONArray arr = new JSONArray();
+            for (String s : set) arr.put(s);
+            prefs.edit().putString("whitelistJson", arr.toString()).apply();
+            addTamperLog("BEYAZ_LISTE", packageName + (exempt ? " muaf tutuldu" : " muafiyetten çıkarıldı"));
+        }
+    }
+
+    public void replaceWhitelist(JSONArray pkgs) {
+        if (pkgs == null) return;
+        synchronized (LOCK) {
+            Set<String> set = new LinkedHashSet<>();
+            for (int i = 0; i < pkgs.length(); i++) {
+                String p = pkgs.optString(i, "").trim();
+                if (!p.isEmpty()) set.add(p);
+            }
+            JSONArray clean = new JSONArray();
+            for (String s : set) clean.put(s);
+            prefs.edit().putString("whitelistJson", clean.toString()).apply();
+
+            Map<String, AppLockRule> rules = getAppLocks();
+            boolean rulesChanged = false;
+            for (String s : set) {
+                AppLockRule r = rules.get(s);
+                if (r != null && r.locked) {
+                    r.locked = false;
+                    rulesChanged = true;
+                }
+            }
+            if (rulesChanged) saveAppLocks(rules);
+        }
+    }
+
+    // ---------------- Uygulama Bazlı Şifre / Kilit & Tek Tuşla Çözme ----------------
+
+    public Map<String, AppLockRule> getAppLocks() {
+        synchronized (LOCK) {
+            Map<String, AppLockRule> map = new LinkedHashMap<>();
+            try {
+                JSONObject root = new JSONObject(prefs.getString("appLocksJson", "{}"));
+                Iterator<String> it = root.keys();
+                while (it.hasNext()) {
+                    String k = it.next();
+                    JSONObject o = root.optJSONObject(k);
+                    if (o != null) {
+                        AppLockRule r = AppLockRule.fromJson(o);
+                        if (r.packageName.isEmpty()) r.packageName = k;
+                        map.put(k, r);
+                    }
+                }
+            } catch (Exception ignored) { }
+            return map;
+        }
+    }
+
+    public void saveAppLocks(Map<String, AppLockRule> map) {
+        synchronized (LOCK) {
+            JSONObject root = new JSONObject();
+            for (Map.Entry<String, AppLockRule> e : map.entrySet()) {
+                try {
+                    root.put(e.getKey(), e.getValue().toJson());
+                } catch (Exception ignored) { }
+            }
+            prefs.edit().putString("appLocksJson", root.toString()).apply();
+        }
+    }
+
+    public void setAppLockRule(String packageName, String appName, boolean locked, String plainPinOrEmpty, int dailyLimitMin) {
+        if (packageName == null || packageName.trim().isEmpty()) return;
+        synchronized (LOCK) {
+            String pkg = packageName.trim();
+            if (locked && isWhitelisted(pkg)) {
+                // Muaf listesindeyse kilitlemeden önce muafiyetten çıkar
+                setPackageWhitelisted(pkg, false);
+            }
+            Map<String, AppLockRule> map = getAppLocks();
+            AppLockRule r = map.get(pkg);
+            if (r == null) {
+                r = new AppLockRule();
+                r.packageName = pkg;
+                r.usedDayKey = todayKey();
+            }
+            if (appName != null && !appName.trim().isEmpty()) r.appName = appName.trim();
+            r.locked = locked;
+            if (plainPinOrEmpty != null) {
+                r.pinHash = plainPinOrEmpty.trim().isEmpty()
+                        ? ""
+                        : GuardianCrypto.hashAppPin(getFamilyId(), plainPinOrEmpty.trim());
+            }
+            if (dailyLimitMin >= 0) r.dailyLimitMin = dailyLimitMin;
+            if (locked) r.tempUnlockUntilMs = 0L;
+            map.put(pkg, r);
+            saveAppLocks(map);
+            addTamperLog("UYGULAMA_KILIT", (r.appName != null ? r.appName : pkg) + (locked ? " şifrelendi" : " kilidi kaldırıldı"));
+        }
+    }
+
+    /**
+     * Ana cihazdan tek tuşla uygulama şifresi çözme:
+     * packageName = "*" ise tüm uygulamaları çözer.
+     * tempMinutes <= 0 ise kalıcı çözer; > 0 ise belirtilen dakika kadar serbest bırakır.
+     */
+    public void unlockAppOneTap(String packageName, int tempMinutes) {
+        synchronized (LOCK) {
+            Map<String, AppLockRule> map = getAppLocks();
+            long now = System.currentTimeMillis();
+            boolean all = "*".equals(packageName);
+            for (AppLockRule r : map.values()) {
+                if (all || r.packageName.equals(packageName)) {
+                    if (tempMinutes > 0) {
+                        r.tempUnlockUntilMs = now + tempMinutes * 60_000L;
+                    } else {
+                        r.locked = false;
+                        r.tempUnlockUntilMs = 0L;
+                    }
+                }
+            }
+            saveAppLocks(map);
+            if (!all && packageName != null) {
+                activeSessionUnlockedPkg = packageName;
+            }
+            addTamperLog("TEK_TUS_COZ", (all ? "Tüm uygulamalar" : packageName)
+                    + (tempMinutes > 0 ? (" " + tempMinutes + " dk serbest") : " tek tuşla çözüldü"));
+        }
+    }
+
+    public boolean shouldPromptAppLock(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return false;
+        if (isWhitelisted(packageName)) return false;
+        if (isMaintenanceWindowActive()) return false;
+        if (packageName.equals(activeSessionUnlockedPkg)) return false;
+
+        Map<String, AppLockRule> map = getAppLocks();
+        AppLockRule r = map.get(packageName);
+        if (r == null) return false;
+        long now = System.currentTimeMillis();
+        if (r.tempUnlockUntilMs > 0L && now < r.tempUnlockUntilMs) {
+            return false;
+        }
+        if (r.dailyLimitMin > 0) {
+            String today = todayKey();
+            long used = today.equals(r.usedDayKey) ? r.usedTodayMs : 0L;
+            if (used >= r.dailyLimitMin * 60_000L) return true;
+        }
+        return r.locked;
+    }
+
+    public boolean verifyAppUnlockPin(String packageName, String enteredPin) {
+        if (verifyMasterPassword(enteredPin)) {
+            activeSessionUnlockedPkg = packageName;
+            return true;
+        }
+        Map<String, AppLockRule> map = getAppLocks();
+        AppLockRule r = map.get(packageName);
+        if (r != null && r.pinHash != null && !r.pinHash.isEmpty()) {
+            if (GuardianCrypto.verifyAppPin(getFamilyId(), enteredPin, r.pinHash)) {
+                activeSessionUnlockedPkg = packageName;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void clearSessionAppUnlock() {
+        activeSessionUnlockedPkg = "";
+    }
+
+    public void setActiveSessionUnlockedPkg(String pkg) {
+        activeSessionUnlockedPkg = pkg == null ? "" : pkg;
+    }
+
+    public String getActiveSessionUnlockedPkg() {
+        return activeSessionUnlockedPkg;
+    }
+
+    public void addAppUsageMs(String packageName, long deltaMs) {
+        if (packageName == null || deltaMs <= 0) return;
+        synchronized (LOCK) {
+            Map<String, AppLockRule> map = getAppLocks();
+            AppLockRule r = map.get(packageName);
+            if (r == null || r.dailyLimitMin <= 0) return;
+            String today = todayKey();
+            if (!today.equals(r.usedDayKey)) {
+                r.usedDayKey = today;
+                r.usedTodayMs = 0L;
+            }
+            r.usedTodayMs += deltaMs;
+            map.put(packageName, r);
+            saveAppLocks(map);
+        }
+    }
+
+    // ---------------- Uyku Saatleri & Koruma Ayarları ----------------
+
+    public JSONObject getSleepSchedule() {
+        try {
+            String raw = prefs.getString("sleepScheduleJson", "");
+            if (!raw.isEmpty()) return new JSONObject(raw);
+        } catch (Exception ignored) { }
+        JSONObject def = new JSONObject();
+        try {
+            def.put("enabled", false);
+            def.put("startHHMM", "22:00");
+            def.put("endHHMM", "07:30");
+        } catch (Exception ignored) { }
+        return def;
+    }
+
+    public void setSleepSchedule(boolean enabled, String startHHMM, String endHHMM) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("enabled", enabled);
+            o.put("startHHMM", startHHMM == null ? "22:00" : startHHMM);
+            o.put("endHHMM", endHHMM == null ? "07:30" : endHHMM);
+            prefs.edit().putString("sleepScheduleJson", o.toString()).apply();
+            addTamperLog("UYKU_PLANI", enabled ? ("Aktif (" + startHHMM + " - " + endHHMM + ")") : "Kapalı");
+        } catch (Exception ignored) { }
+    }
+
+    public boolean isInSleepWindowNow() {
+        JSONObject s = getSleepSchedule();
+        if (!s.optBoolean("enabled", false)) return false;
+        int startMin = parseHhmmMinutes(s.optString("startHHMM", "22:00"));
+        int endMin = parseHhmmMinutes(s.optString("endHHMM", "07:30"));
+        if (startMin < 0 || endMin < 0 || startMin == endMin) return false;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE);
+        if (startMin < endMin) {
+            return nowMin >= startMin && nowMin < endMin;
+        } else {
+            return nowMin >= startMin || nowMin < endMin;
+        }
+    }
+
+    public boolean isBlockSettingsTamper() {
+        return prefs.getBoolean("blockSettingsTamper", true);
+    }
+
+    public boolean isBlockUninstall() {
+        return prefs.getBoolean("blockUninstall", true);
+    }
+
+    public boolean isBlockFactoryResetIfOwner() {
+        return prefs.getBoolean("blockFactoryResetIfOwner", true);
+    }
+
+    public void setProtectionFlags(boolean blockSettings, boolean blockUninstall, boolean blockReset) {
+        prefs.edit()
+                .putBoolean("blockSettingsTamper", blockSettings)
+                .putBoolean("blockUninstall", blockUninstall)
+                .putBoolean("blockFactoryResetIfOwner", blockReset)
+                .apply();
+    }
+
+    // ---------------- Çoklu Bağlantı & Dosya Yolu Ayarları ----------------
+
+    public String getLocalFolderPath() {
+        return prefs.getString("localFolderPath", "");
+    }
+
+    public void setLocalFolderPath(String path) {
+        if (path == null) path = "";
+        prefs.edit().putString("localFolderPath", path.trim()).apply();
+    }
+
+    public String getSafTreeUri() {
+        return prefs.getString("safTreeUri", "");
+    }
+
+    public void setSafTreeUri(String uri) {
+        prefs.edit().putString("safTreeUri", uri == null ? "" : uri.trim()).apply();
+    }
+
+    public boolean isLanEnabled() {
+        return prefs.getBoolean("lanEnabled", true);
+    }
+
+    public boolean isTunnelEnabled() {
+        return prefs.getBoolean("tunnelEnabled", true);
+    }
+
+    public String getTunnelBaseUrl() {
+        return prefs.getString("tunnelBaseUrl", "https://ntfy.sh");
+    }
+
+    public String getCustomFileUrl() {
+        return prefs.getString("customFileUrl", "");
+    }
+
+    public String getCustomStatusUrl() {
+        return prefs.getString("customStatusUrl", "");
+    }
+
+    public String getCustomFileAuth() {
+        return prefs.getString("customFileAuth", "");
+    }
+
+    public void setConnectionConfig(boolean lan, boolean tunnel, String tunnelBase, String customFileUrl, String customStatusUrl, String customAuth) {
+        prefs.edit()
+                .putBoolean("lanEnabled", lan)
+                .putBoolean("tunnelEnabled", tunnel)
+                .putString("tunnelBaseUrl", (tunnelBase == null || tunnelBase.trim().isEmpty()) ? "https://ntfy.sh" : tunnelBase.trim().replaceAll("/+$", ""))
+                .putString("customFileUrl", customFileUrl == null ? "" : customFileUrl.trim())
+                .putString("customStatusUrl", customStatusUrl == null ? "" : customStatusUrl.trim())
+                .putString("customFileAuth", customAuth == null ? "" : customAuth.trim())
+                .apply();
+    }
+
+    // ---------------- Tekrar Saldırısı (Replay) Koruması ----------------
+
+    public long nextOutboundSeq() {
+        synchronized (LOCK) {
+            long prev = prefs.getLong("lastOutboundSeq", 0L);
+            long next = Math.max(System.currentTimeMillis(), prev + 1L);
+            prefs.edit().putLong("lastOutboundSeq", next).apply();
+            return next;
+        }
+    }
+
+    public boolean hasProcessedCommand(String commandId, long seq) {
+        synchronized (LOCK) {
+            if (commandId == null || commandId.isEmpty()) return true;
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("appliedCmdIds", "[]"));
+                for (int i = 0; i < arr.length(); i++) {
+                    if (commandId.equals(arr.optString(i))) return true;
+                }
+            } catch (Exception ignored) { }
+            long maxSeq = prefs.getLong("lastAppliedSeq", 0L);
+            // Çok eski (replay) paketleri engelle
+            return seq > 0 && maxSeq > 0 && seq + 60_000L < maxSeq;
+        }
+    }
+
+    public void markCommandProcessed(String commandId, long seq) {
+        synchronized (LOCK) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("appliedCmdIds", "[]"));
+                arr.put(commandId);
+                JSONArray trimmed = new JSONArray();
+                int start = Math.max(0, arr.length() - 60);
+                for (int i = start; i < arr.length(); i++) trimmed.put(arr.getString(i));
+                long maxSeq = Math.max(prefs.getLong("lastAppliedSeq", 0L), seq);
+                prefs.edit()
+                        .putString("appliedCmdIds", trimmed.toString())
+                        .putLong("lastAppliedSeq", maxSeq)
+                        .apply();
+            } catch (Exception ignored) { }
+        }
+    }
+
+    public boolean markOfflineCodeUsedIfNew(String code) {
+        synchronized (LOCK) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("usedOfflineCodes", "[]"));
+                long now = System.currentTimeMillis();
+                JSONArray fresh = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    if (now - o.optLong("ts", 0L) < 25L * 60L * 1000L) {
+                        if (code.equals(o.optString("code"))) return false;
+                        fresh.put(o);
+                    }
+                }
+                JSONObject item = new JSONObject();
+                item.put("code", code);
+                item.put("ts", now);
+                fresh.put(item);
+                prefs.edit().putString("usedOfflineCodes", fresh.toString()).apply();
+                return true;
+            } catch (Exception e) {
+                return true;
+            }
+        }
+    }
+
+    // ---------------- OTA Güncelleme Durumu & Planı ----------------
+
+    public String getScheduledUpdateHHMM() {
+        return prefs.getString("scheduledUpdateHHMM", "");
+    }
+
+    public String getPendingUpdateUrl() {
+        return prefs.getString("pendingUpdateUrl", "");
+    }
+
+    public long getPendingUpdateVersionCode() {
+        return prefs.getLong("pendingUpdateVersionCode", 0L);
+    }
+
+    public String getLastUpdateStatus() {
+        return prefs.getString("lastUpdateStatus", "Güncelleme beklenmiyor");
+    }
+
+    public String getLastUpdateAppliedDay() {
+        return prefs.getString("lastUpdateAppliedDay", "");
+    }
+
+    public void setScheduledUpdate(String url, long versionCode, String hhmm) {
+        prefs.edit()
+                .putString("pendingUpdateUrl", url == null ? "" : url.trim())
+                .putLong("pendingUpdateVersionCode", versionCode)
+                .putString("scheduledUpdateHHMM", hhmm == null ? "" : hhmm.trim())
+                .apply();
+    }
+
+    public void setLastUpdateStatus(String status) {
+        prefs.edit().putString("lastUpdateStatus", status == null ? "" : status).apply();
+    }
+
+    public void markScheduledUpdateRunToday() {
+        prefs.edit().putString("lastUpdateAppliedDay", todayKey()).apply();
+    }
+
+    public String getGithubRepo() {
+        return prefs.getString("githubRepo", "eymc1380/apk-fabrika");
+    }
+
+    public String getGithubTag() {
+        return prefs.getString("githubTag", "ailem-guvende-latest");
+    }
+
+    // ---------------- Kurcalama & Aktivite Günlükleri ----------------
+
+    public void addTamperLog(String type, String message) {
+        synchronized (LOCK) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("tamperLogsJson", "[]"));
+                JSONObject row = new JSONObject();
+                row.put("ts", System.currentTimeMillis());
+                row.put("time", new SimpleDateFormat("dd.MM HH:mm:ss", Locale.US).format(new Date()));
+                row.put("type", type);
+                row.put("message", message);
+
+                JSONArray next = new JSONArray();
+                next.put(row);
+                for (int i = 0; i < Math.min(79, arr.length()); i++) {
+                    next.put(arr.get(i));
+                }
+                prefs.edit().putString("tamperLogsJson", next.toString()).apply();
+            } catch (Exception ignored) { }
+        }
+    }
+
+    public JSONArray getTamperLogs() {
+        try {
+            return new JSONArray(prefs.getString("tamperLogsJson", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    // ---------------- Ana Cihazdaki Eşleştirilmiş Hedef Cihaz Önbelleği ----------------
+
+    public void upsertPairedTarget(JSONObject statusJson, String channel) {
+        if (statusJson == null) return;
+        String tid = statusJson.optString("deviceId", "");
+        if (tid.isEmpty() || tid.equals(getDeviceId())) return;
+        synchronized (LOCK) {
+            try {
+                JSONObject all = new JSONObject(prefs.getString("pairedTargetsJson", "{}"));
+                statusJson.put("lastSeenAt", System.currentTimeMillis());
+                if (channel != null && !channel.isEmpty()) statusJson.put("lastChannel", channel);
+                all.put(tid, statusJson);
+                prefs.edit().putString("pairedTargetsJson", all.toString()).apply();
+            } catch (Exception ignored) { }
+        }
+    }
+
+    public JSONArray getPairedTargetsList() {
+        synchronized (LOCK) {
+            JSONArray out = new JSONArray();
+            try {
+                JSONObject all = new JSONObject(prefs.getString("pairedTargetsJson", "{}"));
+                Iterator<String> it = all.keys();
+                while (it.hasNext()) {
+                    JSONObject item = all.optJSONObject(it.next());
+                    if (item != null) out.put(item);
+                }
+            } catch (Exception ignored) { }
+            return out;
+        }
+    }
+
+    public void setLastFileSourceHash(String hash) {
+        prefs.edit().putString("lastFileSourceHash", hash == null ? "" : hash).apply();
+    }
+
+    public String getLastFileSourceHash() {
+        return prefs.getString("lastFileSourceHash", "");
+    }
+
+    public void setLastTunnelMsgId(String id) {
+        prefs.edit().putString("lastTunnelMsgId", id == null ? "" : id).apply();
+    }
+
+    public String getLastTunnelMsgId() {
+        return prefs.getString("lastTunnelMsgId", "");
+    }
+
+    private static int parseHhmmMinutes(String hhmm) {
+        try {
+            String[] p = hhmm.trim().split(":");
+            int h = Integer.parseInt(p[0]);
+            int m = Integer.parseInt(p[1]);
+            if (h < 0 || h > 23 || m < 0 || m > 59) return -1;
+            return h * 60 + m;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    public static String todayKey() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+}

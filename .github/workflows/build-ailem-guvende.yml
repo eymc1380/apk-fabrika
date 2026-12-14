@@ -1,0 +1,155 @@
+name: Ailem Güvende APK Derleyici
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "ailem-guvende/**"
+      - ".github/workflows/build-ailem-guvende.yml"
+  workflow_dispatch:
+
+jobs:
+  build-ailem-guvende-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: ailem-guvende
+    steps:
+      - name: 1. Depoyu Klonla
+        uses: actions/checkout@v4
+
+      - name: 2. Node.js 20 Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 3. Java JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 3b. Gradle Önbelleğini Hazırla
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-ailem-guvende-${{ hashFiles('ailem-guvende/package.json', '.github/workflows/build-ailem-guvende.yml') }}
+          restore-keys: |
+            gradle-ailem-guvende-
+
+      - name: 4. Capacitor Projesini ve Yerel Dosyaları Hazırla
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+          # Manifest ve Java kaynaklarını kopyala
+          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/java/com/erhan/ailemguvende
+          cp native/java/*.java android/app/src/main/java/com/erhan/ailemguvende/
+
+          # Capacitor varsayılan simge/splash dosyalarını temizle
+          rm -rf android/app/src/main/res/drawable-v24
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
+          rm -f android/app/src/main/res/values/ic_launcher_background.xml
+          rm -f android/app/src/main/res/drawable/splash.png
+          rm -rf android/app/src/main/res/drawable-land-* android/app/src/main/res/drawable-port-*
+
+          # Tema, servis XML ve simge kaynaklarını kopyala
+          mkdir -p android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+
+          cp native/res/values/*.xml android/app/src/main/res/values/
+          cp native/res/drawable/*.xml android/app/src/main/res/drawable/
+          cp native/res/xml/*.xml android/app/src/main/res/xml/
+
+          # Özel Ailem Güvende simgelerini üret
+          python3 native/gen_icons.py android/app/src/main/res
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/splash_bg"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+      - name: 5. Sabit Keystore Kopyala ve İmzalama Yapılandırmasını Ekle
+        run: |
+          cp native/release.keystore android/app/release.keystore
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              defaultConfig {
+                  versionCode = 100 + ${{ github.run_number }}
+                  versionName = "1.0.0"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file('release.keystore')
+                      storePassword 'erhan123'
+                      keyAlias 'ailemguvende'
+                      keyPassword 'erhan123'
+                      v1SigningEnabled true
+                      v2SigningEnabled true
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+      - name: 6. APK Dosyasını Derle ve İmzala (Gradle)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --max-workers=2
+
+      - name: 7. İmzalı APK Dosyasını Hazırla
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk ailem-guvende-signed.apk
+
+      - name: 8. APK Artifact Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ailem-guvende-signed
+          path: ailem-guvende/ailem-guvende-signed.apk
+
+      - name: 9. Doğrudan İndirilebilir APK Release Yayınla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ailem-guvende-latest >/dev/null 2>&1; then
+            gh release upload ailem-guvende-latest ailem-guvende-signed.apk --clobber
+          else
+            gh release create ailem-guvende-latest ailem-guvende-signed.apk \
+              --title "Ailem Güvende (Doğrudan APK İndir)" \
+              --notes "Ana cihazdan başlangıç şifreli yönetim, süreli cihaz kilitleme, uygulama şifreleme/tek tuşla çözme, muaf beyaz liste, silme koruması ve zamanlı APK güncelleme."
+          fi
