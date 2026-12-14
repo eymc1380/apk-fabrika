@@ -167,6 +167,35 @@ public class GuardianForegroundService extends Service {
             public void onPeersChanged(String peersJson) {
                 notifyWebUiPeers(peersJson);
             }
+
+            @Override
+            public void onPairRequestsChanged() {
+                if (GuardianState.ROLE_MASTER.equals(state.getRole()) && lan != null) {
+                    int cnt = lan.getInboundPairRequestsJson().length();
+                    if (cnt > 0) {
+                        showWarningNotification("Yeni Eşleşme İsteği",
+                                "Ağdaki bir cihaz Hedef Cihaz olarak bağlanmak için onayınızı bekliyor.");
+                    }
+                }
+                notifyWebUiRefresh();
+            }
+
+            @Override
+            public void onPairingCompleted(boolean ok, String message) {
+                if (ok) {
+                    GuardianAdminReceiver.applyDeviceOwnerPolicies(GuardianForegroundService.this);
+                    fileChannel.startWatching();
+                    tunnel.pollOnceNow();
+                    pushStatusEverywhereAsync(true);
+                    updateOngoingNotification();
+                }
+                Intent i = new Intent("com.erhan.ailemguvende.ACTION_PAIRING_RESULT");
+                i.setPackage(getPackageName());
+                i.putExtra("ok", ok);
+                i.putExtra("message", message == null ? "" : message);
+                sendBroadcast(i);
+                notifyWebUiRefresh();
+            }
         });
         lan.start();
 
@@ -417,7 +446,9 @@ public class GuardianForegroundService extends Service {
 
         String title = "Ailem Güvende";
         String body;
-        if (GuardianState.ROLE_MASTER.equals(state.getRole())) {
+        if (!state.isConfigured()) {
+            body = "Kurulum Hazır • Ağdaki Ana Cihaz aranıyor";
+        } else if (GuardianState.ROLE_MASTER.equals(state.getRole())) {
             body = "Ana Cihaz • Wi-Fi & Şifreli Tünel Aktif";
         } else if (state.isScreenLocked() || state.isInSleepWindowNow()) {
             long rem = state.getLockRemainingMs();

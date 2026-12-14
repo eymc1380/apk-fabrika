@@ -338,4 +338,34 @@ public final class GuardianCrypto {
         }
         return sb.toString();
     }
+
+    public static java.security.KeyPair generateEcdhKeyPair() throws Exception {
+        java.security.KeyPairGenerator kpg = java.security.KeyPairGenerator.getInstance("EC");
+        kpg.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"), RNG);
+        return kpg.generateKeyPair();
+    }
+
+    public static String deriveEcdhAesKeyB64(
+            java.security.PrivateKey localPrivate,
+            String peerPublicX509B64,
+            String pairPin) throws Exception {
+        byte[] peerBytes = Base64.decode(peerPublicX509B64, Base64.NO_WRAP);
+        java.security.KeyFactory kf = java.security.KeyFactory.getInstance("EC");
+        java.security.PublicKey peerPub = kf.generatePublic(new java.security.spec.X509EncodedKeySpec(peerBytes));
+
+        javax.crypto.KeyAgreement ka = javax.crypto.KeyAgreement.getInstance("ECDH");
+        ka.init(localPrivate);
+        ka.doPhase(peerPub, true);
+        byte[] secret = ka.generateSecret();
+
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        md.update(("AG-PAIR|" + (pairPin == null ? "" : pairPin) + "|").getBytes(StandardCharsets.UTF_8));
+        md.update(secret);
+        byte[] aesKey = md.digest();
+        return Base64.encodeToString(aesKey, Base64.NO_WRAP);
+    }
+
+    public static String generateFourDigitPin() {
+        return String.format(Locale.US, "%04d", 1000 + RNG.nextInt(9000));
+    }
 }

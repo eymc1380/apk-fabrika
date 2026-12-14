@@ -24,6 +24,13 @@ html, body {
 
 .hidden { display: none !important; }
 
+/* Android TV / D-Pad kumanda odak halkası */
+button:focus-visible, input:focus-visible, select:focus-visible,
+button:focus, select:focus {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
 .topbar {
   position: sticky;
   top: 0;
@@ -120,6 +127,11 @@ h3 { font-size: 15px; color: #e2e8f0; }
 .role-btn.active {
   border-color: var(--primary);
   background: rgba(16,185,129,0.1);
+}
+.role-btn.disabled-role, .role-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-style: dashed;
 }
 .role-emoji { font-size: 22px; }
 .role-btn small { color: var(--muted); font-size: 11px; }

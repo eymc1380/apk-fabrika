@@ -27,53 +27,92 @@
     <!-- 1. İLK KURULUM EKRANI -->
     <main id="viewSetup" class="container hidden">
       <section class="card hero-card">
-        <h1>Ailem Güvende Kurulumu</h1>
-        <p class="muted">
-          Bu uygulama tek APK içinde hem <strong>Ana Cihaz (Yönetici)</strong> hem de
-          <strong>Hedef Cihaz (Korumalı)</strong> modunu içerir.
-        </p>
+        <div class="row-between">
+          <h1>Ailem Güvende Kurulumu</h1>
+          <button id="btnScanLanSetup" type="button" class="btn btn-ghost btn-sm">🔍 Ağı Tara</button>
+        </div>
+
+        <!-- Ağda Ana Cihaz Bulundu Kartı -->
+        <div id="discoveredMasterBox" class="subcard hidden" style="border-color:#10b981;background:rgba(16,185,129,0.08)">
+          <div class="row-between">
+            <span class="pill pill-ok">🟢 AĞDA ANA CİHAZ BULUNDU</span>
+            <span id="discMasterFamily" class="pill pill-sky"></span>
+          </div>
+          <h2 id="discMasterTitle" style="margin-top:8px">-</h2>
+          <p id="discMasterMeta" class="muted small"></p>
+          <div class="alert alert-ok" style="margin:8px 0">
+            <strong>Tek Ana Cihaz Kuralı:</strong> Ağda zaten yönetici bulunduğu için bu cihaz
+            <strong>Ana Cihazdan feragat edip</strong> otomatik olarak <strong>Hedef Cihaz</strong> olarak kurulacaktır.
+            Şifre yazmanıza gerek yoktur.
+          </div>
+
+          <label class="field">
+            <span>Bu Cihazın Adı</span>
+            <input id="lanPairDeviceName" type="text" placeholder="Örn. Salon Android TV veya Çocuk Tableti" />
+          </label>
+
+          <button id="btnRequestLanPair" type="button" class="btn btn-primary btn-block">
+            📡 Ana Cihaza Bağlan ve Onay İste (Hedef Ol)
+          </button>
+
+          <div id="lanPairPendingBox" class="alert alert-info hidden" style="margin-top:10px">
+            <strong id="lanPairStatusText">Ana cihazdan onay bekleniyor…</strong>
+            <div id="lanPairPinDisplay" class="code-display" style="margin-top:8px"></div>
+            <div class="muted small" style="margin-top:6px">
+              Mobil Ana Cihaz ekranında beliren <strong>"Onayla ve Hedef Yap"</strong> butonuna dokunun.
+            </div>
+          </div>
+        </div>
+
+        <!-- Ağda Ana Cihaz henüz görünmüyorsa bilgi -->
+        <div id="noMasterNotice" class="alert alert-info">
+          Aynı Wi-Fi/ağda açık bir <strong>Ana Cihaz</strong> varsa otomatik taranır.
+          İlk kurulumu yapıyorsanız <strong>Ana Cihaz</strong>, mevcut bir Ana Cihaza bağlanacaksanız <strong>Hedef Cihaz</strong> seçin.
+        </div>
 
         <div class="role-grid">
           <button type="button" class="role-btn active" data-role="master" id="pickRoleMaster">
             <span class="role-emoji">👨‍👩‍👧</span>
-            <strong>Ana Cihaz (Yönetici)</strong>
-            <small>Kilitle, süre ver, uygulama şifrele &amp; güncelle</small>
+            <strong id="pickRoleMasterTitle">Ana Cihaz (Yönetici)</strong>
+            <small id="pickRoleMasterSub">İlk kurulum cihazı: şifre ile yönetir</small>
           </button>
           <button type="button" class="role-btn" data-role="target" id="pickRoleTarget">
-            <span class="role-emoji">📱</span>
-            <strong>Hedef Cihaz (Çocuk)</strong>
-            <small>Silme korumalı, yönetici ayarlı kilitlenen cihaz</small>
+            <span class="role-emoji">📺</span>
+            <strong>Hedef Cihaz (Yönetilen)</strong>
+            <small>Telefon / Tablet / Android TV Box</small>
           </button>
         </div>
 
-        <div id="setupMasterNotice" class="alert alert-info">
-          <strong>Başlangıç Şifresi Zorunludur:</strong> Belirlediğiniz veya eşleştirdiğiniz
-          Ana Şifre girilmediği sürece hiçbir cihaz Ana Cihaz sayılmaz ve komut gönderemez.
+        <!-- Manuel Form (Ana Cihaz kurulumu veya ağ dışı Hedef kurulumu) -->
+        <div id="manualSetupForm">
+          <div id="setupMasterNotice" class="alert alert-warn">
+            <strong>Başlangıç Şifresi Zorunludur:</strong> Bu şifre girilmedikçe Ana Cihaz yetkisi açılmaz.
+          </div>
+
+          <label class="field">
+            <span>Cihaz Adı</span>
+            <input id="setupDeviceName" type="text" placeholder="Örn. Baba Telefonu veya Salon TV" />
+          </label>
+
+          <label class="field">
+            <span id="setupFamLabel">Aile Kodu (Boş bırakılırsa otomatik üretilir)</span>
+            <input id="setupFamilyInput" type="text" placeholder="AG-XXXX-XXXX veya AG1CFG:..." />
+          </label>
+
+          <label class="field">
+            <span id="setupPass1Label">Başlangıç Ana Şifresi (En az 4 karakter)</span>
+            <input id="setupPass1" type="password" placeholder="Yönetici şifresi…" />
+          </label>
+
+          <label class="field" id="setupPass2Field">
+            <span>Şifre Tekrar</span>
+            <input id="setupPass2" type="password" placeholder="Şifreyi tekrar yazın" />
+          </label>
+
+          <button id="btnFinishSetup" type="button" class="btn btn-primary btn-block">
+            Kurulumu Tamamla ve Başlat
+          </button>
         </div>
-
-        <label class="field">
-          <span>Cihaz Adı</span>
-          <input id="setupDeviceName" type="text" placeholder="Örn. Baba Telefonu veya Çocuk Tableti" />
-        </label>
-
-        <label class="field">
-          <span id="setupFamLabel">Aile Eşleştirme Kodu (Boş bırakılırsa otomatik üretilir)</span>
-          <input id="setupFamilyInput" type="text" placeholder="AG-XXXX-XXXX veya AG1CFG:..." />
-        </label>
-
-        <label class="field">
-          <span>Başlangıç Ana Şifresi (En az 4 karakter)</span>
-          <input id="setupPass1" type="password" placeholder="Yönetici şifrenizi yazın" />
-        </label>
-
-        <label class="field">
-          <span>Şifre Tekrar</span>
-          <input id="setupPass2" type="password" placeholder="Şifreyi tekrar yazın" />
-        </label>
-
-        <button id="btnFinishSetup" class="btn btn-primary btn-block">
-          Kurulumu Tamamla ve Başlat
-        </button>
       </section>
     </main>
 
@@ -85,6 +124,9 @@
         <p class="muted">
           Başlangıç şifresi girilmediği sürece bu cihaz <strong>Ana Cihaz</strong> olarak işlem yapamaz.
         </p>
+
+        <div id="gatePairNotice" class="alert alert-ok hidden"></div>
+
         <div class="meta-line">
           <span>Aile Kodu: <strong id="gateFamilyId">-</strong></span>
           <span>Cihaz: <strong id="gateDeviceName">-</strong></span>
@@ -95,12 +137,21 @@
           <input id="gatePasswordInput" type="password" placeholder="Başlangıç şifresini girin…" />
         </label>
 
-        <button id="btnUnlockMaster" class="btn btn-primary btn-block">
+        <button id="btnUnlockMaster" type="button" class="btn btn-primary btn-block">
           Şifreyi Doğrula ve Ana Cihazı Aç
         </button>
 
+        <!-- İki Horoz Çakışması Varsa Kapıda Bile Feragat Etme -->
+        <div id="gateDuplicateMasterBox" class="subcard hidden" style="border-color:#f59e0b;margin-top:14px">
+          <strong style="color:#fbbf24">⚠️ Ağda Başka Bir Ana Cihaz Bulundu!</strong>
+          <p id="gateDuplicateMasterText" class="muted small" style="margin:6px 0"></p>
+          <button id="btnDemoteFromGate" type="button" class="btn btn-secondary btn-block">
+            Bu Cihazdan Feragat Et → Ağdaki Ana Cihaza Hedef Bağlan
+          </button>
+        </div>
+
         <div class="divider"></div>
-        <button id="btnSwitchTargetFromGate" class="btn btn-ghost btn-block">
+        <button id="btnSwitchTargetFromGate" type="button" class="btn btn-ghost btn-block">
           Şifre ile Hedef Cihaz Moduna Geç
         </button>
       </section>
@@ -121,8 +172,8 @@
         <div id="targetMaintBanner" class="alert alert-info hidden"></div>
 
         <div class="btn-row">
-          <button id="btnTargetMaintToggle" class="btn btn-secondary">Yönetici Bakım İzni (Şifre)</button>
-          <button id="btnTargetSyncNow" class="btn btn-ghost">Durum Gönder</button>
+          <button id="btnTargetMaintToggle" type="button" class="btn btn-secondary">Yönetici Bakım İzni (Şifre)</button>
+          <button id="btnTargetSyncNow" type="button" class="btn btn-ghost">Durum Gönder</button>
         </div>
       </section>
 
@@ -143,7 +194,7 @@
             Güvenli Mod engellenir ve planlı APK güncellemeleri karşı onay olmadan sessiz kurulur:
           </p>
           <div class="code-box" id="adbCmdBox">adb shell dpm set-device-owner com.erhan.ailemguvende/.GuardianAdminReceiver</div>
-          <button id="btnCopyAdb" class="btn btn-ghost btn-sm">ADB Komutunu Kopyala</button>
+          <button id="btnCopyAdb" type="button" class="btn btn-ghost btn-sm">ADB Komutunu Kopyala</button>
         </div>
       </section>
 
@@ -155,15 +206,15 @@
         <div class="kv"><span>Son Güncelleme Durumu:</span><strong id="targetOtaStatus">-</strong></div>
 
         <div class="btn-row">
-          <button id="btnTargetPickFolder" class="btn btn-ghost btn-sm">Klasör Seç (SAF)</button>
-          <button id="btnTargetAllFiles" class="btn btn-ghost btn-sm">Tüm Dosyalar İzni</button>
+          <button id="btnTargetPickFolder" type="button" class="btn btn-ghost btn-sm">Klasör Seç (SAF)</button>
+          <button id="btnTargetAllFiles" type="button" class="btn btn-ghost btn-sm">Tüm Dosyalar İzni</button>
         </div>
       </section>
 
       <section class="card">
         <div class="row-between">
           <h3>Güvenlik &amp; Kurcalama Kayıtları</h3>
-          <button id="btnTargetToMaster" class="btn btn-ghost btn-sm">Ana Moda Geç</button>
+          <button id="btnTargetToMaster" type="button" class="btn btn-ghost btn-sm">Ana Moda Geç</button>
         </div>
         <div id="targetLogs" class="log-list"></div>
       </section>
@@ -171,6 +222,21 @@
 
     <!-- 4. ANA CİHAZ YÖNETİM PANELİ -->
     <main id="viewMaster" class="container hidden">
+      <!-- Bekleyen Eşleşme İstekleri Banner'ı -->
+      <section id="inboundPairRequestsBox" class="card hidden" style="border-color:#10b981;background:rgba(16,185,129,0.08)">
+        <div class="eyebrow" style="color:#34d399">🔔 YENİ CİHAZ BAĞLANMA İSTEĞİ</div>
+        <div id="inboundPairRequestsList" class="perm-list"></div>
+      </section>
+
+      <!-- Ağda İkinci Ana Cihaz Uyarısı -->
+      <section id="masterConflictBanner" class="card hidden" style="border-color:#f59e0b;background:rgba(245,158,11,0.08)">
+        <strong style="color:#fbbf24">⚠️ Ağda Başka Bir Ana Cihaz Var ("İki Yönetici Çakışması")</strong>
+        <p id="masterConflictText" class="muted small" style="margin:6px 0"></p>
+        <button id="btnYieldMasterFromDash" type="button" class="btn btn-secondary btn-sm">
+          Ana Cihazdan Feragat Et ve Diğerine Hedef Bağlan
+        </button>
+      </section>
+
       <!-- Hedef Cihaz Seçici & Canlı Durum -->
       <section class="card target-summary-card">
         <div class="row-between">
@@ -179,8 +245,8 @@
             <select id="masterTargetSelect" class="select-inline"></select>
           </div>
           <div class="btn-row compact">
-            <button id="btnCopyPairCode" class="btn btn-ghost btn-sm">Eşleştirme Kodu</button>
-            <button id="btnLockSession" class="btn btn-danger-soft btn-sm">Oturumu Kilitle</button>
+            <button id="btnCopyPairCode" type="button" class="btn btn-ghost btn-sm">Eşleştirme Kodu</button>
+            <button id="btnLockSession" type="button" class="btn btn-danger-soft btn-sm">Oturumu Kilitle</button>
           </div>
         </div>
 

@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.util.Base64;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -22,6 +23,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
@@ -29,16 +31,19 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Aynı Wi-Fi ağı üzerinde sunucusuz keşif, anlık talimat gönderimi,
+ * Aynı Wi-Fi / LAN ağı üzerinde sunucusuz keşif (UDP + mDNS + /24 Alt Ağ Taraması),
+ * tek tıkla ECDH şifreli eşleştirme onayı, anlık talimat gönderimi,
  * durum çekme ve doğrudan LAN üzerinden imzalı APK sunumu yöneticisi.
  */
 public class LanLinkManager {
@@ -51,6 +56,8 @@ public class LanLinkManager {
         JSONObject onLocalStatusRequested(boolean includeApps);
         void onRemoteStatusReceived(JSONObject statusJson, String channel);
         void onPeersChanged(String peersJson);
+        void onPairRequestsChanged();
+        void onPairingCompleted(boolean ok, String message);
     }
 
     public static class PeerInfo {
@@ -58,7 +65,9 @@ public class LanLinkManager {
         public String deviceName;
         public String model;
         public String role;
+        public String familyId;
         public String familyHash;
+        public long masterCreatedAtMs;
         public String ip;
         public int httpPort;
         public long versionCode;
@@ -66,12 +75,42 @@ public class LanLinkManager {
         public long lastSeenAt;
     }
 
+    public static class InboundPairRequest {
+        public String requestId;
+        public String deviceId;
+        public String deviceName;
+        public String model;
+        public String ip;
+        public String pairPin;
+        public String clientPubKeyB64;
+        public String status; // pending | approved | rejected
+        public String masterPubKeyB64;
+        public String encryptedBundle;
+        public long createdAtMs;
+    }
+
+    public static class OutboundPairSession {
+        public boolean active;
+        public String status; // pending | approved | rejected | error
+        public String requestId;
+        public String pairPin;
+        public String masterIp;
+        public int masterPort;
+        public String masterName;
+        public String message;
+    }
+
     private final Context ctx;
     private final GuardianState state;
     private final Callback callback;
     private final ConcurrentHashMap<String, PeerInfo> peers = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, InboundPairRequest> inboundRequests = new ConcurrentHashMap<>();
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    private final AtomicBoolean subnetScanning = new AtomicBoolean(false);
+
+    private volatile long lastSubnetScanMs = 0L;
+    private volatile OutboundPairSession outboundPair = null;
 
     private ServerSocket serverSocket;
     private DatagramSocket udpSocket;
@@ -97,8 +136,15 @@ public class LanLinkManager {
         scheduler.scheduleWithFixedDelay(() -> {
             if (!running || !state.isLanEnabled()) return;
             pruneOldPeers();
+            pruneOldPairRequests();
             sendDiscoveryBurst(false);
-        }, 2, 18, TimeUnit.SECONDS);
+            if (!state.isConfigured() || getLanMasterPeers().isEmpty()) {
+                long now = System.currentTimeMillis();
+                if (now - lastSubnetScanMs > 25_000L) {
+                    scanLocalSubnetAsync();
+                }
+            }
+        }, 1, 12, TimeUnit.SECONDS);
     }
 
     public synchronized void stop() {
@@ -113,6 +159,11 @@ public class LanLinkManager {
         return actualHttpPort;
     }
 
+    public void discoverNow() {
+        sendDiscoveryBurst(true);
+        scanLocalSubnetAsync();
+    }
+
     public String getPeersJson() {
         JSONArray arr = new JSONArray();
         for (PeerInfo p : peers.values()) {
@@ -122,6 +173,8 @@ public class LanLinkManager {
                 o.put("deviceName", p.deviceName);
                 o.put("model", p.model);
                 o.put("role", p.role);
+                o.put("familyId", p.familyId == null ? "" : p.familyId);
+                o.put("masterCreatedAtMs", p.masterCreatedAtMs);
                 o.put("ip", p.ip);
                 o.put("httpPort", p.httpPort);
                 o.put("versionCode", p.versionCode);
@@ -132,6 +185,16 @@ public class LanLinkManager {
             } catch (Exception ignored) { }
         }
         return arr.toString();
+    }
+
+    public List<PeerInfo> getLanMasterPeers() {
+        List<PeerInfo> out = new ArrayList<>();
+        for (PeerInfo p : peers.values()) {
+            if (GuardianState.ROLE_MASTER.equals(p.role)) {
+                out.add(p);
+            }
+        }
+        return out;
     }
 
     public List<PeerInfo> getMatchingFamilyPeers() {
@@ -190,19 +253,221 @@ public class LanLinkManager {
     }
 
     public JSONObject probeHostHttp(String ip, int port) {
-        JSONObject info = getJson(ip, port, "/api/info");
+        JSONObject info = getJsonFast(ip, port, "/api/info", 450, 900);
         if (info != null && "ailemguvende".equals(info.optString("app"))) {
-            recordPeerFromJson(info, ip);
-            if (callback != null) callback.onPeersChanged(getPeersJson());
+            boolean ch = recordPeerFromJson(info, ip);
+            if (ch && callback != null) callback.onPeersChanged(getPeersJson());
             return info;
         }
         return null;
+    }
+
+    public void scanLocalSubnetAsync() {
+        if (!state.isLanEnabled() || subnetScanning.getAndSet(true)) return;
+        lastSubnetScanMs = System.currentTimeMillis();
+        pool.execute(() -> {
+            ExecutorService scanPool = Executors.newFixedThreadPool(24);
+            try {
+                String myIp = getLocalIpv4();
+                if (myIp == null || !myIp.contains(".")) return;
+                String prefix = myIp.substring(0, myIp.lastIndexOf('.') + 1);
+                for (int i = 1; i <= 254; i++) {
+                    final String candidate = prefix + i;
+                    if (candidate.equals(myIp)) continue;
+                    scanPool.execute(() -> probeHostHttp(candidate, HTTP_PORT));
+                }
+                scanPool.shutdown();
+                scanPool.awaitTermination(8, TimeUnit.SECONDS);
+            } catch (Exception ignored) {
+            } finally {
+                scanPool.shutdownNow();
+                subnetScanning.set(false);
+            }
+        });
     }
 
     public String getLocalApkServeUrl() {
         String ip = getLocalIpv4();
         if (ip == null || ip.isEmpty()) return "";
         return "http://" + ip + ":" + actualHttpPort + "/api/apk";
+    }
+
+    // ---------------- ECDH Tek Tıkla LAN Eşleştirme ----------------
+
+    public JSONArray getInboundPairRequestsJson() {
+        pruneOldPairRequests();
+        JSONArray arr = new JSONArray();
+        for (InboundPairRequest r : inboundRequests.values()) {
+            if (!"pending".equals(r.status)) continue;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("requestId", r.requestId);
+                o.put("deviceId", r.deviceId);
+                o.put("deviceName", r.deviceName);
+                o.put("model", r.model);
+                o.put("ip", r.ip);
+                o.put("pairPin", r.pairPin);
+                o.put("createdAtMs", r.createdAtMs);
+                arr.put(o);
+            } catch (Exception ignored) { }
+        }
+        return arr;
+    }
+
+    public boolean approvePairRequest(String requestId) {
+        if (!GuardianState.ROLE_MASTER.equals(state.getRole()) || !state.isMasterSessionActive()) {
+            return false;
+        }
+        InboundPairRequest req = inboundRequests.get(requestId);
+        if (req == null || !"pending".equals(req.status)) return false;
+        try {
+            JSONObject bundle = state.exportPairingBundle();
+            if (!bundle.has("familyId")) return false;
+            KeyPair kp = GuardianCrypto.generateEcdhKeyPair();
+            String masterPubB64 = Base64.encodeToString(kp.getPublic().getEncoded(), Base64.NO_WRAP);
+            String wrapAesB64 = GuardianCrypto.deriveEcdhAesKeyB64(kp.getPrivate(), req.clientPubKeyB64, req.pairPin);
+            String enc = GuardianCrypto.encryptAesGcm(bundle.toString(), wrapAesB64);
+
+            req.masterPubKeyB64 = masterPubB64;
+            req.encryptedBundle = enc;
+            req.status = "approved";
+            state.addTamperLog("ESLESME_ONAY", req.deviceName + " (" + req.ip + ") Hedef Cihaz olarak onaylandı");
+            if (callback != null) callback.onPairRequestsChanged();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean rejectPairRequest(String requestId) {
+        if (!GuardianState.ROLE_MASTER.equals(state.getRole()) || !state.isMasterSessionActive()) {
+            return false;
+        }
+        InboundPairRequest req = inboundRequests.get(requestId);
+        if (req == null) return false;
+        req.status = "rejected";
+        if (callback != null) callback.onPairRequestsChanged();
+        return true;
+    }
+
+    public JSONObject requestLanPairing(String masterIp, int masterPort, String deviceName) {
+        JSONObject out = new JSONObject();
+        try {
+            final String cleanName = (deviceName == null || deviceName.trim().isEmpty())
+                    ? state.getDeviceName() : deviceName.trim();
+            final KeyPair kp = GuardianCrypto.generateEcdhKeyPair();
+            final String pubB64 = Base64.encodeToString(kp.getPublic().getEncoded(), Base64.NO_WRAP);
+            final String requestId = UUID.randomUUID().toString();
+            final String pairPin = GuardianCrypto.generateFourDigitPin();
+
+            JSONObject body = new JSONObject();
+            body.put("requestId", requestId);
+            body.put("deviceId", state.getDeviceId());
+            body.put("deviceName", cleanName);
+            body.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+            body.put("clientPubKeyB64", pubB64);
+            body.put("pairPin", pairPin);
+
+            int port = masterPort > 0 ? masterPort : HTTP_PORT;
+            JSONObject resp = postJson(masterIp, port, "/api/pair-request", body.toString());
+            if (resp == null || !resp.optBoolean("ok", false)) {
+                out.put("ok", false);
+                out.put("error", resp != null ? resp.optString("error", "Ana cihaz yanıt vermedi") : "Ana cihaza ulaşılamadı");
+                return out;
+            }
+
+            OutboundPairSession sess = new OutboundPairSession();
+            sess.active = true;
+            sess.status = "pending";
+            sess.requestId = requestId;
+            sess.pairPin = pairPin;
+            sess.masterIp = masterIp;
+            sess.masterPort = port;
+            sess.masterName = resp.optString("masterName", masterIp);
+            sess.message = "Ana cihazdan onay bekleniyor (Kod: " + pairPin + ")";
+            outboundPair = sess;
+
+            pool.execute(() -> pollOutboundPairingLoop(sess, kp, cleanName));
+
+            out.put("ok", true);
+            out.put("requestId", requestId);
+            out.put("pairPin", pairPin);
+            out.put("masterName", sess.masterName);
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("error", e.getMessage());
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    public JSONObject getOutboundPairStateJson() {
+        JSONObject o = new JSONObject();
+        OutboundPairSession s = outboundPair;
+        try {
+            if (s == null) {
+                o.put("active", false);
+                return o;
+            }
+            o.put("active", s.active);
+            o.put("status", s.status);
+            o.put("requestId", s.requestId);
+            o.put("pairPin", s.pairPin);
+            o.put("masterIp", s.masterIp);
+            o.put("masterName", s.masterName);
+            o.put("message", s.message);
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    private void pollOutboundPairingLoop(OutboundPairSession sess, KeyPair kp, String deviceName) {
+        long deadline = System.currentTimeMillis() + 180_000L;
+        while (running && sess.active && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(1500);
+                JSONObject st = getJson(sess.masterIp, sess.masterPort, "/api/pair-status?requestId=" + sess.requestId);
+                if (st == null) continue;
+                String status = st.optString("status", "pending");
+                if ("approved".equals(status)) {
+                    String masterPub = st.optString("masterPubKeyB64", "");
+                    String encBundle = st.optString("encryptedBundle", "");
+                    String aesKey = GuardianCrypto.deriveEcdhAesKeyB64(kp.getPrivate(), masterPub, sess.pairPin);
+                    String plain = GuardianCrypto.decryptAesGcm(encBundle, aesKey);
+                    JSONObject bundle = new JSONObject(plain);
+                    boolean applied = state.applyPairedTargetBundle(bundle, deviceName);
+                    sess.active = false;
+                    sess.status = applied ? "approved" : "error";
+                    sess.message = applied ? "Ana cihaz onayladı! Hedef Cihaz kuruldu." : "Anahtar paketi uygulanamadı.";
+                    if (callback != null) callback.onPairingCompleted(applied, sess.message);
+                    return;
+                } else if ("rejected".equals(status)) {
+                    sess.active = false;
+                    sess.status = "rejected";
+                    sess.message = "Ana cihaz eşleşme isteğini reddetti.";
+                    if (callback != null) callback.onPairingCompleted(false, sess.message);
+                    return;
+                }
+            } catch (Exception e) {
+                // Geçici ağ hatasında tekrar dene
+            }
+        }
+        if (sess.active) {
+            sess.active = false;
+            sess.status = "error";
+            sess.message = "Onay süresi doldu. Tekrar deneyin.";
+            if (callback != null) callback.onPairingCompleted(false, sess.message);
+        }
+    }
+
+    private void pruneOldPairRequests() {
+        long now = System.currentTimeMillis();
+        Iterator<Map.Entry<String, InboundPairRequest>> it = inboundRequests.entrySet().iterator();
+        while (it.hasNext()) {
+            if (now - it.next().getValue().createdAtMs > 240_000L) {
+                it.remove();
+            }
+        }
     }
 
     private String myFamilyHash() {
@@ -218,7 +483,9 @@ public class LanLinkManager {
             o.put("deviceName", state.getDeviceName());
             o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
             o.put("role", state.getRole());
+            o.put("familyId", state.isConfigured() ? state.getFamilyId() : "");
             o.put("familyHash", myFamilyHash());
+            o.put("masterCreatedAtMs", GuardianState.ROLE_MASTER.equals(state.getRole()) ? state.getMasterCreatedAtMs() : 0L);
             o.put("httpPort", actualHttpPort);
             try {
                 android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
@@ -271,9 +538,14 @@ public class LanLinkManager {
             String[] parts = lines[0].split(" ");
             if (parts.length < 2) return;
             String method = parts[0].toUpperCase(Locale.US);
-            String path = parts[1];
-            int qIdx = path.indexOf('?');
-            if (qIdx >= 0) path = path.substring(0, qIdx);
+            String rawTarget = parts[1];
+            String query = "";
+            String path = rawTarget;
+            int qIdx = rawTarget.indexOf('?');
+            if (qIdx >= 0) {
+                path = rawTarget.substring(0, qIdx);
+                query = rawTarget.substring(qIdx + 1);
+            }
 
             int contentLen = 0;
             for (int i = 1; i < lines.length; i++) {
@@ -288,6 +560,47 @@ public class LanLinkManager {
             } else if ("GET".equals(method) && "/api/status".equals(path)) {
                 JSONObject st = callback != null ? callback.onLocalStatusRequested(true) : new JSONObject();
                 sendJson(out, 200, st.toString());
+            } else if ("POST".equals(method) && "/api/pair-request".equals(path)) {
+                if (!GuardianState.ROLE_MASTER.equals(state.getRole())) {
+                    sendJson(out, 403, "{\"ok\":false,\"error\":\"Bu cihaz Ana Cihaz değil\"}");
+                    return;
+                }
+                byte[] body = readFixed(in, Math.min(contentLen, 65536));
+                JSONObject reqJson = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                InboundPairRequest pr = new InboundPairRequest();
+                pr.requestId = reqJson.optString("requestId", UUID.randomUUID().toString());
+                pr.deviceId = reqJson.optString("deviceId", "");
+                pr.deviceName = reqJson.optString("deviceName", "Yeni Cihaz");
+                pr.model = reqJson.optString("model", "");
+                pr.ip = s.getInetAddress().getHostAddress();
+                pr.pairPin = reqJson.optString("pairPin", "0000");
+                pr.clientPubKeyB64 = reqJson.optString("clientPubKeyB64", "");
+                pr.status = "pending";
+                pr.createdAtMs = System.currentTimeMillis();
+                if (pr.deviceId.isEmpty() || pr.clientPubKeyB64.isEmpty()) {
+                    sendJson(out, 400, "{\"ok\":false,\"error\":\"Eksik eşleşme bilgisi\"}");
+                    return;
+                }
+                inboundRequests.put(pr.requestId, pr);
+                if (callback != null) callback.onPairRequestsChanged();
+                JSONObject resp = new JSONObject();
+                resp.put("ok", true);
+                resp.put("masterName", state.getDeviceName());
+                sendJson(out, 200, resp.toString());
+            } else if ("GET".equals(method) && "/api/pair-status".equals(path)) {
+                String reqId = extractQueryParam(query, "requestId");
+                InboundPairRequest pr = inboundRequests.get(reqId);
+                JSONObject resp = new JSONObject();
+                if (pr == null) {
+                    resp.put("status", "not_found");
+                } else {
+                    resp.put("status", pr.status);
+                    if ("approved".equals(pr.status)) {
+                        resp.put("masterPubKeyB64", pr.masterPubKeyB64);
+                        resp.put("encryptedBundle", pr.encryptedBundle);
+                    }
+                }
+                sendJson(out, 200, resp.toString());
             } else if ("POST".equals(method) && "/api/command".equals(path)) {
                 byte[] body = readFixed(in, Math.min(contentLen, 2 * 1024 * 1024));
                 String raw = new String(body, StandardCharsets.UTF_8);
@@ -455,15 +768,20 @@ public class LanLinkManager {
         if (id.isEmpty() || state.getDeviceId().equals(id)) return false;
         PeerInfo existing = peers.get(id);
         PeerInfo p = existing != null ? existing : new PeerInfo();
+        String newRole = o.optString("role", "");
+        String newFam = o.optString("familyId", "");
         boolean changed = existing == null
                 || !ip.equals(p.ip)
-                || !o.optString("role", "").equals(p.role)
+                || !newRole.equals(p.role)
+                || !newFam.equals(p.familyId)
                 || p.versionCode != o.optLong("versionCode", 0L);
         p.deviceId = id;
         p.deviceName = o.optString("deviceName", ip);
         p.model = o.optString("model", "");
-        p.role = o.optString("role", "");
+        p.role = newRole;
+        p.familyId = newFam;
         p.familyHash = o.optString("familyHash", "");
+        p.masterCreatedAtMs = o.optLong("masterCreatedAtMs", 0L);
         p.ip = ip;
         p.httpPort = o.optInt("httpPort", HTTP_PORT);
         p.versionCode = o.optLong("versionCode", 0L);
@@ -483,12 +801,27 @@ public class LanLinkManager {
         }
     }
 
+    private static String extractQueryParam(String query, String key) {
+        if (query == null || query.isEmpty()) return "";
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && key.equals(pair.substring(0, eq))) {
+                return pair.substring(eq + 1);
+            }
+        }
+        return "";
+    }
+
     private static JSONObject getJson(String ip, int port, String path) {
+        return getJsonFast(ip, port, path, 4000, 6000);
+    }
+
+    private static JSONObject getJsonFast(String ip, int port, String path, int connMs, int readMs) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL("http://" + ip + ":" + port + path).openConnection();
-            c.setConnectTimeout(4000);
-            c.setReadTimeout(6000);
+            c.setConnectTimeout(connMs);
+            c.setReadTimeout(readMs);
             if (c.getResponseCode() == 200) {
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 try (InputStream in = c.getInputStream()) {
@@ -518,14 +851,18 @@ public class LanLinkManager {
                 out.write(jsonBody.getBytes(StandardCharsets.UTF_8));
                 out.flush();
             }
-            if (c.getResponseCode() == 200) {
+            int code = c.getResponseCode();
+            if (code >= 200 && code < 500) {
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                try (InputStream in = c.getInputStream()) {
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                InputStream stream = code < 400 ? c.getInputStream() : c.getErrorStream();
+                if (stream != null) {
+                    try (InputStream in = stream) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                    }
+                    return new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
                 }
-                return new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
             }
         } catch (Exception ignored) {
         } finally {

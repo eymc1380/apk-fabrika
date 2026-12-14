@@ -54,6 +54,10 @@ public class MainActivity extends BridgeActivity {
             } else if ("com.erhan.ailemguvende.ACTION_PEERS_UPDATED".equals(act)) {
                 String peers = intent.getStringExtra("peersJson");
                 evalJs("window.onAilemPeersChanged && window.onAilemPeersChanged(" + JSONObject.quote(peers == null ? "[]" : peers) + ");");
+            } else if ("com.erhan.ailemguvende.ACTION_PAIRING_RESULT".equals(act)) {
+                boolean ok = intent.getBooleanExtra("ok", false);
+                String msg = intent.getStringExtra("message");
+                evalJs("window.onAilemPairingResult && window.onAilemPairingResult(" + ok + ", " + JSONObject.quote(msg == null ? "" : msg) + ");");
             } else {
                 evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
             }
@@ -104,22 +108,24 @@ public class MainActivity extends BridgeActivity {
         f.addAction("com.erhan.ailemguvende.ACTION_UI_REFRESH");
         f.addAction("com.erhan.ailemguvende.ACTION_PEERS_UPDATED");
         f.addAction("com.erhan.ailemguvende.ACTION_OTA_PROGRESS");
+        f.addAction("com.erhan.ailemguvende.ACTION_PAIRING_RESULT");
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(uiReceiver, f, Context.RECEIVER_NOT_EXPORTED);
         } else {
             registerReceiver(uiReceiver, f);
         }
 
-        if (state.isConfigured()) {
-            GuardianForegroundService.ensureRunning(this);
-        }
+        // Kurulum tamamlanmadan önce bile ağdaki Ana Cihazı bulmak için servisi başlat
+        GuardianForegroundService.ensureRunning(this);
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        if (state != null && state.isConfigured()) {
-            GuardianForegroundService.ensureRunning(this);
+        GuardianForegroundService.ensureRunning(this);
+        GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+        if (svc != null && svc.getLanManager() != null && !state.isConfigured()) {
+            svc.getLanManager().discoverNow();
         }
         evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
     }
@@ -218,8 +224,27 @@ public class MainActivity extends BridgeActivity {
                 o.put("appLocks", appLocksArr);
                 o.put("tamperLogs", state.getTamperLogs());
                 o.put("pairedTargets", state.getPairedTargetsList());
-                o.put("lanPeers", svc != null && svc.getLanManager() != null
-                        ? new JSONArray(svc.getLanManager().getPeersJson()) : new JSONArray());
+                JSONArray lanPeersArr = svc != null && svc.getLanManager() != null
+                        ? new JSONArray(svc.getLanManager().getPeersJson()) : new JSONArray();
+                o.put("lanPeers", lanPeersArr);
+
+                JSONArray lanMastersArr = new JSONArray();
+                for (int i = 0; i < lanPeersArr.length(); i++) {
+                    JSONObject p = lanPeersArr.optJSONObject(i);
+                    if (p != null && GuardianState.ROLE_MASTER.equals(p.optString("role"))) {
+                        lanMastersArr.put(p);
+                    }
+                }
+                o.put("lanMasters", lanMastersArr);
+                o.put("inboundPairRequests", svc != null && svc.getLanManager() != null
+                        ? svc.getLanManager().getInboundPairRequestsJson() : new JSONArray());
+                o.put("outboundPairState", svc != null && svc.getLanManager() != null
+                        ? svc.getLanManager().getOutboundPairStateJson() : new JSONObject());
+
+                android.app.UiModeManager umm = (android.app.UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+                boolean isTv = (umm != null && umm.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)
+                        || !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+                o.put("isTvDevice", isTv);
 
                 o.put("lastUpdateStatus", state.getLastUpdateStatus());
                 o.put("scheduledUpdateHHMM", state.getScheduledUpdateHHMM());
@@ -238,9 +263,95 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void discoverLanMastersNow() {
+            GuardianForegroundService.ensureRunning(MainActivity.this);
+            GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+            if (svc != null && svc.getLanManager() != null) {
+                svc.getLanManager().discoverNow();
+            }
+        }
+
+        @JavascriptInterface
+        public String requestPairingWithMaster(String masterIp, int masterPort, String deviceName) {
+            GuardianForegroundService.ensureRunning(MainActivity.this);
+            GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+            if (svc == null || svc.getLanManager() == null) {
+                return "{\"ok\":false,\"error\":\"Ağ servisi henüz hazır değil, birkaç saniye sonra tekrar deneyin.\"}";
+            }
+            return svc.getLanManager().requestLanPairing(masterIp, masterPort, deviceName).toString();
+        }
+
+        @JavascriptInterface
+        public String approvePairRequest(String requestId) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!state.isMasterSessionActive()) {
+                    res.put("ok", false);
+                    res.put("error", "Onaylamak için önce Ana Şifreyi girmelisiniz.");
+                    return res.toString();
+                }
+                GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                boolean ok = svc != null && svc.getLanManager() != null
+                        && svc.getLanManager().approvePairRequest(requestId);
+                res.put("ok", ok);
+                if (!ok) res.put("error", "İstek bulunamadı veya süresi doldu.");
+            } catch (Exception ignored) { }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String rejectPairRequest(String requestId) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!state.isMasterSessionActive()) {
+                    res.put("ok", false);
+                    return res.toString();
+                }
+                GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                boolean ok = svc != null && svc.getLanManager() != null
+                        && svc.getLanManager().rejectPairRequest(requestId);
+                res.put("ok", ok);
+            } catch (Exception ignored) { }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String demoteDuplicateMasterAndPair(String localPassword, String masterIp, int masterPort, String deviceName) {
+            JSONObject res = new JSONObject();
+            try {
+                if (state.isConfigured() && !state.verifyMasterPassword(localPassword)) {
+                    res.put("ok", false);
+                    res.put("error", "Bu cihazdaki mevcut şifre hatalı.");
+                    return res.toString();
+                }
+                GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                if (svc == null || svc.getLanManager() == null) {
+                    res.put("ok", false);
+                    res.put("error", "Ağ servisi hazır değil.");
+                    return res.toString();
+                }
+                return svc.getLanManager().requestLanPairing(masterIp, masterPort, deviceName).toString();
+            } catch (Exception e) {
+                try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+            }
+            return res.toString();
+        }
+
+        @JavascriptInterface
         public String setupDevice(String role, String familyIdOrPairingCode, String masterPassword, String deviceName) {
             JSONObject res = new JSONObject();
             try {
+                GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                if (GuardianState.ROLE_MASTER.equals(role) && svc != null && svc.getLanManager() != null) {
+                    java.util.List<LanLinkManager.PeerInfo> masters = svc.getLanManager().getLanMasterPeers();
+                    if (!masters.isEmpty()) {
+                        LanLinkManager.PeerInfo m = masters.get(0);
+                        res.put("ok", false);
+                        res.put("error", "Ağda zaten bir Ana Cihaz var (" + m.deviceName + " • " + m.ip + "). İkinci Ana Cihaz kurulamaz; lütfen Hedef Cihaz olarak bağlanın.");
+                        return res.toString();
+                    }
+                }
+
                 if (masterPassword == null || masterPassword.trim().length() < 4) {
                     res.put("ok", false);
                     res.put("error", "Ana şifre en az 4 karakter olmalıdır.");
@@ -269,9 +380,10 @@ public class MainActivity extends BridgeActivity {
                 if (ok) {
                     GuardianAdminReceiver.applyDeviceOwnerPolicies(MainActivity.this);
                     GuardianForegroundService.ensureRunning(MainActivity.this);
-                    GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                    svc = GuardianForegroundService.getActiveInstance();
                     if (svc != null) {
                         svc.pushStatusEverywhereAsync(true);
+                        if (svc.getLanManager() != null) svc.getLanManager().sendDiscoveryBurst(true);
                     }
                 }
                 res.put("ok", ok);

@@ -3,7 +3,10 @@
   let state = null;
   let activeTab = 'lock';
   let selectedRole = 'master';
+  let userManuallyPickedRole = false;
   let selectedTargetId = 'ALL';
+  let lastAppsRenderKey = '';
+  let pollTick = 0;
   let toastTimer = null;
 
   const $ = (id) => document.getElementById(id);
@@ -14,7 +17,7 @@
     el.textContent = msg;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 3400);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 3600);
   }
 
   function esc(str) {
@@ -53,6 +56,11 @@
     }
   }
 
+  function getLanMasters() {
+    if (!state || !Array.isArray(state.lanMasters)) return [];
+    return state.lanMasters;
+  }
+
   function render() {
     if (!state) return;
 
@@ -64,6 +72,7 @@
       badge.textContent = 'Kurulum';
       badge.className = 'pill pill-sky';
       $('viewSetup').classList.remove('hidden');
+      renderSetup();
       return;
     }
 
@@ -74,6 +83,7 @@
         $('gateFamilyId').textContent = state.familyId || '-';
         $('gateDeviceName').textContent = state.deviceName || '-';
         $('viewMasterGate').classList.remove('hidden');
+        renderMasterGate();
         return;
       }
       badge.textContent = 'Ana Cihaz';
@@ -85,6 +95,116 @@
       badge.className = state.screenLocked ? 'pill pill-danger' : 'pill pill-sky';
       $('viewTarget').classList.remove('hidden');
       renderTarget();
+    }
+  }
+
+  function renderSetup() {
+    const masters = getLanMasters();
+    const hasMasterOnLan = masters.length > 0;
+    const primaryMaster = hasMasterOnLan ? masters[0] : null;
+    const isTv = !!state.isTvDevice;
+
+    const discBox = $('discoveredMasterBox');
+    const noMasterBox = $('noMasterNotice');
+    const masterRoleBtn = $('pickRoleMaster');
+
+    if (hasMasterOnLan && primaryMaster) {
+      discBox.classList.remove('hidden');
+      noMasterBox.classList.add('hidden');
+      $('discMasterTitle').textContent = `${primaryMaster.deviceName || 'Ana Cihaz'} (${primaryMaster.ip})`;
+      $('discMasterFamily').textContent = primaryMaster.familyId || 'Aile Ağı';
+      $('discMasterMeta').textContent = `Model: ${primaryMaster.model || '-'} • Sürüm: v${primaryMaster.versionName || '1.0.0'}`;
+
+      if (!$('lanPairDeviceName').value) {
+        $('lanPairDeviceName').value = state.deviceName || (isTv ? 'Android TV' : 'Hedef Cihaz');
+      }
+      if (!$( 'setupFamilyInput' ).value && primaryMaster.familyId) {
+        $('setupFamilyInput').value = primaryMaster.familyId;
+      }
+
+      // Ağda zaten Ana Cihaz varken ikinci cihaz Ana Cihaz olamaz (feragat edilir)
+      selectedRole = 'target';
+      masterRoleBtn.disabled = true;
+      masterRoleBtn.classList.add('disabled-role');
+      $('pickRoleMasterTitle').textContent = 'Ana Cihaz (Devre Dışı)';
+      $('pickRoleMasterSub').textContent = `Ağda zaten ${primaryMaster.deviceName} var — feragat edildi`;
+
+      // Devam eden veya sonuçlanan eşleşme durumunu göster
+      const out = state.outboundPairState || {};
+      const pendBox = $('lanPairPendingBox');
+      if (out.active || out.status === 'rejected' || out.status === 'error') {
+        pendBox.classList.remove('hidden');
+        $('lanPairStatusText').textContent = out.message || 'Ana cihazdan onay bekleniyor…';
+        $('lanPairPinDisplay').textContent = out.pairPin ? `KOD: ${out.pairPin}` : '';
+        $('btnRequestLanPair').disabled = !!out.active;
+      } else {
+        pendBox.classList.add('hidden');
+        $('btnRequestLanPair').disabled = false;
+      }
+    } else {
+      discBox.classList.add('hidden');
+      noMasterBox.classList.remove('hidden');
+      masterRoleBtn.disabled = false;
+      masterRoleBtn.classList.remove('disabled-role');
+      $('pickRoleMasterTitle').textContent = 'Ana Cihaz (Yönetici)';
+      $('pickRoleMasterSub').textContent = 'İlk kurulum cihazı: şifre ile yönetir';
+
+      if (!userManuallyPickedRole) {
+        selectedRole = isTv ? 'target' : 'master';
+      }
+    }
+
+    syncRoleUi();
+  }
+
+  function syncRoleUi() {
+    $('pickRoleMaster').classList.toggle('active', selectedRole === 'master');
+    $('pickRoleTarget').classList.toggle('active', selectedRole === 'target');
+
+    const hasMasterOnLan = getLanMasters().length > 0;
+    const isMaster = selectedRole === 'master';
+
+    if (isMaster) {
+      $('setupMasterNotice').innerHTML =
+        '<strong>Başlangıç Şifresi Zorunludur:</strong> Bu şifre girilmedikçe Ana Cihaz yetkisi açılmaz. Sonraki cihazlar bu cihazı ağda otomatik görecektir.';
+      $('setupFamLabel').textContent = 'Aile Eşleştirme Kodu (Boş bırakılırsa otomatik üretilir)';
+      $('setupPass1Label').textContent = 'Başlangıç Ana Şifresi (En az 4 karakter)';
+      $('setupPass2Field').classList.remove('hidden');
+      $('manualSetupForm').classList.remove('hidden');
+    } else {
+      if (hasMasterOnLan) {
+        $('setupMasterNotice').innerHTML =
+          '<strong>İsterseniz Şifresiz (Yukarıdaki Tek Tıkla)</strong> bağlanabilir veya elle Ana Şifre girerek Hedef Cihaz kurulumunu tamamlayabilirsiniz.';
+      } else {
+        $('setupMasterNotice').innerHTML =
+          '<strong>Hedef Cihaz Kurulumu:</strong> Ana Cihazda belirlenen Aile Kodunu ve Ana Şifreyi girin (Aynı Wi-Fi\'daysanız yukarıdan "Ağı Tara" ile şifresiz de bağlanabilirsiniz).';
+      }
+      $('setupFamLabel').textContent = 'Ana Cihazdaki Aile / Eşleştirme Kodu';
+      $('setupPass1Label').textContent = 'Ana Cihazda Belirlenen Şifre (Elle Bağlanacaksanız)';
+      $('setupPass2Field').classList.add('hidden');
+      $('manualSetupForm').classList.remove('hidden');
+    }
+  }
+
+  function renderMasterGate() {
+    const reqs = state.inboundPairRequests || [];
+    const notice = $('gatePairNotice');
+    if (reqs.length > 0) {
+      notice.classList.remove('hidden');
+      notice.innerHTML = `🔔 <strong>${reqs.length} yeni cihaz</strong> (${esc(reqs[0].deviceName)}) Hedef Cihaz olarak bağlanmak için onay bekliyor. Onaylamak için Ana Şifrenizi girin.`;
+    } else {
+      notice.classList.add('hidden');
+    }
+
+    const otherMasters = getLanMasters();
+    const dupBox = $('gateDuplicateMasterBox');
+    if (otherMasters.length > 0) {
+      const m = otherMasters[0];
+      dupBox.classList.remove('hidden');
+      $('gateDuplicateMasterText').textContent =
+        `Ağda "${m.deviceName}" (${m.ip}) zaten Ana Cihaz olarak görünüyor. İki yönetici olmamalı; yukarıya bu cihazın şifresini yazıp aşağıdaki butonla Hedef Cihaza çevirebilirsiniz.`;
+    } else {
+      dupBox.classList.add('hidden');
     }
   }
 
@@ -144,7 +264,7 @@
         <div>
           ${ok
             ? '<span class="pill pill-ok">Aktif</span>'
-            : '<button class="btn btn-primary btn-sm">Etkinleştir</button>'}
+            : '<button type="button" class="btn btn-primary btn-sm">Etkinleştir</button>'}
         </div>`;
       if (!ok) {
         div.querySelector('button').onclick = p.fn;
@@ -162,6 +282,58 @@
   }
 
   function renderMaster() {
+    // 1) Bekleyen LAN Eşleşme İstekleri (TV / Yeni Telefon onayı)
+    const reqs = state.inboundPairRequests || [];
+    const reqBox = $('inboundPairRequestsBox');
+    const reqList = $('inboundPairRequestsList');
+    if (reqs.length > 0) {
+      reqBox.classList.remove('hidden');
+      reqList.innerHTML = '';
+      reqs.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'perm-item';
+        row.style.flexDirection = 'column';
+        row.style.alignItems = 'stretch';
+        row.innerHTML = `
+          <div class="row-between">
+            <div>
+              <strong>📱 ${esc(r.deviceName)}</strong>
+              <div class="muted small">${esc(r.model)} • ${esc(r.ip)}</div>
+            </div>
+            <span class="pill pill-sky" style="font-size:13px">Doğrulama: ${esc(r.pairPin)}</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary btn-sm flex-1 act-approve">✅ Onayla ve Hedef Yap</button>
+            <button type="button" class="btn btn-danger-soft btn-sm act-reject">Reddet</button>
+          </div>`;
+        row.querySelector('.act-approve').onclick = () => {
+          const res = JSON.parse(N.approvePairRequest(r.requestId));
+          showToast(res.ok ? `${r.deviceName} Hedef Cihaz olarak onaylandı!` : (res.error || 'Onay hatası'));
+          setTimeout(() => { N.refreshTargetsNow(); loadState(); }, 1000);
+        };
+        row.querySelector('.act-reject').onclick = () => {
+          N.rejectPairRequest(r.requestId);
+          loadState();
+        };
+        reqList.appendChild(row);
+      });
+    } else {
+      reqBox.classList.add('hidden');
+    }
+
+    // 2) Ağda başka Ana Cihaz varsa uyar ("İki horoz olmaz")
+    const otherMasters = getLanMasters();
+    const conflictBanner = $('masterConflictBanner');
+    if (otherMasters.length > 0) {
+      const m = otherMasters[0];
+      conflictBanner.classList.remove('hidden');
+      $('masterConflictText').textContent =
+        `Ağda "${m.deviceName}" (${m.ip}) de Ana Cihaz görünüyor. Bir cihazı Hedef Cihaza çevirin.`;
+    } else {
+      conflictBanner.classList.add('hidden');
+    }
+
+    // 3) Hedef Cihaz Seçici & Durum
     const targets = state.pairedTargets || [];
     const sel = $('masterTargetSelect');
     const prevVal = selectedTargetId;
@@ -185,7 +357,7 @@
       statusGrid.innerHTML = `
         <div class="stat-box" style="grid-column:span 2">
           <small>Durum</small>
-          <strong>Henüz hedef cihaz raporu gelmedi. Hedef telefonda "Eşleştirme Kodu" + başlangıç şifresiyle kurulum yapın.</strong>
+          <strong>Henüz hedef cihaz raporu gelmedi. Diğer cihazda uygulamayı açtığınızda bu cihazı otomatik görecektir; aynı ağda değilseniz "Eşleştirme Kodu"nu kullanın.</strong>
         </div>`;
     } else {
       const h = currentTarget.health || {};
@@ -225,7 +397,6 @@
     const ruleMap = new Map();
     rules.forEach((r) => ruleMap.set(r.packageName, r));
 
-    // Eğer hedef henüz tam uygulama listesi göndermediyse en azından kuralları listele
     const combined = [...installed];
     const seen = new Set(installed.map((x) => x.packageName));
     rules.forEach((r) => {
@@ -244,6 +415,15 @@
       if (q && !(app.appName || '').toLowerCase().includes(q) && !app.packageName.toLowerCase().includes(q)) return false;
       return true;
     }).slice(0, 120);
+
+    const renderKey = JSON.stringify({
+      q, filter,
+      wl: [...wl].sort(),
+      rules: rules.map((r) => [r.packageName, r.locked, r.tempUnlockUntilMs, r.dailyLimitMin]),
+      pkgs: filtered.map((a) => a.packageName)
+    });
+    if (renderKey === lastAppsRenderKey) return;
+    lastAppsRenderKey = renderKey;
 
     list.innerHTML = '';
     if (filtered.length === 0) {
@@ -275,10 +455,10 @@
         </div>
         <div class="app-actions">
           ${isLocked
-            ? `<button class="btn btn-primary btn-sm act-unlock-1tap">🔓 Tek Tuşla Şifreyi Çöz</button>
-               <button class="btn btn-secondary btn-sm act-unlock-30">⏱ 30 dk Aç</button>`
-            : `<button class="btn btn-danger-soft btn-sm act-lock">🔒 Şifrele</button>`}
-          <button class="btn btn-ghost btn-sm act-wl">${isWl ? 'Muafiyetten Çıkar' : '★ Muaf Yap (Beyaz Liste)'}</button>
+            ? `<button type="button" class="btn btn-primary btn-sm act-unlock-1tap">🔓 Tek Tuşla Şifreyi Çöz</button>
+               <button type="button" class="btn btn-secondary btn-sm act-unlock-30">⏱ 30 dk Aç</button>`
+            : `<button type="button" class="btn btn-danger-soft btn-sm act-lock">🔒 Şifrele</button>`}
+          <button type="button" class="btn btn-ghost btn-sm act-wl">${isWl ? 'Muafiyetten Çıkar' : '★ Muaf Yap (Beyaz Liste)'}</button>
         </div>
       `;
 
@@ -338,7 +518,7 @@
         const div = document.createElement('div');
         div.className = 'log-item';
         div.innerHTML = `<div class="log-top"><span>${esc(p.deviceName)} (${esc(p.role)})</span><span>${esc(p.ip)}:${p.httpPort}</span></div>
-          <div class="muted">Model: ${esc(p.model)} • v${esc(p.versionName)}</div>`;
+          <div class="muted">Model: ${esc(p.model)} • Aile: ${esc(p.familyId || '-')} • v${esc(p.versionName)}</div>`;
         box.appendChild(div);
       });
     }
@@ -376,27 +556,49 @@
 
   function bindEvents() {
     $('btnRefreshTop').onclick = () => {
-      if (N) N.refreshTargetsNow();
+      if (N) {
+        N.discoverLanMastersNow();
+        N.refreshTargetsNow();
+      }
       loadState();
-      showToast('Durum yenilendi');
+      showToast('Ağ ve durum yenilendi');
+    };
+
+    $('btnScanLanSetup').onclick = () => {
+      if (N) N.discoverLanMastersNow();
+      showToast('Ağdaki Ana Cihaz taranıyor…');
+      setTimeout(loadState, 1500);
+    };
+
+    $('btnRequestLanPair').onclick = () => {
+      const masters = getLanMasters();
+      if (masters.length === 0) return showToast('Ağda Ana Cihaz bulunamadı');
+      const m = masters[0];
+      const name = $('lanPairDeviceName').value.trim() || state.deviceName || 'Hedef Cihaz';
+      const res = JSON.parse(N.requestPairingWithMaster(m.ip, m.httpPort || 48922, name));
+      if (!res.ok) return showToast(res.error || 'Eşleşme isteği gönderilemedi');
+      showToast(`Onay isteği gönderildi! Kod: ${res.pairPin}`);
+      loadState();
     };
 
     document.querySelectorAll('.role-btn').forEach((btn) => {
       btn.onclick = () => {
-        document.querySelectorAll('.role-btn').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
+        if (btn.disabled) {
+          return showToast('Ağda zaten Ana Cihaz var. İkinci cihaz otomatik Hedef Cihaz olur.');
+        }
+        userManuallyPickedRole = true;
         selectedRole = btn.dataset.role;
-        $('setupFamLabel').textContent = selectedRole === 'master'
-          ? 'Aile Eşleştirme Kodu (Boş bırakılırsa otomatik üretilir)'
-          : 'Ana Cihazdan Alınan Aile / Eşleştirme Kodu';
+        syncRoleUi();
       };
     });
 
     $('btnFinishSetup').onclick = () => {
       const p1 = $('setupPass1').value;
-      const p2 = $('setupPass2').value;
       if (p1.length < 4) return showToast('Ana şifre en az 4 karakter olmalıdır.');
-      if (p1 !== p2) return showToast('Girilen şifreler uyuşmuyor.');
+      if (selectedRole === 'master') {
+        const p2 = $('setupPass2').value;
+        if (p1 !== p2) return showToast('Girilen şifreler uyuşmuyor.');
+      }
       const fam = $('setupFamilyInput').value.trim();
       if (selectedRole === 'target' && !fam) {
         return showToast('Hedef cihaz kurulumu için Ana Cihazdaki Aile/Eşleştirme kodunu girin.');
@@ -412,6 +614,26 @@
       if (!res.ok) return showToast(res.error || 'Şifre hatalı');
       $('gatePasswordInput').value = '';
       loadState();
+    };
+
+    $('btnDemoteFromGate').onclick = () => {
+      const pass = $('gatePasswordInput').value;
+      if (!pass) return showToast('Önce bu cihazdaki mevcut şifreyi yukarıya yazın.');
+      const masters = getLanMasters();
+      if (masters.length === 0) return showToast('Ağdaki Ana Cihaz bulunamadı.');
+      const m = masters[0];
+      const res = JSON.parse(N.demoteDuplicateMasterAndPair(pass, m.ip, m.httpPort || 48922, state.deviceName || 'Hedef Cihaz'));
+      if (!res.ok) return showToast(res.error || 'İşlem başarısız');
+      showToast(`Ana Cihaza onay isteği gönderildi (Kod: ${res.pairPin}). Diğer telefondan onaylayın!`);
+    };
+
+    $('btnYieldMasterFromDash').onclick = () => {
+      const masters = getLanMasters();
+      if (masters.length === 0) return showToast('Ağdaki Ana Cihaz bulunamadı.');
+      const m = masters[0];
+      const res = JSON.parse(N.requestPairingWithMaster(m.ip, m.httpPort || 48922, state.deviceName || 'Hedef Cihaz'));
+      if (!res.ok) return showToast(res.error || 'İstek gönderilemedi');
+      showToast(`"${m.deviceName}" cihazına onay isteği gönderildi (Kod: ${res.pairPin}). Onaylanınca Hedef Cihaza geçecek!`);
     };
 
     $('btnSwitchTargetFromGate').onclick = () => {
@@ -451,6 +673,9 @@
     $('btnTargetAllFiles').onclick = () => N.requestAllFilesPermission();
 
     $('btnTargetToMaster').onclick = () => {
+      if (getLanMasters().length > 0) {
+        return showToast('Ağda zaten başka bir Ana Cihaz var. İki yönetici kurulamaz.');
+      }
       const pass = prompt('Ana Cihaz moduna geçmek için Başlangıç Ana Şifresini girin:');
       if (!pass) return;
       const res = JSON.parse(N.switchRole('master', pass));
@@ -634,6 +859,10 @@
   // Native Callback Köprüleri
   window.onAilemStateChanged = () => loadState();
   window.onAilemPeersChanged = () => loadState();
+  window.onAilemPairingResult = (ok, message) => {
+    showToast(message || (ok ? 'Eşleşme tamamlandı!' : 'Eşleşme başarısız'));
+    loadState();
+  };
   window.onAilemCommandDispatched = (cmd, wroteFile, lanSent, tunnelSent) => {
     const channels = [];
     if (wroteFile) channels.push('Dosya');
@@ -669,11 +898,17 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     bindEvents();
+    if (N) N.discoverLanMastersNow();
     loadState();
+
     setInterval(() => {
-      if (state && state.role === 'master' && state.masterSessionActive && N) {
+      if (!N || !state) return;
+      pollTick++;
+      if (!state.configured || !state.masterSessionActive || (state.outboundPairState && state.outboundPairState.active)) {
+        loadState();
+      } else if (state.role === 'master' && state.masterSessionActive && pollTick % 5 === 0) {
         N.refreshTargetsNow();
       }
-    }, 20000);
+    }, 3000);
   });
 })();

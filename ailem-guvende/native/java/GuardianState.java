@@ -232,6 +232,9 @@ public class GuardianState {
             ed.putString("aesKeyB64", keys.aesKeyB64);
             ed.putString("hmacKeyB64", keys.hmacKeyB64);
             ed.putString("topicPrefix", keys.topicPrefix);
+            if (ROLE_MASTER.equals(role)) {
+                ed.putLong("masterCreatedAtMs", System.currentTimeMillis());
+            }
             if (deviceName != null && !deviceName.trim().isEmpty()) {
                 ed.putString("deviceName", deviceName.trim());
             }
@@ -246,6 +249,71 @@ public class GuardianState {
                 maintenanceUnlockedUntilMs = System.currentTimeMillis() + 10L * 60L * 1000L;
             }
             addTamperLog("KURULUM", "Cihaz '" + (ROLE_MASTER.equals(role) ? "Ana Cihaz" : "Hedef Cihaz") + "' olarak ayarlandı");
+            return true;
+        }
+    }
+
+    public long getMasterCreatedAtMs() {
+        return prefs.getLong("masterCreatedAtMs", 0L);
+    }
+
+    public JSONObject exportPairingBundle() {
+        synchronized (LOCK) {
+            JSONObject o = new JSONObject();
+            try {
+                if (!ROLE_MASTER.equals(getRole()) || !isMasterSessionActive()) return o;
+                o.put("familyId", getFamilyId());
+                o.put("masterSalt", prefs.getString("masterSalt", ""));
+                o.put("masterPassHash", prefs.getString("masterPassHash", ""));
+                o.put("aesKeyB64", getAesKeyB64());
+                o.put("hmacKeyB64", getHmacKeyB64());
+                o.put("topicPrefix", getTopicPrefix());
+                o.put("tunnelBaseUrl", getTunnelBaseUrl());
+                o.put("customFileUrl", getCustomFileUrl());
+                o.put("customStatusUrl", getCustomStatusUrl());
+                o.put("localFolderPath", getLocalFolderPath());
+                o.put("lanEnabled", isLanEnabled());
+                o.put("tunnelEnabled", isTunnelEnabled());
+            } catch (Exception ignored) { }
+            return o;
+        }
+    }
+
+    public boolean applyPairedTargetBundle(JSONObject bundle, String deviceName) {
+        synchronized (LOCK) {
+            if (bundle == null) return false;
+            String fam = GuardianCrypto.normalizeFamilyId(bundle.optString("familyId", ""));
+            String salt = bundle.optString("masterSalt", "");
+            String passHash = bundle.optString("masterPassHash", "");
+            String aes = bundle.optString("aesKeyB64", "");
+            String hmac = bundle.optString("hmacKeyB64", "");
+            String topic = bundle.optString("topicPrefix", "");
+            if (fam.isEmpty() || salt.isEmpty() || passHash.isEmpty() || aes.isEmpty() || hmac.isEmpty()) {
+                return false;
+            }
+            SharedPreferences.Editor ed = prefs.edit();
+            ed.putString("role", ROLE_TARGET);
+            ed.putString("familyId", fam);
+            ed.putString("masterSalt", salt);
+            ed.putString("masterPassHash", passHash);
+            ed.putString("aesKeyB64", aes);
+            ed.putString("hmacKeyB64", hmac);
+            ed.putString("topicPrefix", topic);
+            ed.putString("tunnelBaseUrl", bundle.optString("tunnelBaseUrl", "https://ntfy.sh"));
+            ed.putString("customFileUrl", bundle.optString("customFileUrl", ""));
+            ed.putString("customStatusUrl", bundle.optString("customStatusUrl", ""));
+            String lfp = bundle.optString("localFolderPath", "");
+            if (!lfp.isEmpty()) ed.putString("localFolderPath", lfp);
+            ed.putBoolean("lanEnabled", bundle.optBoolean("lanEnabled", true));
+            ed.putBoolean("tunnelEnabled", bundle.optBoolean("tunnelEnabled", true));
+            if (deviceName != null && !deviceName.trim().isEmpty()) {
+                ed.putString("deviceName", deviceName.trim());
+            }
+            ed.apply();
+
+            masterUnlockedUntilMs = 0L;
+            maintenanceUnlockedUntilMs = System.currentTimeMillis() + 10L * 60L * 1000L;
+            addTamperLog("ESLESME", "Ana Cihaz onayı ile Hedef Cihaz olarak bağlandı (" + fam + ")");
             return true;
         }
     }
