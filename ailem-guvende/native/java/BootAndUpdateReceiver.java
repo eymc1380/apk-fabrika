@@ -19,22 +19,25 @@ public class BootAndUpdateReceiver extends BroadcastReceiver {
         GuardianState st = GuardianState.get(context);
 
         if (ACTION_OTA_COMMIT_RESULT.equals(action)) {
+            ApkUpdateManager.notifyCommitResultReceived();
             int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm != null) {
                     ApkUpdateManager.markOwnInstallerAllowed(120_000L);
-                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try { context.startActivity(confirm); } catch (Exception ignored) { }
+                    ApkUpdateManager.launchActivitySafely(context, confirm);
                 }
                 st.setLastUpdateStatus("Kurulum penceresi açıldı (erişilebilirlik açıksa 3 sn sonra otomatik onaylanır)");
             } else if (status == PackageInstaller.STATUS_SUCCESS) {
                 ApkUpdateManager.markOwnInstallerAllowed(0L);
+                GuardianAccessibilityService.showOtaBannerFromAnyThread(
+                        context, "✅ Güncelleme Tamamlandı", "Ailem Güvende yeni sürüme geçirildi", 0xFF10B981, 2500L);
                 st.setLastUpdateStatus("Güncelleme başarıyla tamamlandı");
                 st.addTamperLog("OTA_TAMAM", "APK güncellemesi başarıyla uygulandı");
             } else {
                 ApkUpdateManager.markOwnInstallerAllowed(0L);
+                GuardianAccessibilityService.hideOtaBannerFromAnyThread();
                 st.setLastUpdateStatus("Güncelleme hatası: " + (msg != null ? msg : ("kod " + status)));
                 st.addTamperLog("OTA_HATA", "APK yükleme hatası: " + (msg != null ? msg : status));
             }

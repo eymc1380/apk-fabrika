@@ -37,6 +37,7 @@ public class ApkUpdateManager {
     private static volatile long ownInstallerAllowedUntilMs = 0L;
     private static volatile int autoConfirmAttemptsLeft = 0;
     private static volatile File pendingOtaApkFile = null;
+    private static volatile long lastCommitResultMs = 0L;
 
     public static void markOwnInstallerAllowed(long durationMs) {
         if (durationMs <= 0L) {
@@ -52,6 +53,10 @@ public class ApkUpdateManager {
         return System.currentTimeMillis() < ownInstallerAllowedUntilMs;
     }
 
+    public static void notifyCommitResultReceived() {
+        lastCommitResultMs = System.currentTimeMillis();
+    }
+
     public static boolean consumeAutoConfirmAttempt() {
         if (!isOwnInstallerWindowAllowed() || autoConfirmAttemptsLeft <= 0) {
             return false;
@@ -64,6 +69,32 @@ public class ApkUpdateManager {
         pendingOtaApkFile = apkFile;
     }
 
+    public static boolean launchActivitySafely(Context ctx, Intent intent) {
+        if (intent == null) return false;
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        GuardianAccessibilityService acc = GuardianAccessibilityService.getActiveInstance();
+        if (acc != null) {
+            try {
+                acc.startActivity(intent);
+                return true;
+            } catch (Exception ignored) { }
+        }
+        GuardianForegroundService fg = GuardianForegroundService.getActiveInstance();
+        if (fg != null) {
+            try {
+                fg.startActivity(intent);
+                return true;
+            } catch (Exception ignored) { }
+        }
+        if (ctx != null) {
+            try {
+                ctx.startActivity(intent);
+                return true;
+            } catch (Exception ignored) { }
+        }
+        return false;
+    }
+
     public static boolean resumePendingUpdateIfPermitted(Context ctx) {
         try {
             File f = pendingOtaApkFile;
@@ -73,15 +104,33 @@ public class ApkUpdateManager {
             }
             if (!verifyApkPackageAndSignature(ctx, f)) return false;
             markOwnInstallerAllowed(120_000L);
+            long launchAt = System.currentTimeMillis();
             boolean launched = installViaPackageInstallerSession(ctx, f);
             if (!launched) {
                 launchFileProviderInstaller(ctx, f);
+            } else {
+                scheduleSessionWatchdog(ctx, f, launchAt);
             }
-            pendingOtaApkFile = null;
             return true;
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    private static void scheduleSessionWatchdog(Context ctx, File apkFile, long launchedAtMs) {
+        Context appCtx = ctx.getApplicationContext();
+        new Thread(() -> {
+            try {
+                Thread.sleep(5000L);
+            } catch (InterruptedException ignored) {
+                return;
+            }
+            if (lastCommitResultMs < launchedAtMs
+                    && isOwnInstallerWindowAllowed()
+                    && apkFile != null && apkFile.exists()) {
+                launchFileProviderInstaller(appCtx, apkFile);
+            }
+        }).start();
     }
 
     public static JSONObject checkLatestGithubRelease(Context ctx) {
@@ -241,8 +290,14 @@ public class ApkUpdateManager {
                 markOwnInstallerAllowed(120_000L);
                 Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + ctx.getPackageName()));
-                perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(perm);
+                boolean permOpened = launchActivitySafely(ctx, perm);
+                if (!permOpened) {
+                    launchFileProviderInstaller(ctx, outFile);
+                    res.put("ok", true);
+                    res.put("needsPermission", false);
+                    res.put("silent", false);
+                    return res;
+                }
                 res.put("ok", true);
                 res.put("needsPermission", true);
                 res.put("silent", false);
@@ -253,9 +308,12 @@ public class ApkUpdateManager {
             if (cb != null) cb.onProgress(100, "Kurulum başlatılıyor…");
             setPendingOtaApkFile(outFile);
             markOwnInstallerAllowed(120_000L);
+            long launchAt = System.currentTimeMillis();
             boolean launched = installViaPackageInstallerSession(ctx, outFile);
             if (!launched) {
                 launchFileProviderInstaller(ctx, outFile);
+            } else {
+                scheduleSessionWatchdog(ctx, outFile, launchAt);
             }
             res.put("ok", true);
             res.put("silent", false);
@@ -319,7 +377,7 @@ public class ApkUpdateManager {
             Intent install = new Intent(Intent.ACTION_VIEW);
             install.setDataAndType(apkUri, "application/vnd.android.package-archive");
             install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            ctx.startActivity(install);
+            launchActivitySafely(ctx, install);
         } catch (Exception ignored) { }
     }
 

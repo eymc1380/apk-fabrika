@@ -82,9 +82,9 @@ public class GuardianForegroundService extends Service {
                 enforceAudioPolicyAsync();
                 pushStatusEverywhereAsync(false);
             } else if (CommandProcessor.ACTION_AUDIO_POLICY_CHANGED.equals(act)) {
-                enforceAudioPolicyAsync();
+                enforceAudioPolicyNow();
             } else if ("android.media.VOLUME_CHANGED_ACTION".equals(act)) {
-                enforceAudioPolicyAsync();
+                enforceAudioPolicyNow();
             } else if (CommandProcessor.ACTION_STATUS_UPDATED.equals(act)) {
                 updateOngoingNotification();
                 pushStatusEverywhereAsync(false);
@@ -267,6 +267,7 @@ public class GuardianForegroundService extends Service {
     public void onDestroy() {
         activeInstance = null;
         hideOverlayShieldFromUi();
+        hideOtaOverlayBannerFallback();
         try { unregisterReceiver(localReceiver); } catch (Exception ignored) { }
         if (ticker != null) ticker.shutdownNow();
         if (fileChannel != null) fileChannel.stopWatching();
@@ -290,13 +291,23 @@ public class GuardianForegroundService extends Service {
 
     public void runOtaUpdateAsync(String apkUrl) {
         new Thread(() -> {
-            ApkUpdateManager.downloadAndInstall(this, apkUrl, (pct, msg) -> {
+            GuardianAccessibilityService.showOtaBannerFromAnyThread(
+                    this, "⬇️ Ailem Güvende Güncellemesi", "Güncelleme paketi hazırlanıyor…", 0xFF38BDF8, 12_000L);
+            JSONObject res = ApkUpdateManager.downloadAndInstall(this, apkUrl, (pct, msg) -> {
+                if (pct < 100) {
+                    GuardianAccessibilityService.showOtaBannerFromAnyThread(
+                            this, "⬇️ Ailem Güvende Güncellemesi", msg, 0xFF38BDF8, 12_000L);
+                }
                 Intent i = new Intent("com.erhan.ailemguvende.ACTION_OTA_PROGRESS");
                 i.setPackage(getPackageName());
                 i.putExtra("pct", pct);
                 i.putExtra("message", msg);
                 sendBroadcast(i);
             });
+            if (res != null && !res.optBoolean("ok", false)) {
+                GuardianAccessibilityService.showOtaBannerFromAnyThread(
+                        this, "⚠️ Güncelleme Hatası", res.optString("error", "İndirilemedi"), 0xFFEF4444, 5000L);
+            }
             pushStatusEverywhereAsync(false);
         }).start();
     }
@@ -412,7 +423,13 @@ public class GuardianForegroundService extends Service {
                 events.getNextEvent(ev);
                 if (ev.getEventType() == UsageEvents.Event.ACTIVITY_RESUMED
                         || ev.getEventType() == UsageEvents.Event.MOVE_TO_FOREGROUND) {
-                    fgPkg = ev.getPackageName();
+                    String cand = ev.getPackageName();
+                    if (cand != null && !cand.isEmpty()
+                            && !"com.android.systemui".equals(cand)
+                            && !"android".equals(cand)
+                            && !cand.contains("systemui")) {
+                        fgPkg = cand;
+                    }
                 }
             }
             if (fgPkg == null || fgPkg.isEmpty()) return;
@@ -517,7 +534,7 @@ public class GuardianForegroundService extends Service {
                 }
 
                 // targetCapPct 1..100
-                int allowedIdx = Math.max(1, Math.round((maxIdx * targetCapPct) / 100.0f));
+                int allowedIdx = GuardianAccessibilityService.calcAllowedIndex(maxIdx, targetCapPct);
                 if (enforcedMuteByApp) {
                     if (Build.VERSION.SDK_INT >= 23 && am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
                         am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0);
@@ -676,6 +693,98 @@ public class GuardianForegroundService extends Service {
             } finally {
                 overlayShieldView = null;
                 overlayTimerText = null;
+            }
+        });
+    }
+
+    private LinearLayout otaFallbackBannerView;
+    private TextView otaFallbackBannerTitle;
+    private TextView otaFallbackBannerSub;
+    private GradientDrawable otaFallbackBannerBg;
+    private final Runnable otaFallbackHideRunnable = this::hideOtaOverlayBannerFallback;
+
+    public void showOtaOverlayBannerFallback(String title, String subtitle, int accentHex, long autoHideMs) {
+        mainHandler.post(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) return;
+                if (windowManager == null) return;
+                float d = getResources().getDisplayMetrics().density;
+                int padH = Math.round(18 * d);
+                int padV = Math.round(11 * d);
+                int strokePx = Math.max(2, Math.round(2 * d));
+
+                if (otaFallbackBannerView == null) {
+                    otaFallbackBannerView = new LinearLayout(this);
+                    otaFallbackBannerView.setOrientation(LinearLayout.VERTICAL);
+                    otaFallbackBannerView.setGravity(Gravity.CENTER_HORIZONTAL);
+                    otaFallbackBannerView.setPadding(padH, padV, padH, padV);
+
+                    otaFallbackBannerBg = new GradientDrawable();
+                    otaFallbackBannerBg.setColor(Color.parseColor("#EB0B1220"));
+                    otaFallbackBannerBg.setCornerRadius(14 * d);
+                    otaFallbackBannerBg.setStroke(strokePx, accentHex);
+                    otaFallbackBannerView.setBackground(otaFallbackBannerBg);
+
+                    otaFallbackBannerTitle = new TextView(this);
+                    otaFallbackBannerTitle.setTextColor(Color.WHITE);
+                    otaFallbackBannerTitle.setTextSize(16f);
+                    otaFallbackBannerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+                    otaFallbackBannerTitle.setGravity(Gravity.CENTER);
+                    otaFallbackBannerView.addView(otaFallbackBannerTitle);
+
+                    otaFallbackBannerSub = new TextView(this);
+                    otaFallbackBannerSub.setTextColor(Color.parseColor("#CBD5E1"));
+                    otaFallbackBannerSub.setTextSize(13f);
+                    otaFallbackBannerSub.setGravity(Gravity.CENTER);
+                    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    sLp.topMargin = Math.round(3 * d);
+                    otaFallbackBannerView.addView(otaFallbackBannerSub, sLp);
+
+                    int type = Build.VERSION.SDK_INT >= 26
+                            ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                            : WindowManager.LayoutParams.TYPE_PHONE;
+                    WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                            WindowManager.LayoutParams.WRAP_CONTENT,
+                            WindowManager.LayoutParams.WRAP_CONTENT,
+                            type,
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                            PixelFormat.TRANSLUCENT);
+                    lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                    lp.y = Math.round(24 * d);
+                    windowManager.addView(otaFallbackBannerView, lp);
+                }
+                if (otaFallbackBannerBg != null) {
+                    otaFallbackBannerBg.setStroke(strokePx, accentHex);
+                }
+                if (otaFallbackBannerTitle != null) otaFallbackBannerTitle.setText(title == null ? "" : title);
+                if (otaFallbackBannerSub != null) {
+                    otaFallbackBannerSub.setText(subtitle == null ? "" : subtitle);
+                    otaFallbackBannerSub.setVisibility(subtitle == null || subtitle.isEmpty() ? View.GONE : View.VISIBLE);
+                }
+                mainHandler.removeCallbacks(otaFallbackHideRunnable);
+                if (autoHideMs > 0) {
+                    mainHandler.postDelayed(otaFallbackHideRunnable, autoHideMs);
+                }
+            } catch (Exception ignored) { }
+        });
+    }
+
+    public void hideOtaOverlayBannerFallback() {
+        mainHandler.post(() -> {
+            try {
+                mainHandler.removeCallbacks(otaFallbackHideRunnable);
+                if (otaFallbackBannerView != null && windowManager != null) {
+                    windowManager.removeViewImmediate(otaFallbackBannerView);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                otaFallbackBannerView = null;
+                otaFallbackBannerTitle = null;
+                otaFallbackBannerSub = null;
+                otaFallbackBannerBg = null;
             }
         });
     }

@@ -445,17 +445,24 @@
             <input id="customAppPinInput" type="text" placeholder="Opsiyonel Özel Uygulama PIN'i (Boş = Ana Şifre)" />
             <input id="appDailyLimitInput" type="number" min="0" placeholder="Günlük Kota (dk, opsiyonel)" />
           </div>
-          <label class="field" style="margin-top:8px">
-            <span>Uygulama Açıldığında / Kilitli Uygulamada Ses Ayarı</span>
-            <select id="appAudioLimitSelect">
-              <option value="-1">Cihaz Genel Ses Ayarına Uy</option>
-              <option value="0">🔇 Uygulama Sessiz (%0)</option>
-              <option value="15">🔈 Maks %15 Ses</option>
-              <option value="30">🔉 Maks %30 Ses</option>
-              <option value="50">🔉 Maks %50 Ses</option>
-              <option value="70">🔊 Maks %70 Ses</option>
-            </select>
-          </label>
+          <div class="grid-2" style="margin-top:8px">
+            <label class="field" style="margin-top:0">
+              <span>Uygulama Ses Ayarı (Hazır)</span>
+              <select id="appAudioLimitSelect">
+                <option value="-1">Cihaz Geneline Uy</option>
+                <option value="0">🔇 Uygulama Sessiz (%0)</option>
+                <option value="10">🔈 Maks %10 Ses</option>
+                <option value="15">🔈 Maks %15 Ses</option>
+                <option value="30">🔉 Maks %30 Ses</option>
+                <option value="50">🔉 Maks %50 Ses</option>
+                <option value="70">🔊 Maks %70 Ses</option>
+              </select>
+            </label>
+            <label class="field" style="margin-top:0">
+              <span>Veya Rakamla % Ses (0–100)</span>
+              <input id="appAudioCustomPctInput" type="number" min="0" max="100" step="1" placeholder="Örn: 10 (%10 sayar)" />
+            </label>
+          </div>
 
           <div id="appsList" class="app-list"></div>
         </div>

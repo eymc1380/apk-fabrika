@@ -2,16 +2,27 @@ package com.erhan.ailemguvende;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
+import android.graphics.Color;
 import android.graphics.Path;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,12 +36,24 @@ import java.util.Set;
  * 2) Şifreli uygulamalara girildiğinde uygulama şifre ekranını açar.
  * 3) Cihaz Yöneticisi, Erişilebilirlik veya Ailem Güvende kaldırma / zorla durdurma ekranları açıldığında
  *    geri atıp Yönetici Koruma Perdesi (MODE_TAMPER_GATE) çıkarır.
- * 4) Kendi imzalı OTA güncellemesi sırasında sistem yükleyici onayını 3 saniye sonra otomatik onaylar.
+ * 4) Kendi imzalı OTA güncellemesi sırasında sistem yükleyici onayını ekranda 3-2-1 sayacı göstererek otomatik onaylar.
+ * 5) Donanım Ses+ tuşunu sınırın üzerindeyken sistem sesini yükseltmeden yakalayıp sabitler.
  */
 public class GuardianAccessibilityService extends AccessibilityService {
+    private static volatile GuardianAccessibilityService activeInstance = null;
     private static volatile boolean serviceConnected = false;
     private static volatile String currentForegroundPkg = "";
     private static volatile long lastForegroundUpdateMs = 0L;
+
+    public static GuardianAccessibilityService getActiveInstance() {
+        return activeInstance;
+    }
+
+    public static int calcAllowedIndex(int maxIdx, int targetCapPct) {
+        if (targetCapPct <= 0 || maxIdx <= 0) return 0;
+        if (targetCapPct >= 100) return maxIdx;
+        return Math.max(1, Math.min(maxIdx, Math.round((maxIdx * targetCapPct) / 100.0f)));
+    }
 
     public static boolean isServiceConnected() {
         return serviceConnected;
@@ -44,6 +67,29 @@ public class GuardianAccessibilityService extends AccessibilityService {
         return lastForegroundUpdateMs;
     }
 
+    public static void showOtaBannerFromAnyThread(Context ctx, String title, String subtitle, int accentHex, long autoHideMs) {
+        GuardianAccessibilityService acc = activeInstance;
+        if (acc != null) {
+            acc.mainHandler.post(() -> acc.showOtaBannerInternal(title, subtitle, accentHex, autoHideMs));
+            return;
+        }
+        GuardianForegroundService fg = GuardianForegroundService.getActiveInstance();
+        if (fg != null) {
+            fg.showOtaOverlayBannerFallback(title, subtitle, accentHex, autoHideMs);
+        }
+    }
+
+    public static void hideOtaBannerFromAnyThread() {
+        GuardianAccessibilityService acc = activeInstance;
+        if (acc != null) {
+            acc.mainHandler.post(acc::hideOtaBannerInternal);
+        }
+        GuardianForegroundService fg = GuardianForegroundService.getActiveInstance();
+        if (fg != null) {
+            fg.hideOtaOverlayBannerFallback();
+        }
+    }
+
     private long lastEnforceMs = 0L;
     private String lastPkg = "";
     private Set<String> cachedLaunchers;
@@ -52,12 +98,53 @@ public class GuardianAccessibilityService extends AccessibilityService {
     private long otaConfirmScheduledAtMs = 0L;
     private String otaConfirmScheduledPkg = "";
     private long lastOtaClickDoneMs = 0L;
+    private long lastOtaProbeMs = 0L;
+    private int otaCountdownSecondsLeft = 0;
+
+    private WindowManager windowManager;
+    private LinearLayout otaBannerView;
+    private TextView otaBannerTitle;
+    private TextView otaBannerSub;
+    private GradientDrawable otaBannerBg;
+
     private final Runnable otaConfirmRunnable = this::executeOtaAutoConfirm;
+    private final Runnable otaBannerHideRunnable = this::hideOtaBannerInternal;
+    private final Runnable otaCountdownTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (otaConfirmScheduledAtMs <= 0L || !ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+                otaConfirmScheduledAtMs = 0L;
+                hideOtaBannerInternal();
+                return;
+            }
+            if (findBestOtaCandidate(getCandidateOtaRoots()) == null) {
+                mainHandler.removeCallbacks(otaConfirmRunnable);
+                otaConfirmScheduledAtMs = 0L;
+                otaConfirmScheduledPkg = "";
+                hideOtaBannerInternal();
+                return;
+            }
+            otaCountdownSecondsLeft--;
+            if (otaCountdownSecondsLeft >= 1) {
+                showOtaBannerInternal(
+                        "⏳ Ailem Güvende Güncellemesi (" + otaCountdownSecondsLeft + " sn)",
+                        "Otomatik onaylanacak • İptal için İptal'e basın",
+                        0xFFF59E0B,
+                        5000L
+                );
+                if (otaCountdownSecondsLeft > 1) {
+                    mainHandler.postDelayed(this, 1000L);
+                }
+            }
+        }
+    };
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        activeInstance = this;
         serviceConnected = true;
+        windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         GuardianState.get(this).addTamperLog("ERISILEBILIRLIK", "Erişilebilirlik koruma servisi bağlandı");
         GuardianForegroundService.ensureRunning(this);
         Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
@@ -66,6 +153,78 @@ public class GuardianAccessibilityService extends AccessibilityService {
         Intent ui = new Intent("com.erhan.ailemguvende.ACTION_UI_REFRESH");
         ui.setPackage(getPackageName());
         sendBroadcast(ui);
+    }
+
+    private static boolean isTransientSystemUiPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return true;
+        return "com.android.systemui".equals(pkg)
+                || "android".equals(pkg)
+                || pkg.contains("systemui")
+                || pkg.contains("volumeui");
+    }
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        if (event == null) return super.onKeyEvent(event);
+        int code = event.getKeyCode();
+        if (code != KeyEvent.KEYCODE_VOLUME_UP
+                && code != KeyEvent.KEYCODE_VOLUME_DOWN
+                && code != KeyEvent.KEYCODE_VOLUME_MUTE) {
+            return super.onKeyEvent(event);
+        }
+        GuardianState st = GuardianState.get(this);
+        if (!st.isConfigured() || !GuardianState.ROLE_TARGET.equals(st.getRole())) {
+            return super.onKeyEvent(event);
+        }
+
+        String fgPkg = currentForegroundPkg;
+        boolean screenOrSleep = (st.isScreenLocked() || st.isInSleepWindowNow())
+                && !LockScreenActivity.isInWhitelistedGrace()
+                && (fgPkg == null || fgPkg.isEmpty() || !st.isWhitelisted(fgPkg));
+        boolean lockActive = LockScreenActivity.isCurrentlyVisible() || screenOrSleep;
+        int capPct = st.getEffectiveMaxVolumePct(fgPkg, lockActive);
+        if (capPct < 0 || capPct >= 100) {
+            return super.onKeyEvent(event);
+        }
+
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null || am.isVolumeFixed()) {
+            return super.onKeyEvent(event);
+        }
+        int maxIdx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (maxIdx <= 0) return super.onKeyEvent(event);
+
+        int allowedIdx = calcAllowedIndex(maxIdx, capPct);
+        int curIdx = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+
+        if (capPct == 0) {
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_MUTE) {
+                if (curIdx > 0) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+                }
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && otaConfirmScheduledAtMs <= 0L) {
+                    showOtaBannerInternal("🔇 Ses Kilitli (Sessiz)", "Yönetici tarafından sessize alındı", 0xFFEF4444, 1500L);
+                }
+                return true;
+            }
+            return super.onKeyEvent(event);
+        }
+
+        if (code == KeyEvent.KEYCODE_VOLUME_UP && curIdx >= allowedIdx) {
+            if (curIdx > allowedIdx) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, allowedIdx, 0);
+            }
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && otaConfirmScheduledAtMs <= 0L) {
+                showOtaBannerInternal("🔒 Maksimum Ses Sınırı: %" + capPct,
+                        "Belirlenen sınırın üzerine çıkılamaz", 0xFF38BDF8, 1500L);
+            }
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_VOLUME_MUTE && curIdx > allowedIdx) {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, allowedIdx, 0);
+            return true;
+        }
+        return super.onKeyEvent(event);
     }
 
     @Override
@@ -81,32 +240,42 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
         if (isInputMethodPackage(pkg)) return;
 
-        // İmzalı OTA güncellemesi açıksa: yükleyici/izin penceresini yakalayıp 3 saniye sonra otomatik onayla
-        if (ApkUpdateManager.isOwnInstallerWindowAllowed() && isOtaConsentCandidatePackage(pkg)) {
-            maybeScheduleOtaAutoConfirm(st, pkg);
+        // İmzalı OTA güncellemesi açıksa: yükleyici/izin penceresini yakalayıp 3 sn sayaç göster ve otomatik onayla
+        if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+            boolean directCandidate = isOtaConsentCandidatePackage(pkg);
+            boolean wrapperCandidate = "android".equals(pkg) || "com.android.systemui".equals(pkg);
+            if (directCandidate || wrapperCandidate) {
+                long now = System.currentTimeMillis();
+                if (directCandidate || now - lastOtaProbeMs > 450L) {
+                    lastOtaProbeMs = now;
+                    maybeScheduleOtaAutoConfirm(st, pkg);
+                }
+            }
         }
 
         if (!GuardianState.ROLE_TARGET.equals(st.getRole())) return;
 
-        // Eğer kullanıcı ana ekrana (launcher) döndüyse tek seferlik uygulama kilidi açma oturumunu sıfırla
-        if (!pkg.equals(lastPkg)) {
-            if (isLauncherPackage(pkg) && !st.getActiveSessionUnlockedPkg().isEmpty()) {
-                st.clearSessionAppUnlock();
+        // Geçici sistem ses çubuğu / SystemUI pencereleri ön plandaki uygulamanın ses sınırını sıfırlamasın!
+        if (!isTransientSystemUiPackage(pkg)) {
+            if (!pkg.equals(lastPkg)) {
+                if (isLauncherPackage(pkg) && !st.getActiveSessionUnlockedPkg().isEmpty()) {
+                    st.clearSessionAppUnlock();
+                }
+                lastPkg = pkg;
+                currentForegroundPkg = pkg;
+                lastForegroundUpdateMs = System.currentTimeMillis();
+                GuardianForegroundService fg = GuardianForegroundService.getActiveInstance();
+                if (fg != null) fg.enforceAudioPolicyAsync();
+            } else {
+                lastForegroundUpdateMs = System.currentTimeMillis();
             }
-            lastPkg = pkg;
-            currentForegroundPkg = pkg;
-            lastForegroundUpdateMs = System.currentTimeMillis();
-            GuardianForegroundService fg = GuardianForegroundService.getActiveInstance();
-            if (fg != null) fg.enforceAudioPolicyAsync();
-        } else {
-            lastForegroundUpdateMs = System.currentTimeMillis();
         }
 
         // 1) Ayarlar / Cihaz Yöneticisi / Silme (Uninstall) Koruması
         if (!st.isMaintenanceWindowActive() && (st.isBlockSettingsTamper() || st.isBlockUninstall())) {
             if (isSettingsOrInstallerPackage(pkg)) {
                 String cls = event.getClassName() == null ? "" : event.getClassName().toString();
-                String windowText = collectVisibleText(getRootInActiveWindow(), 45).toLowerCase(Locale.ROOT);
+                String windowText = collectVisibleText(getRootInActiveWindow(), 60);
                 if (isTamperTargetScreen(pkg, cls, windowText)) {
                     if (throttleAction(350)) {
                         st.addTamperLog("SILME_ENGEL", "Yönetici ayarları veya kaldırma ekranı engellendi (" + pkg + ")");
@@ -145,7 +314,11 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
+        activeInstance = null;
         serviceConnected = false;
+        mainHandler.removeCallbacks(otaConfirmRunnable);
+        mainHandler.removeCallbacks(otaCountdownTickRunnable);
+        hideOtaBannerInternal();
         Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
         upd.setPackage(getPackageName());
         sendBroadcast(upd);
@@ -154,8 +327,11 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        activeInstance = null;
         serviceConnected = false;
         mainHandler.removeCallbacks(otaConfirmRunnable);
+        mainHandler.removeCallbacks(otaCountdownTickRunnable);
+        hideOtaBannerInternal();
         super.onDestroy();
     }
 
@@ -193,7 +369,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     && !t.contains("kaldır")
                     && !t.contains("kaldir")
                     && !t.contains("uninstall")
-                    && !t.contains("sil")) {
+                    && !t.contains("uygulamayı sil")) {
                 return false;
             }
             if (mentionsUs || t.contains("kaldır") || t.contains("kaldir") || t.contains("uninstall")) {
@@ -203,9 +379,10 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
         // Kendi OTA akışımızda "Bilinmeyen kaynaklara izin ver" ayar ekranına dokunma
         if (ApkUpdateManager.isOwnInstallerWindowAllowed()
-                && "com.android.settings".equals(pkg)
+                && isSettingsPackage(pkg)
                 && isUnknownSourcesText(t)
                 && !t.contains("kaldır")
+                && !t.contains("kaldir")
                 && !t.contains("uninstall")
                 && !t.contains("zorla durdur")
                 && !t.contains("force stop")
@@ -225,7 +402,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
         // Bizim uygulamanın Uygulama Bilgileri veya Erişilebilirlik sayfası
         if (mentionsUs) {
-            if (t.contains("kaldır") || t.contains("uninstall")
+            if (t.contains("kaldır") || t.contains("kaldir") || t.contains("uninstall")
                     || t.contains("zorla durdur") || t.contains("force stop")
                     || t.contains("devre dışı") || t.contains("disable")
                     || t.contains("erişilebilirlik") || t.contains("accessibility")
@@ -238,29 +415,38 @@ public class GuardianAccessibilityService extends AccessibilityService {
     }
 
     // =========================================================================
-    // 3 Saniye Gecikmeli Otomatik APK Güncelleme Onayı (Yalnızca İmzalı Kendi OTA)
+    // 3 Saniye Gecikmeli Otomatik APK Güncelleme Onayı + Canlı Ekran Sayacı
     // =========================================================================
-
-    private static final Locale TR_LOCALE = new Locale("tr", "TR");
 
     private static String normalizeTr(CharSequence cs) {
         if (cs == null) return "";
         return cs.toString()
-                .toLowerCase(TR_LOCALE)
+                .replace('I', 'i')
+                .replace('İ', 'i')
+                .toLowerCase(Locale.ROOT)
                 .replace("\u0307", "")
                 .trim();
+    }
+
+    private static boolean isSettingsPackage(String pkg) {
+        if (pkg == null) return false;
+        return "com.android.settings".equals(pkg)
+                || "com.android.tv.settings".equals(pkg)
+                || pkg.endsWith(".tv.settings");
     }
 
     private static boolean isApkInstallerPackage(String pkg) {
         if (pkg == null || "com.android.vending".equals(pkg)) return false;
         return pkg.contains("packageinstaller")
+                || pkg.contains("apkinstaller")
+                || pkg.contains("appinstall")
                 || pkg.contains("oplus.appdetail")
                 || pkg.contains("coloros.appdetail")
-                || "com.miui.global.packageinstaller".equals(pkg);
+                || pkg.endsWith(".installer");
     }
 
     private static boolean isOtaConsentCandidatePackage(String pkg) {
-        return isApkInstallerPackage(pkg) || "com.android.settings".equals(pkg);
+        return isApkInstallerPackage(pkg) || isSettingsPackage(pkg);
     }
 
     private static boolean isUnknownSourcesText(String normText) {
@@ -270,6 +456,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 || normText.contains("com.erhan.ailemguvende");
         boolean unknownCue = normText.contains("bilinmeyen")
                 || normText.contains("bu kaynaktan")
+                || normText.contains("kaynaklar")
                 || normText.contains("unknown")
                 || normText.contains("this source");
         return mentionsUs && unknownCue;
@@ -332,8 +519,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
     private void maybeScheduleOtaAutoConfirm(GuardianState st, String pkg) {
         long now = System.currentTimeMillis();
         if (now - lastOtaClickDoneMs < 1500L) return;
-        if (otaConfirmScheduledAtMs > 0L && (now - otaConfirmScheduledAtMs) < 4500L
-                && pkg.equals(otaConfirmScheduledPkg)) {
+        if (otaConfirmScheduledAtMs > 0L && (now - otaConfirmScheduledAtMs) < 4200L) {
             return;
         }
 
@@ -342,42 +528,82 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
         otaConfirmScheduledAtMs = now;
         otaConfirmScheduledPkg = pkg;
+        otaCountdownSecondsLeft = 3;
         mainHandler.removeCallbacks(otaConfirmRunnable);
+        mainHandler.removeCallbacks(otaCountdownTickRunnable);
         mainHandler.postDelayed(otaConfirmRunnable, 3000L);
+        mainHandler.postDelayed(otaCountdownTickRunnable, 1000L);
 
         st.setLastUpdateStatus(cand.isUnknownSourcesSwitch
                 ? "Bilinmeyen kaynak izni tespit edildi — 3 sn sonra otomatik açılacak"
                 : "Kurulum onayı tespit edildi — 3 sn sonra otomatik onaylanacak");
-        mainHandler.post(() -> Toast.makeText(
-                getApplicationContext(),
-                "Ailem Güvende güncellemesi 3 saniye sonra otomatik onaylanacak…",
-                Toast.LENGTH_SHORT
-        ).show());
+        mainHandler.post(() -> {
+            showOtaBannerInternal(
+                    "⏳ Ailem Güvende Güncellemesi (3 sn)",
+                    cand.isUnknownSourcesSwitch
+                            ? "Yükleme izni 3 sn sonra otomatik verilecek…"
+                            : "Otomatik onaylanacak • İptal için İptal'e basın",
+                    0xFFF59E0B,
+                    5000L
+            );
+            try {
+                Toast.makeText(
+                        getApplicationContext(),
+                        "Ailem Güvende güncellemesi 3 saniye sonra otomatik onaylanacak…",
+                        Toast.LENGTH_SHORT
+                ).show();
+            } catch (Exception ignored) { }
+        });
     }
 
     private void executeOtaAutoConfirm() {
+        mainHandler.removeCallbacks(otaCountdownTickRunnable);
         otaConfirmScheduledAtMs = 0L;
         otaConfirmScheduledPkg = "";
         try {
-            if (!ApkUpdateManager.isOwnInstallerWindowAllowed()) return;
+            if (!ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+                hideOtaBannerInternal();
+                return;
+            }
             OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots());
-            if (cand == null) return;
-            if (!ApkUpdateManager.consumeAutoConfirmAttempt()) return;
+            if (cand == null) {
+                hideOtaBannerInternal();
+                return;
+            }
+            if (!ApkUpdateManager.consumeAutoConfirmAttempt()) {
+                hideOtaBannerInternal();
+                return;
+            }
 
             boolean clicked = clickNodeOrGesture(cand.node);
-            if (!clicked) return;
+            if (!clicked) {
+                hideOtaBannerInternal();
+                return;
+            }
 
             lastOtaClickDoneMs = System.currentTimeMillis();
             GuardianState st = GuardianState.get(this);
             if (cand.isUnknownSourcesSwitch) {
                 st.setLastUpdateStatus("Yükleme izni otomatik verildi — kurulum devam ediyor…");
                 st.addTamperLog("OTA_OTO_IZIN", "Bilinmeyen kaynak izni 3 sn sonunda otomatik açıldı");
+                showOtaBannerInternal(
+                        "✅ Yükleme İzni Verildi",
+                        "Güncelleme penceresi hazırlanıyor…",
+                        0xFF10B981,
+                        3500L
+                );
                 mainHandler.postDelayed(() -> new Thread(() ->
                         ApkUpdateManager.resumePendingUpdateIfPermitted(getApplicationContext())
                 ).start(), 1300L);
             } else {
                 st.setLastUpdateStatus("Güncelleme onayı 3 sn sonra otomatik verildi — kuruluyor…");
                 st.addTamperLog("OTA_OTO_ONAY", "APK güncelleme onayı 3 sn sonra otomatik onaylandı");
+                showOtaBannerInternal(
+                        "✅ Güncelleme Otomatik Onaylandı",
+                        "Yeni sürüm yükleniyor, lütfen bekleyin…",
+                        0xFF10B981,
+                        4000L
+                );
             }
             Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
             upd.setPackage(getPackageName());
@@ -393,24 +619,28 @@ public class GuardianAccessibilityService extends AccessibilityService {
             String rPkg = pCs == null ? "" : pCs.toString();
             if (!isOtaConsentCandidatePackage(rPkg)) continue;
 
-            String visible = normalizeTr(collectVisibleText(root, 70));
+            String visible = normalizeTr(collectVisibleText(root, 150));
             if (containsDestructiveInstallKeyword(visible)) continue;
 
-            boolean isSettings = "com.android.settings".equals(rPkg);
+            boolean isSettings = isSettingsPackage(rPkg);
             if (isSettings && !isUnknownSourcesText(visible)) continue;
 
+            List<AccessibilityNodeInfo> uncheckedSwitches = new ArrayList<>();
             java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
             q.add(root);
             int visited = 0;
-            while (!q.isEmpty() && visited < 120) {
+            while (!q.isEmpty() && visited < 400) {
                 AccessibilityNodeInfo node = q.poll();
                 if (node == null) continue;
                 visited++;
                 if (node.isEnabled() && node.isVisibleToUser()) {
                     if (isSettings) {
                         if (node.isCheckable() && !node.isChecked()) {
-                            OtaNodeCandidate c = new OtaNodeCandidate(node, true, 90);
-                            if (best == null || c.score > best.score) best = c;
+                            uncheckedSwitches.add(node);
+                            if (rowMentionsOurApp(node, 4)) {
+                                OtaNodeCandidate c = new OtaNodeCandidate(node, true, 95);
+                                if (best == null || c.score > best.score) best = c;
+                            }
                         }
                     } else {
                         String lbl = normalizeTr(node.getText());
@@ -427,8 +657,23 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     if (child != null) q.add(child);
                 }
             }
+            if (isSettings && best == null && uncheckedSwitches.size() == 1) {
+                best = new OtaNodeCandidate(uncheckedSwitches.get(0), true, 85);
+            }
         }
         return best;
+    }
+
+    private boolean rowMentionsOurApp(AccessibilityNodeInfo node, int maxUp) {
+        AccessibilityNodeInfo cur = node;
+        for (int i = 0; i < maxUp && cur != null; i++) {
+            String t = normalizeTr(collectVisibleText(cur, 20));
+            if (t.contains("ailem güvende") || t.contains("ailem guvende") || t.contains("com.erhan.ailemguvende")) {
+                return true;
+            }
+            cur = cur.getParent();
+        }
+        return false;
     }
 
     private static int scoreInstallerButton(AccessibilityNodeInfo node, String lbl) {
@@ -445,15 +690,21 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 return 0;
             }
         }
-        if (lbl.length() <= 32) {
-            if ("güncelle".equals(lbl) || "guncelle".equals(lbl) || "update".equals(lbl)
-                    || "yükle".equals(lbl) || "yukle".equals(lbl) || "install".equals(lbl)
-                    || "yine de yükle".equals(lbl) || "install anyway".equals(lbl)
-                    || "yine de güncelle".equals(lbl)) {
+        if (lbl.length() <= 36) {
+            if ("güncelle".equals(lbl) || "guncelle".equals(lbl)
+                    || "şimdi güncelle".equals(lbl) || "simdi guncelle".equals(lbl)
+                    || "update".equals(lbl) || "update now".equals(lbl)
+                    || "yükle".equals(lbl) || "yukle".equals(lbl)
+                    || "şimdi yükle".equals(lbl) || "simdi yukle".equals(lbl)
+                    || "install".equals(lbl) || "install now".equals(lbl)
+                    || "kur".equals(lbl) || "şimdi kur".equals(lbl) || "simdi kur".equals(lbl)
+                    || "yine de yükle".equals(lbl) || "yinede yükle".equals(lbl)
+                    || "install anyway".equals(lbl) || "yine de güncelle".equals(lbl)) {
                 return 100;
             }
             if ("onayla".equals(lbl) || "confirm".equals(lbl)
                     || "devam".equals(lbl) || "devam et".equals(lbl) || "continue".equals(lbl)
+                    || "ileri".equals(lbl) || "next".equals(lbl)
                     || "izin ver".equals(lbl) || "allow".equals(lbl)
                     || "evet".equals(lbl) || "yes".equals(lbl)
                     || "tamam".equals(lbl) || "ok".equals(lbl)
@@ -476,7 +727,10 @@ public class GuardianAccessibilityService extends AccessibilityService {
     private boolean clickNodeOrGesture(AccessibilityNodeInfo node) {
         if (node == null) return false;
         AccessibilityNodeInfo cur = node;
-        for (int depth = 0; depth < 5 && cur != null; depth++) {
+        for (int depth = 0; depth < 6 && cur != null; depth++) {
+            if (cur.isEnabled() && cur.isFocusable()) {
+                cur.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            }
             if (cur.isClickable() && cur.isEnabled()) {
                 if (cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     return true;
@@ -501,8 +755,93 @@ public class GuardianAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    private void showOtaBannerInternal(String title, String subtitle, int accentHex, long autoHideMs) {
+        try {
+            if (windowManager == null) {
+                windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            }
+            if (windowManager == null) return;
+            float d = getResources().getDisplayMetrics().density;
+            int padH = Math.round(18 * d);
+            int padV = Math.round(11 * d);
+            int strokePx = Math.max(2, Math.round(2 * d));
+
+            if (otaBannerView == null) {
+                otaBannerView = new LinearLayout(this);
+                otaBannerView.setOrientation(LinearLayout.VERTICAL);
+                otaBannerView.setGravity(Gravity.CENTER_HORIZONTAL);
+                otaBannerView.setPadding(padH, padV, padH, padV);
+
+                otaBannerBg = new GradientDrawable();
+                otaBannerBg.setColor(Color.parseColor("#EB0B1220"));
+                otaBannerBg.setCornerRadius(14 * d);
+                otaBannerBg.setStroke(strokePx, accentHex);
+                otaBannerView.setBackground(otaBannerBg);
+
+                otaBannerTitle = new TextView(this);
+                otaBannerTitle.setTextColor(Color.WHITE);
+                otaBannerTitle.setTextSize(16f);
+                otaBannerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+                otaBannerTitle.setGravity(Gravity.CENTER);
+                otaBannerView.addView(otaBannerTitle);
+
+                otaBannerSub = new TextView(this);
+                otaBannerSub.setTextColor(Color.parseColor("#CBD5E1"));
+                otaBannerSub.setTextSize(13f);
+                otaBannerSub.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                sLp.topMargin = Math.round(3 * d);
+                otaBannerView.addView(otaBannerSub, sLp);
+
+                int winType = Build.VERSION.SDK_INT >= 22
+                        ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_SYSTEM_ALERT;
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        winType,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT);
+                lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                lp.y = Math.round(24 * d);
+                windowManager.addView(otaBannerView, lp);
+            }
+            if (otaBannerBg != null) {
+                otaBannerBg.setStroke(strokePx, accentHex);
+            }
+            if (otaBannerTitle != null) otaBannerTitle.setText(title == null ? "" : title);
+            if (otaBannerSub != null) {
+                otaBannerSub.setText(subtitle == null ? "" : subtitle);
+                otaBannerSub.setVisibility(subtitle == null || subtitle.isEmpty() ? TextView.GONE : TextView.VISIBLE);
+            }
+
+            mainHandler.removeCallbacks(otaBannerHideRunnable);
+            if (autoHideMs > 0) {
+                mainHandler.postDelayed(otaBannerHideRunnable, autoHideMs);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void hideOtaBannerInternal() {
+        try {
+            mainHandler.removeCallbacks(otaBannerHideRunnable);
+            if (otaBannerView != null && windowManager != null) {
+                windowManager.removeViewImmediate(otaBannerView);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            otaBannerView = null;
+            otaBannerTitle = null;
+            otaBannerSub = null;
+            otaBannerBg = null;
+        }
+    }
+
     private static boolean isSettingsOrInstallerPackage(String pkg) {
-        return pkg.equals("com.android.settings")
+        return isSettingsPackage(pkg)
                 || isApkInstallerPackage(pkg)
                 || pkg.contains("miui.securitycenter")
                 || pkg.contains("coloros.safecenter")

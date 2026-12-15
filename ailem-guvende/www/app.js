@@ -569,10 +569,21 @@
       return true;
     }).slice(0, 120);
 
-    const selectedAudioOpt = ($('appAudioLimitSelect') && $('appAudioLimitSelect').value) || '-1';
+    const getChosenAppAudioPct = () => {
+      const cEl = $('appAudioCustomPctInput');
+      const rawC = cEl ? (cEl.value || '').trim() : '';
+      if (rawC !== '') {
+        const parsed = parseInt(rawC, 10);
+        if (!Number.isNaN(parsed)) return Math.max(0, Math.min(100, parsed));
+      }
+      const sEl = $('appAudioLimitSelect');
+      const selV = parseInt((sEl && sEl.value) || '-1', 10);
+      return Number.isNaN(selV) ? -1 : selV;
+    };
+    const chosenAppAudio = getChosenAppAudioPct();
     const renderKey = JSON.stringify({
       targetId: targetObj.deviceId || '',
-      q, filter, selectedAudioOpt,
+      q, filter, chosenAppAudio,
       wl: [...wl].sort(),
       rules: rules.map((r) => [r.packageName, r.locked, r.tempUnlockUntilMs, r.dailyLimitMin, r.maxVolumePct ?? -1]),
       pkgs: filtered.map((a) => a.packageName)
@@ -588,8 +599,9 @@
       return;
     }
 
-    const selAudioNum = parseInt(selectedAudioOpt, 10);
-    const quickLimitPct = (!Number.isNaN(selAudioNum) && selAudioNum > 0) ? selAudioNum : 30;
+    const quickLimitPct = chosenAppAudio > 0 ? chosenAppAudio : 30;
+    const quickLimitText = chosenAppAudio === 0 ? '🔇 %0 Sessiz Uygula' : `🔉 %${quickLimitPct} Sınır`;
+    const quickLimitVal = chosenAppAudio >= 0 ? chosenAppAudio : 30;
 
     filtered.forEach((app) => {
       const rule = ruleMap.get(app.packageName);
@@ -613,6 +625,7 @@
       const audioSubTxt = appMaxVol === 0
         ? ' • 🔇 Ses: Sessiz'
         : (appMaxVol > 0 ? ` • 🔉 Ses: Maks %${appMaxVol}` : '');
+      const defaultRowNum = appMaxVol >= 0 ? appMaxVol : (chosenAppAudio >= 0 ? chosenAppAudio : 10);
 
       item.innerHTML = `
         <div class="row-between">
@@ -628,9 +641,14 @@
                <button type="button" class="btn btn-secondary btn-sm act-unlock-30">⏱ 30 dk Aç</button>`
             : `<button type="button" class="btn btn-danger-soft btn-sm act-lock">🔒 Şifrele</button>`}
           ${appMaxVol !== 0 ? `<button type="button" class="btn btn-secondary btn-sm act-app-mute">🔇 Sessiz</button>` : ''}
-          <button type="button" class="btn btn-secondary btn-sm act-app-limit">🔉 %${quickLimitPct} Sınır</button>
+          <button type="button" class="btn btn-secondary btn-sm act-app-limit">${quickLimitText}</button>
+          <button type="button" class="btn btn-ghost btn-sm act-app-audio-num">🎛️ % Yaz</button>
           ${appMaxVol >= 0 ? `<button type="button" class="btn btn-ghost btn-sm act-app-audio-clear">🔊 Sesi Aç</button>` : ''}
           <button type="button" class="btn btn-ghost btn-sm act-wl">${isWl ? 'Muafiyetten Çıkar' : '★ Muaf Yap (Beyaz Liste)'}</button>
+        </div>
+        <div class="app-audio-custom-row" style="display:none;gap:6px;align-items:center;margin-top:6px">
+          <input type="number" min="0" max="100" step="1" class="app-audio-row-input" value="${defaultRowNum}" placeholder="0–100 (örn: 10)" style="max-width:155px" />
+          <button type="button" class="btn btn-primary btn-sm act-app-audio-apply">✅ % Uygula</button>
         </div>
       `;
 
@@ -639,14 +657,14 @@
         lockBtn.onclick = () => {
           const pin = ($('customAppPinInput').value || '').trim();
           const lim = parseInt($('appDailyLimitInput').value || '0', 10) || 0;
-          const vol = parseInt(($('appAudioLimitSelect') && $('appAudioLimitSelect').value) || '-1', 10);
+          const vol = getChosenAppAudioPct();
           sendCmd('SET_APP_LOCK', {
             packageName: app.packageName,
             appName: app.appName,
             locked: true,
             customPin: pin,
             dailyLimitMin: lim,
-            maxVolumePct: Number.isNaN(vol) ? -1 : vol
+            maxVolumePct: vol
           }, `${app.appName} şifrelendi`);
         };
       }
@@ -671,9 +689,35 @@
       const limBtn = item.querySelector('.act-app-limit');
       if (limBtn) {
         limBtn.onclick = () => {
-          const curSel = parseInt(($('appAudioLimitSelect') && $('appAudioLimitSelect').value) || '-1', 10);
-          const targetVol = (!Number.isNaN(curSel) && curSel > 0) ? curSel : 30;
-          sendCmd('SET_APP_AUDIO', { packageName: app.packageName, appName: app.appName, maxVolumePct: targetVol }, `${app.appName} ses sınırı %${targetVol} yapıldı`);
+          const curPct = getChosenAppAudioPct();
+          const targetVol = curPct >= 0 ? curPct : quickLimitVal;
+          sendCmd('SET_APP_AUDIO', { packageName: app.packageName, appName: app.appName, maxVolumePct: targetVol },
+            targetVol === 0 ? `${app.appName} sessize alındı (%0)` : `${app.appName} ses sınırı %${targetVol} yapıldı`);
+        };
+      }
+
+      const numToggleBtn = item.querySelector('.act-app-audio-num');
+      const numRow = item.querySelector('.app-audio-custom-row');
+      const numInput = item.querySelector('.app-audio-row-input');
+      const numApplyBtn = item.querySelector('.act-app-audio-apply');
+      if (numToggleBtn && numRow) {
+        numToggleBtn.onclick = () => {
+          const open = numRow.style.display === 'flex';
+          numRow.style.display = open ? 'none' : 'flex';
+          if (!open && numInput) numInput.focus();
+        };
+      }
+      if (numApplyBtn && numInput) {
+        numApplyBtn.onclick = () => {
+          const raw = (numInput.value || '').trim();
+          const val = parseInt(raw, 10);
+          if (raw === '' || Number.isNaN(val)) {
+            return showToast('Lütfen 0 ile 100 arasında bir ses yüzdesi yazın (ör. 10)');
+          }
+          const clamped = Math.max(0, Math.min(100, val));
+          numRow.style.display = 'none';
+          sendCmd('SET_APP_AUDIO', { packageName: app.packageName, appName: app.appName, maxVolumePct: clamped },
+            clamped === 0 ? `${app.appName} sessize alındı (%0)` : `${app.appName} ses sınırı %${clamped} yapıldı`);
         };
       }
 
@@ -1146,7 +1190,22 @@
     };
     $('appSearchInput').oninput = () => renderMaster();
     $('appFilterSelect').onchange = () => renderMaster();
-    $('appAudioLimitSelect').onchange = () => renderMaster();
+    $('appAudioLimitSelect').onchange = () => {
+      const v = $('appAudioLimitSelect').value;
+      if ($('appAudioCustomPctInput')) {
+        $('appAudioCustomPctInput').value = v === '-1' ? '' : v;
+      }
+      renderMaster();
+    };
+    if ($('appAudioCustomPctInput')) {
+      $('appAudioCustomPctInput').oninput = () => {
+        const raw = ($('appAudioCustomPctInput').value || '').trim();
+        if (raw === '') {
+          $('appAudioLimitSelect').value = '-1';
+        }
+        renderMaster();
+      };
+    }
 
     // Bağlantı & Dosya Yolu sekmesi
     ['cfgLocalFolder', 'cfgTunnelBase', 'cfgCustomCmdUrl', 'cfgCustomStatusUrl', 'cfgCustomAuth', 'cfgDeviceName'].forEach((id) => {
