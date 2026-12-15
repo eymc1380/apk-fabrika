@@ -414,7 +414,9 @@ public class CommandProcessor {
             ComponentName admin = new ComponentName(ctx, GuardianAdminReceiver.class);
             boolean isAdmin = dpm != null && dpm.isAdminActive(admin);
             boolean isOwner = dpm != null && dpm.isDeviceOwnerApp(ctx.getPackageName());
-            boolean acc = isAccessibilityEnabled(ctx);
+            boolean accConnected = GuardianAccessibilityService.isServiceConnected();
+            boolean accSettingOn = isAccessibilityEnabledInSettings(ctx);
+            boolean acc = accConnected;
             boolean overlay = Build.VERSION.SDK_INT < 23
                     || Settings.canDrawOverlays(ctx)
                     || isAppOpAllowed(ctx, AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW);
@@ -443,6 +445,8 @@ public class CommandProcessor {
             h.put("deviceAdmin", isAdmin);
             h.put("deviceOwner", isOwner);
             h.put("accessibility", acc);
+            h.put("accessibilityConnected", accConnected);
+            h.put("accessibilityInSettings", accSettingOn);
             h.put("overlay", overlay);
             h.put("usageStats", usage);
             h.put("batteryExempt", battery);
@@ -470,6 +474,10 @@ public class CommandProcessor {
     }
 
     public static boolean isAccessibilityEnabled(Context ctx) {
+        return GuardianAccessibilityService.isServiceConnected();
+    }
+
+    public static boolean isAccessibilityEnabledInSettings(Context ctx) {
         if (GuardianAccessibilityService.isServiceConnected()) {
             return true;
         }

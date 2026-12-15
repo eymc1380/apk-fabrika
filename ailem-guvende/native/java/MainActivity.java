@@ -190,6 +190,17 @@ public class MainActivity extends BridgeActivity {
                 o.put("role", state.getRole());
                 o.put("masterSessionActive", state.isMasterSessionActive());
                 o.put("masterPassNumericOnly", state.isMasterPasswordNumericOnly());
+                boolean accConn = GuardianAccessibilityService.isServiceConnected();
+                String enabledAcc = android.provider.Settings.Secure.getString(
+                        getContentResolver(),
+                        android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                boolean accMasterOn = android.provider.Settings.Secure.getInt(
+                        getContentResolver(),
+                        android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
+                boolean accSetting = accMasterOn && enabledAcc != null && enabledAcc.contains(getPackageName());
+                o.put("accessibilityConnected", accConn);
+                o.put("accessibilityInSettings", accSetting);
+                o.put("otaDiagnostic", GuardianAccessibilityService.getLastOtaDiagnostic());
                 o.put("maintenanceActive", state.isMaintenanceWindowActive());
                 o.put("maintenanceRemainingSec", state.getMaintenanceRemainingSec());
                 o.put("pinCooldownSec", state.getPinCooldownRemainingSec());

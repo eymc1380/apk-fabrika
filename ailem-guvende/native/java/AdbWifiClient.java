@@ -139,13 +139,19 @@ public class AdbWifiClient {
             String rNotif = runShell(in, out, localStreamId++, "pm grant " + pkgName + " android.permission.POST_NOTIFICATIONS");
             steps.put("Bildirim İzni: " + cleanOut(rNotif, "Tamam"));
 
+            String rRestricted = runShell(in, out, localStreamId++,
+                    "cmd appops set " + pkgName + " ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null; "
+                    + "appops set " + pkgName + " ACCESS_RESTRICTED_SETTINGS allow 2>/dev/null");
+            steps.put("Kısıtlı Ayarlar İzni: " + cleanOut(rRestricted, "Açıldı"));
+
             // Erişilebilirlik servisini mevcut servisleri bozmadan Java içinde birleştirerek yaz
-            String comp = pkgName + "/.GuardianAccessibilityService";
+            String comp = pkgName + "/com.erhan.ailemguvende.GuardianAccessibilityService";
+            String shortComp = pkgName + "/.GuardianAccessibilityService";
             String curAcc = runShell(in, out, localStreamId++, "settings get secure enabled_accessibility_services").trim();
             String nextAcc;
             if (curAcc.isEmpty() || "null".equalsIgnoreCase(curAcc)) {
                 nextAcc = comp;
-            } else if (curAcc.contains(comp)) {
+            } else if (curAcc.contains(comp) || curAcc.contains(shortComp)) {
                 nextAcc = curAcc;
             } else {
                 nextAcc = curAcc + ":" + comp;

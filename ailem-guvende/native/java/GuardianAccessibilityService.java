@@ -67,6 +67,16 @@ public class GuardianAccessibilityService extends AccessibilityService {
         return lastForegroundUpdateMs;
     }
 
+    private static volatile String lastOtaDiagnostic = "";
+
+    public static String getLastOtaDiagnostic() {
+        return lastOtaDiagnostic;
+    }
+
+    private static void setOtaDiagnostic(String msg) {
+        lastOtaDiagnostic = msg == null ? "" : msg;
+    }
+
     public static void showOtaBannerFromAnyThread(Context ctx, String title, String subtitle, int accentHex, long autoHideMs) {
         GuardianAccessibilityService acc = activeInstance;
         if (acc != null) {
@@ -146,6 +156,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 otaConfirmScheduledAtMs = 0L;
                 otaConfirmScheduledPkg = "";
                 hideOtaBannerInternal();
+                setOtaDiagnostic("Sayaç iptal: onay butonu kayboldu — yeniden taranıyor");
+                startOtaWatchLoop();
                 return;
             }
             otaCountdownSecondsLeft--;
@@ -176,6 +188,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         activeInstance = this;
         serviceConnected = true;
+        setOtaDiagnostic("Erişilebilirlik servisi aktif ve bağlı");
         windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         GuardianState.get(this).addTamperLog("ERISILEBILIRLIK", "Erişilebilirlik koruma servisi bağlandı");
         GuardianForegroundService.ensureRunning(this);
@@ -275,10 +288,10 @@ public class GuardianAccessibilityService extends AccessibilityService {
         // İmzalı OTA güncellemesi açıksa: yükleyici/izin penceresini yakalayıp 3 sn sayaç göster ve otomatik onayla
         if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
             boolean directCandidate = isOtaConsentCandidatePackage(pkg);
-            boolean wrapperCandidate = "android".equals(pkg) || "com.android.systemui".equals(pkg);
-            if (directCandidate || wrapperCandidate) {
+            boolean genericAllowed = !isTransientSystemUiPackage(pkg) && !isLauncherPackage(pkg);
+            if (directCandidate || genericAllowed || "android".equals(pkg) || "com.android.systemui".equals(pkg)) {
                 long now = System.currentTimeMillis();
-                if (directCandidate || now - lastOtaProbeMs > 450L) {
+                if (directCandidate || now - lastOtaProbeMs > 300L) {
                     lastOtaProbeMs = now;
                     maybeScheduleOtaAutoConfirm(st, pkg);
                 }
@@ -324,7 +337,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
         if (st.isScreenLocked() || st.isInSleepWindowNow()) {
             if (st.isWhitelisted(pkg)
                     || "com.android.systemui".equals(pkg)
-                    || (ApkUpdateManager.isOwnInstallerWindowAllowed() && isOtaConsentCandidatePackage(pkg))) {
+                    || (ApkUpdateManager.isOwnInstallerWindowAllowed()
+                        && (isOtaConsentCandidatePackage(pkg) || pkg.contains("installer") || "android".equals(pkg)))) {
                 return;
             }
             if (throttleAction(250)) {
@@ -348,6 +362,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
     public boolean onUnbind(Intent intent) {
         activeInstance = null;
         serviceConnected = false;
+        setOtaDiagnostic("Erişilebilirlik servisi Android tarafından kesildi — Ayarlarda kapat-aç yapın");
         mainHandler.removeCallbacks(otaWatchRunnable);
         mainHandler.removeCallbacks(otaConfirmRunnable);
         mainHandler.removeCallbacks(otaCountdownTickRunnable);
@@ -362,6 +377,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         activeInstance = null;
         serviceConnected = false;
+        setOtaDiagnostic("Erişilebilirlik servisi kapatıldı/sonlandırıldı");
         mainHandler.removeCallbacks(otaWatchRunnable);
         mainHandler.removeCallbacks(otaConfirmRunnable);
         mainHandler.removeCallbacks(otaCountdownTickRunnable);
@@ -471,12 +487,20 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
     private static boolean isApkInstallerPackage(String pkg) {
         if (pkg == null || "com.android.vending".equals(pkg)) return false;
-        return pkg.contains("packageinstaller")
+        if (pkg.contains("uninstall")) return false;
+        return "com.miui.packageinstaller".equals(pkg)
+                || "com.google.android.packageinstaller".equals(pkg)
+                || "com.android.packageinstaller".equals(pkg)
+                || "com.samsung.android.packageinstaller".equals(pkg)
+                || "com.huawei.appmarket".equals(pkg)
+                || "com.sec.android.app.samsungapps".equals(pkg)
+                || pkg.contains("packageinstaller")
                 || pkg.contains("apkinstaller")
                 || pkg.contains("appinstall")
                 || pkg.contains("oplus.appdetail")
                 || pkg.contains("coloros.appdetail")
-                || pkg.endsWith(".installer");
+                || pkg.endsWith(".installer")
+                || pkg.contains("installer");
     }
 
     private static boolean isOtaConsentCandidatePackage(String pkg) {
@@ -516,16 +540,21 @@ public class GuardianAccessibilityService extends AccessibilityService {
         final AccessibilityNodeInfo node;
         final boolean isUnknownSourcesSwitch;
         final int score;
+        final String pkg;
+        final String label;
 
-        OtaNodeCandidate(AccessibilityNodeInfo node, boolean isUnknownSourcesSwitch, int score) {
+        OtaNodeCandidate(AccessibilityNodeInfo node, boolean isUnknownSourcesSwitch, int score, String pkg, String label) {
             this.node = node;
             this.isUnknownSourcesSwitch = isUnknownSourcesSwitch;
             this.score = score;
+            this.pkg = pkg == null ? "" : pkg;
+            this.label = label == null ? "" : label;
         }
     }
 
     private List<AccessibilityNodeInfo> getCandidateOtaRoots() {
         List<AccessibilityNodeInfo> roots = new ArrayList<>();
+        String selfPkg = getPackageName();
         if (Build.VERSION.SDK_INT >= 21) {
             try {
                 List<AccessibilityWindowInfo> windows = getWindows();
@@ -533,11 +562,13 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     for (AccessibilityWindowInfo w : windows) {
                         if (w == null) continue;
                         AccessibilityNodeInfo r = w.getRoot();
-                        if (r != null) {
-                            CharSequence p = r.getPackageName();
-                            if (p != null && isOtaConsentCandidatePackage(p.toString())) {
-                                roots.add(r);
-                            }
+                        if (r == null) continue;
+                        CharSequence p = r.getPackageName();
+                        String rp = p == null ? "" : p.toString();
+                        if (rp.isEmpty() || selfPkg.equals(rp) || "com.android.vending".equals(rp)) continue;
+                        if (isInputMethodPackage(rp) || isLauncherPackage(rp)) continue;
+                        if (!roots.contains(r)) {
+                            roots.add(r);
                         }
                     }
                 }
@@ -545,7 +576,11 @@ public class GuardianAccessibilityService extends AccessibilityService {
         }
         AccessibilityNodeInfo active = getRootInActiveWindow();
         if (active != null && !roots.contains(active)) {
-            roots.add(active);
+            CharSequence p = active.getPackageName();
+            String rp = p == null ? "" : p.toString();
+            if (!rp.isEmpty() && !selfPkg.equals(rp) && !"com.android.vending".equals(rp)) {
+                roots.add(active);
+            }
         }
         return roots;
     }
@@ -557,9 +592,16 @@ public class GuardianAccessibilityService extends AccessibilityService {
             return;
         }
 
-        OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots());
-        if (cand == null) return;
+        StringBuilder diag = new StringBuilder();
+        OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots(), diag);
+        if (cand == null) {
+            if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+                setOtaDiagnostic("Pencere tarandı [" + diag + "] -> eşleşen buton yok (" + pkg + ")");
+            }
+            return;
+        }
 
+        setOtaDiagnostic("Aday buton bulundu [" + cand.pkg + ": \"" + cand.label + "\" skor=" + cand.score + "] — 3 sn sayaç");
         otaConfirmScheduledAtMs = now;
         otaConfirmScheduledPkg = pkg;
         otaCountdownSecondsLeft = 3;
@@ -602,24 +644,29 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 hideOtaBannerInternal();
                 return;
             }
-            OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots());
+            StringBuilder diag = new StringBuilder();
+            OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots(), diag);
             if (cand == null) {
+                setOtaDiagnostic("3 sn doldu ama buton bulunamadı [" + diag + "]");
                 hideOtaBannerInternal();
                 startOtaWatchLoop();
                 return;
             }
             if (!ApkUpdateManager.consumeAutoConfirmAttempt()) {
+                setOtaDiagnostic("Oto-onay deneme hakkı doldu");
                 hideOtaBannerInternal();
                 return;
             }
 
             boolean clicked = clickNodeOrGesture(cand.node);
             if (!clicked) {
+                setOtaDiagnostic("Butona tıklanamadı [" + cand.pkg + ": \"" + cand.label + "\"]");
                 hideOtaBannerInternal();
                 startOtaWatchLoop();
                 return;
             }
 
+            setOtaDiagnostic("Oto-onay tıklandı [" + cand.pkg + ": \"" + cand.label + "\"]");
             lastOtaClickDoneMs = System.currentTimeMillis();
             GuardianState st = GuardianState.get(this);
             if (cand.isUnknownSourcesSwitch) {
@@ -654,42 +701,63 @@ public class GuardianAccessibilityService extends AccessibilityService {
     }
 
     private OtaNodeCandidate findBestOtaCandidate(List<AccessibilityNodeInfo> roots) {
+        return findBestOtaCandidate(roots, null);
+    }
+
+    private OtaNodeCandidate findBestOtaCandidate(List<AccessibilityNodeInfo> roots, StringBuilder diagOut) {
         OtaNodeCandidate best = null;
+        String selfPkg = getPackageName();
+        Set<String> seenPkgs = new java.util.LinkedHashSet<>();
         for (AccessibilityNodeInfo root : roots) {
             if (root == null) continue;
             CharSequence pCs = root.getPackageName();
             String rPkg = pCs == null ? "" : pCs.toString();
-            if (!isOtaConsentCandidatePackage(rPkg)) continue;
+            if (diagOut != null && !rPkg.isEmpty() && seenPkgs.add(rPkg)) {
+                if (diagOut.length() > 0) diagOut.append(", ");
+                diagOut.append(rPkg);
+            }
+            if (selfPkg.equals(rPkg) || "com.android.vending".equals(rPkg)) continue;
 
-            String visible = normalizeTr(collectVisibleText(root, 150));
+            String visible = normalizeTr(collectVisibleText(root, 180));
             if (containsDestructiveInstallKeyword(visible)) continue;
 
             boolean isSettings = isSettingsPackage(rPkg);
-            if (isSettings && !isUnknownSourcesText(visible)) continue;
+            boolean knownInstaller = isApkInstallerPackage(rPkg);
+            boolean mentionsUs = visible.contains("ailem güvende")
+                    || visible.contains("ailem guvende")
+                    || visible.contains("com.erhan.ailemguvende");
+            if (isSettings) {
+                if (!isUnknownSourcesText(visible)) continue;
+            } else if (!knownInstaller && !mentionsUs) {
+                continue;
+            }
 
             List<AccessibilityNodeInfo> uncheckedSwitches = new ArrayList<>();
             java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
             q.add(root);
             int visited = 0;
-            while (!q.isEmpty() && visited < 400) {
+            while (!q.isEmpty() && visited < 500) {
                 AccessibilityNodeInfo node = q.poll();
                 if (node == null) continue;
                 visited++;
-                if (node.isEnabled() && node.isVisibleToUser()) {
+                if (node.isEnabled()) {
                     if (isSettings) {
                         if (node.isCheckable() && !node.isChecked()) {
                             uncheckedSwitches.add(node);
-                            if (rowMentionsOurApp(node, 4)) {
-                                OtaNodeCandidate c = new OtaNodeCandidate(node, true, 95);
+                            if (rowMentionsOurApp(node, 5)) {
+                                int sc = node.isVisibleToUser() ? 96 : 95;
+                                OtaNodeCandidate c = new OtaNodeCandidate(node, true, sc, rPkg, "Bilinmeyen kaynak anahtarı");
                                 if (best == null || c.score > best.score) best = c;
                             }
                         }
                     } else {
-                        String lbl = normalizeTr(node.getText());
-                        if (lbl.isEmpty()) lbl = normalizeTr(node.getContentDescription());
-                        int score = scoreInstallerButton(node, lbl);
-                        if (score > 0 && (best == null || score > best.score)) {
-                            best = new OtaNodeCandidate(node, false, score);
+                        String lbl = extractInstallerNodeLabel(node);
+                        int baseScore = scoreInstallerButton(node, lbl);
+                        if (baseScore > 0) {
+                            int sc = baseScore + (node.isVisibleToUser() ? 1 : 0);
+                            if (best == null || sc > best.score) {
+                                best = new OtaNodeCandidate(node, false, sc, rPkg, lbl);
+                            }
                         }
                     }
                 }
@@ -700,10 +768,46 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 }
             }
             if (isSettings && best == null && uncheckedSwitches.size() == 1) {
-                best = new OtaNodeCandidate(uncheckedSwitches.get(0), true, 85);
+                best = new OtaNodeCandidate(uncheckedSwitches.get(0), true, 85, rPkg, "Tek anahtar");
             }
         }
         return best;
+    }
+
+    private static String extractInstallerNodeLabel(AccessibilityNodeInfo node) {
+        if (node == null) return "";
+        String lbl = normalizeTr(node.getText());
+        if (!lbl.isEmpty()) return lbl;
+        lbl = normalizeTr(node.getContentDescription());
+        if (!lbl.isEmpty()) return lbl;
+        if (node.isClickable() || node.isFocusable()) {
+            int ch = node.getChildCount();
+            if (ch > 0 && ch <= 5) {
+                StringBuilder sb = new StringBuilder();
+                collectShortChildLabels(node, sb, 0, 2);
+                String joined = normalizeTr(sb.toString());
+                if (joined.length() <= 36) return joined;
+            }
+        }
+        return "";
+    }
+
+    private static void collectShortChildLabels(AccessibilityNodeInfo node, StringBuilder sb, int depth, int maxDepth) {
+        if (node == null || depth > maxDepth) return;
+        int ch = node.getChildCount();
+        for (int i = 0; i < ch; i++) {
+            AccessibilityNodeInfo c = node.getChild(i);
+            if (c == null) continue;
+            CharSequence t = c.getText();
+            if (t == null || t.length() == 0) t = c.getContentDescription();
+            if (t != null && t.length() > 0 && t.length() <= 36) {
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(t);
+            }
+            if (depth < maxDepth && c.getChildCount() > 0 && c.getChildCount() <= 4) {
+                collectShortChildLabels(c, sb, depth + 1, maxDepth);
+            }
+        }
     }
 
     private boolean rowMentionsOurApp(AccessibilityNodeInfo node, int maxUp) {
@@ -736,27 +840,34 @@ public class GuardianAccessibilityService extends AccessibilityService {
         if (lbl.length() <= 36) {
             if ("güncelle".equals(lbl) || "guncelle".equals(lbl)
                     || "şimdi güncelle".equals(lbl) || "simdi guncelle".equals(lbl)
-                    || "update".equals(lbl) || "update now".equals(lbl)
+                    || "uygulamayı güncelle".equals(lbl) || "update".equals(lbl)
+                    || "update now".equals(lbl) || "install update".equals(lbl)
                     || "yükle".equals(lbl) || "yukle".equals(lbl)
                     || "şimdi yükle".equals(lbl) || "simdi yukle".equals(lbl)
                     || "install".equals(lbl) || "install now".equals(lbl)
                     || "kur".equals(lbl) || "şimdi kur".equals(lbl) || "simdi kur".equals(lbl)
-                    || "yine de yükle".equals(lbl) || "yinede yükle".equals(lbl)
-                    || "install anyway".equals(lbl) || "yine de güncelle".equals(lbl)) {
+                    || "yine de yükle".equals(lbl) || "yine de yukle".equals(lbl)
+                    || "yinede yükle".equals(lbl) || "install anyway".equals(lbl)
+                    || "yine de güncelle".equals(lbl) || "yine de guncelle".equals(lbl)) {
                 return 100;
             }
             if (lbl.startsWith("güncelle") || lbl.startsWith("guncelle")
                     || lbl.startsWith("yükle") || lbl.startsWith("yukle")
-                    || lbl.startsWith("update") || lbl.startsWith("install")) {
+                    || lbl.startsWith("update") || lbl.startsWith("install")
+                    || lbl.startsWith("kur ") || lbl.startsWith("paketi yükle")
+                    || lbl.startsWith("paketi kur")) {
                 return 92;
             }
             if ("onayla".equals(lbl) || "confirm".equals(lbl)
                     || "devam".equals(lbl) || "devam et".equals(lbl) || "continue".equals(lbl)
+                    || "yüklemeye devam et".equals(lbl) || "yuklemeye devam et".equals(lbl)
                     || "ileri".equals(lbl) || "next".equals(lbl)
                     || "izin ver".equals(lbl) || "allow".equals(lbl)
+                    || "bu kaynaktan izin ver".equals(lbl)
                     || "evet".equals(lbl) || "yes".equals(lbl)
                     || "tamam".equals(lbl) || "ok".equals(lbl)
-                    || "kabul et".equals(lbl) || "accept".equals(lbl)) {
+                    || "kabul et".equals(lbl) || "accept".equals(lbl)
+                    || lbl.startsWith("onayla") || lbl.startsWith("tamam")) {
                 return 75;
             }
         }

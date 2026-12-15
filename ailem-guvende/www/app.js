@@ -299,7 +299,16 @@
 
     const perms = [
       { key: 'deviceAdmin', title: 'Cihaz Yöneticisi Yetkisi (Kilit & Koruma)', desc: 'Sadece ekran kilitleme/silme engeli yetkisidir (Ana Cihaz yapmaz)', fn: () => N.requestDeviceAdmin() },
-      { key: 'accessibility', title: 'Erişilebilirlik Servisi', desc: 'Ayarları koruma & uygulama şifreleme', fn: () => N.openAccessibilitySettings() },
+      {
+        key: 'accessibility',
+        title: (h.accessibilityInSettings && !h.accessibility)
+          ? 'Erişilebilirlik Servisi (Android Bağlamadı!)'
+          : 'Erişilebilirlik Servisi',
+        desc: (h.accessibilityInSettings && !h.accessibility)
+          ? 'Ayarda açık görünüyor ama Android servisi çalıştırmıyor — Uygulama Bilgisi > ⋮ > Kısıtlı ayarlara izin ver deyip kapat-aç yapın'
+          : 'Ayarları koruma, uygulama kilitleme & 3 sn oto-güncelleme',
+        fn: () => N.openAccessibilitySettings()
+      },
       { key: 'overlay', title: 'Üstte Gösterme (Overlay)', desc: 'Kilit ve şifre penceresi gösterimi', fn: () => N.requestOverlayPermission() },
       { key: 'usageStats', title: 'Kullanım İstatistikleri', desc: 'Günlük kota ve yedek kilit kontrolü', fn: () => N.requestUsageStatsPermission() },
       { key: 'batteryExempt', title: 'Pil Optimizasyonu Muafiyeti', desc: h.hasBattery === false ? 'Fişli TV/Box cihazda pil yok (otomatik tam)' : 'Arka planda kesintisiz çalışma', fn: () => N.requestBatteryExemption(), autoOk: h.hasBattery === false },
@@ -343,7 +352,15 @@
     $('targetCmdPath').textContent = conn.localCommandPath || '-';
     $('targetLocalIp').textContent = conn.localIp || 'Wi-Fi bağlı değil';
     $('targetFamilyId').textContent = state.familyId || '-';
-    $('targetOtaStatus').textContent = state.lastUpdateStatus || '-';
+    const otaParts = [state.lastUpdateStatus || '-'];
+    if (state.accessibilityConnected === false) {
+      otaParts.push(state.accessibilityInSettings
+        ? '⚠️ Erişilebilirlik ayarda açık ama Android bağlamadı (oto-onay çalışmaz)'
+        : '⚠️ Erişilebilirlik bağlı değil (oto-onay için açın)');
+    } else if (state.otaDiagnostic) {
+      otaParts.push(state.otaDiagnostic);
+    }
+    $('targetOtaStatus').textContent = otaParts.join(' • ');
 
     renderLogs($('targetLogs'), state.tamperLogs || []);
   }
@@ -523,7 +540,11 @@
       const keyMismatch = !!(currentTarget.keyCheck && state.keyCheck && currentTarget.keyCheck !== state.keyCheck);
       const missing = [];
       if (!h.deviceAdmin && !h.deviceOwner) missing.push('Cihaz Yöneticisi');
-      if (!h.accessibility) missing.push('Erişilebilirlik');
+      if (!h.accessibility) {
+        missing.push(h.accessibilityInSettings
+          ? 'Erişilebilirlik (Ayarda açık ama Android bağlamamış — Kısıtlı Ayara izin verip kapat-aç yapın)'
+          : 'Erişilebilirlik');
+      }
       if (!h.overlay) missing.push('Üstte Gösterme');
       if (keyMismatch) {
         missingBar.classList.remove('hidden');
@@ -578,6 +599,45 @@
       }
       if (currentTarget.lastUpdateStatus) {
         $('otaProgressBox').textContent = `Hedef OTA: ${currentTarget.lastUpdateStatus}`;
+      }
+    }
+    const otaBox = $('otaProgressBox');
+    if (otaBox) {
+      const otaLines = [];
+      if (state.accessibilityConnected === true) {
+        otaLines.push('🟢 Bu cihazda Erişilebilirlik bağlı (3 sn oto-onay hazır)');
+      } else if (state.accessibilityInSettings) {
+        otaLines.push('🔴 Bu cihazda Erişilebilirlik ayarda açık görünüyor AMA Android bağlamamış — Uygulama Bilgisi > ⋮ > Kısıtlı ayarlara izin ver deyip Erişilebilirliği kapat-aç yapın');
+      } else {
+        otaLines.push('⚠️ Bu cihazda Erişilebilirlik kapalı (oto-onay için Ayarlardan açın)');
+      }
+      if (state.lastUpdateStatus) otaLines.push(`Bu cihaz OTA: ${state.lastUpdateStatus}`);
+      if (state.otaDiagnostic) otaLines.push(`Tanı: ${state.otaDiagnostic}`);
+      if (currentTarget && currentTarget.lastUpdateStatus) {
+        otaLines.push(`Hedef OTA (${currentTarget.deviceName || 'Hedef'}): ${currentTarget.lastUpdateStatus}`);
+      }
+      if (currentTarget && currentTarget.permissionsHealth) {
+        const th = currentTarget.permissionsHealth;
+        if (!th.accessibility) {
+          otaLines.push(th.accessibilityInSettings
+            ? `🔴 Hedefte Erişilebilirlik ayarda açık AMA Android bağlamamış (${currentTarget.deviceName || 'Hedef'})`
+            : `⚠️ Hedefte Erişilebilirlik bağlı değil (${currentTarget.deviceName || 'Hedef'})`);
+        }
+      }
+      otaBox.innerHTML = '';
+      otaLines.forEach((txt) => {
+        const row = document.createElement('div');
+        row.textContent = txt;
+        otaBox.appendChild(row);
+      });
+      if (state.accessibilityConnected !== true && typeof N !== 'undefined' && N.openAccessibilitySettings) {
+        const accBtn = document.createElement('button');
+        accBtn.type = 'button';
+        accBtn.className = 'btn btn-ghost btn-sm';
+        accBtn.style.marginTop = '6px';
+        accBtn.textContent = 'Bu Cihazda Erişilebilirlik Ayarını Aç';
+        accBtn.onclick = () => N.openAccessibilitySettings();
+        otaBox.appendChild(accBtn);
       }
     }
 
