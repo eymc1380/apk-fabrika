@@ -22,6 +22,7 @@ public class BootAndUpdateReceiver extends BroadcastReceiver {
             ApkUpdateManager.notifyCommitResultReceived();
             int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            android.util.Log.i("AilemGuvendeOTA", "ACTION_OTA_COMMIT_RESULT status=" + status + " msg=" + msg);
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm != null) {

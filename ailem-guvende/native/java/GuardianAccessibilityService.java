@@ -178,8 +178,14 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
     private void startOtaWatchLoop() {
         mainHandler.removeCallbacks(otaWatchRunnable);
+        long now = System.currentTimeMillis();
+        if (otaConfirmScheduledAtMs > 0L && (now - otaConfirmScheduledAtMs) > 5500L) {
+            otaConfirmScheduledAtMs = 0L;
+            otaConfirmScheduledPkg = "";
+        }
         if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
-            mainHandler.postDelayed(otaWatchRunnable, 250L);
+            android.util.Log.i("AilemGuvendeOTA", "startOtaWatchLoop armed");
+            mainHandler.postDelayed(otaWatchRunnable, 200L);
         }
     }
 
@@ -189,9 +195,13 @@ public class GuardianAccessibilityService extends AccessibilityService {
         activeInstance = this;
         serviceConnected = true;
         setOtaDiagnostic("Erişilebilirlik servisi aktif ve bağlı");
+        android.util.Log.i("AilemGuvendeOTA", "onServiceConnected");
         windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         GuardianState.get(this).addTamperLog("ERISILEBILIRLIK", "Erişilebilirlik koruma servisi bağlandı");
         GuardianForegroundService.ensureRunning(this);
+        if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+            startOtaWatchLoop();
+        }
         Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
         upd.setPackage(getPackageName());
         sendBroadcast(upd);
@@ -275,15 +285,14 @@ public class GuardianAccessibilityService extends AccessibilityService {
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
-        GuardianState st = GuardianState.get(this);
-        if (!st.isConfigured()) return;
-
         CharSequence pkgCs = event.getPackageName();
         if (pkgCs == null) return;
         String pkg = pkgCs.toString();
         if (pkg.isEmpty() || getPackageName().equals(pkg)) return;
 
         if (isInputMethodPackage(pkg)) return;
+
+        GuardianState st = GuardianState.get(this);
 
         // İmzalı OTA güncellemesi açıksa: yükleyici/izin penceresini yakalayıp 3 sn sayaç göster ve otomatik onayla
         if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
@@ -297,6 +306,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 }
             }
         }
+
+        if (!st.isConfigured()) return;
 
         if (!GuardianState.ROLE_TARGET.equals(st.getRole())) return;
 
@@ -520,20 +531,28 @@ public class GuardianAccessibilityService extends AccessibilityService {
         return mentionsUs && unknownCue;
     }
 
-    private static boolean containsDestructiveInstallKeyword(String normText) {
+    private static boolean containsUninstallOrTamperKeyword(String normText) {
         if (normText == null || normText.isEmpty()) return false;
         return normText.contains("kaldır")
                 || normText.contains("kaldir")
                 || normText.contains("uninstall")
                 || normText.contains("uygulamayı sil")
+                || normText.contains("uygulamayi sil")
                 || normText.contains("verileri temizle")
                 || normText.contains("clear data")
                 || normText.contains("zorla durdur")
-                || normText.contains("force stop")
-                || normText.contains("yüklenemedi")
+                || normText.contains("force stop");
+    }
+
+    private static boolean containsInstallErrorKeyword(String normText) {
+        if (normText == null || normText.isEmpty()) return false;
+        return normText.contains("yüklenemedi")
+                || normText.contains("yuklenemedi")
                 || normText.contains("kurulamadı")
+                || normText.contains("kurulamadi")
                 || normText.contains("not installed")
-                || normText.contains("parsing");
+                || normText.contains("parsing")
+                || normText.contains("paket ayrıştırılam");
     }
 
     private static class OtaNodeCandidate {
@@ -596,12 +615,16 @@ public class GuardianAccessibilityService extends AccessibilityService {
         OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots(), diag);
         if (cand == null) {
             if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
-                setOtaDiagnostic("Pencere tarandı [" + diag + "] -> eşleşen buton yok (" + pkg + ")");
+                String msg = "Pencere tarandı [" + diag + "] -> eşleşen buton yok (" + pkg + ")";
+                setOtaDiagnostic(msg);
+                android.util.Log.i("AilemGuvendeOTA", msg);
             }
             return;
         }
 
-        setOtaDiagnostic("Aday buton bulundu [" + cand.pkg + ": \"" + cand.label + "\" skor=" + cand.score + "] — 3 sn sayaç");
+        String foundMsg = "Aday buton bulundu [" + cand.pkg + ": \"" + cand.label + "\" skor=" + cand.score + "] — 3 sn sayaç";
+        setOtaDiagnostic(foundMsg);
+        android.util.Log.i("AilemGuvendeOTA", foundMsg);
         otaConfirmScheduledAtMs = now;
         otaConfirmScheduledPkg = pkg;
         otaCountdownSecondsLeft = 3;
@@ -639,34 +662,38 @@ public class GuardianAccessibilityService extends AccessibilityService {
         otaConfirmScheduledAtMs = 0L;
         otaConfirmScheduledPkg = "";
         hideOtaBtnBadgeInternal();
+        hideOtaBannerInternal();
         try {
             if (!ApkUpdateManager.isOwnInstallerWindowAllowed()) {
-                hideOtaBannerInternal();
                 return;
             }
             StringBuilder diag = new StringBuilder();
             OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots(), diag);
             if (cand == null) {
-                setOtaDiagnostic("3 sn doldu ama buton bulunamadı [" + diag + "]");
-                hideOtaBannerInternal();
+                String msg = "3 sn doldu ama buton bulunamadı [" + diag + "]";
+                setOtaDiagnostic(msg);
+                android.util.Log.w("AilemGuvendeOTA", msg);
                 startOtaWatchLoop();
                 return;
             }
             if (!ApkUpdateManager.consumeAutoConfirmAttempt()) {
                 setOtaDiagnostic("Oto-onay deneme hakkı doldu");
-                hideOtaBannerInternal();
+                android.util.Log.w("AilemGuvendeOTA", "consumeAutoConfirmAttempt=false");
                 return;
             }
 
             boolean clicked = clickNodeOrGesture(cand.node);
             if (!clicked) {
-                setOtaDiagnostic("Butona tıklanamadı [" + cand.pkg + ": \"" + cand.label + "\"]");
-                hideOtaBannerInternal();
+                String msg = "Butona tıklanamadı [" + cand.pkg + ": \"" + cand.label + "\"]";
+                setOtaDiagnostic(msg);
+                android.util.Log.w("AilemGuvendeOTA", msg);
                 startOtaWatchLoop();
                 return;
             }
 
-            setOtaDiagnostic("Oto-onay tıklandı [" + cand.pkg + ": \"" + cand.label + "\"]");
+            String okMsg = "Oto-onay tıklandı [" + cand.pkg + ": \"" + cand.label + "\"]";
+            setOtaDiagnostic(okMsg);
+            android.util.Log.i("AilemGuvendeOTA", okMsg);
             lastOtaClickDoneMs = System.currentTimeMillis();
             GuardianState st = GuardianState.get(this);
             if (cand.isUnknownSourcesSwitch) {
@@ -718,8 +745,15 @@ public class GuardianAccessibilityService extends AccessibilityService {
             }
             if (selfPkg.equals(rPkg) || "com.android.vending".equals(rPkg)) continue;
 
-            String visible = normalizeTr(collectVisibleText(root, 180));
-            if (containsDestructiveInstallKeyword(visible)) continue;
+            String visible = normalizeTr(collectVisibleText(root, 200, true));
+            if (visible.isEmpty()) {
+                visible = normalizeTr(collectVisibleText(root, 200, false));
+            }
+            if (containsUninstallOrTamperKeyword(visible)) {
+                if (diagOut != null) diagOut.append("(kaldir-engel)");
+                continue;
+            }
+            boolean hasInstallErrorVisible = containsInstallErrorKeyword(visible);
 
             boolean isSettings = isSettingsPackage(rPkg);
             boolean knownInstaller = isApkInstallerPackage(rPkg);
@@ -753,7 +787,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     } else {
                         String lbl = extractInstallerNodeLabel(node);
                         int baseScore = scoreInstallerButton(node, lbl);
-                        if (baseScore > 0) {
+                        if (baseScore > 0 && (!hasInstallErrorVisible || baseScore >= 90)) {
                             int sc = baseScore + (node.isVisibleToUser() ? 1 : 0);
                             if (best == null || sc > best.score) {
                                 best = new OtaNodeCandidate(node, false, sc, rPkg, lbl);
@@ -1097,6 +1131,10 @@ public class GuardianAccessibilityService extends AccessibilityService {
     }
 
     private String collectVisibleText(AccessibilityNodeInfo root, int maxNodes) {
+        return collectVisibleText(root, maxNodes, false);
+    }
+
+    private String collectVisibleText(AccessibilityNodeInfo root, int maxNodes, boolean visibleOnly) {
         if (root == null) return "";
         StringBuilder sb = new StringBuilder();
         java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
@@ -1106,11 +1144,13 @@ public class GuardianAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo node = q.poll();
             if (node == null) continue;
             count++;
-            if (node.getText() != null) {
-                sb.append(' ').append(node.getText());
-            }
-            if (node.getContentDescription() != null) {
-                sb.append(' ').append(node.getContentDescription());
+            if (!visibleOnly || node.isVisibleToUser()) {
+                if (node.getText() != null) {
+                    sb.append(' ').append(node.getText());
+                }
+                if (node.getContentDescription() != null) {
+                    sb.append(' ').append(node.getContentDescription());
+                }
             }
             int ch = node.getChildCount();
             for (int i = 0; i < ch; i++) {

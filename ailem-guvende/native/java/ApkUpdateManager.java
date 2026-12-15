@@ -43,9 +43,12 @@ public class ApkUpdateManager {
         if (durationMs <= 0L) {
             ownInstallerAllowedUntilMs = 0L;
             autoConfirmAttemptsLeft = 0;
+            android.util.Log.i("AilemGuvendeOTA", "markOwnInstallerAllowed(0) cleared");
         } else {
             ownInstallerAllowedUntilMs = System.currentTimeMillis() + durationMs;
             autoConfirmAttemptsLeft = 4;
+            android.util.Log.i("AilemGuvendeOTA", "markOwnInstallerAllowed(" + durationMs + "ms) active="
+                    + (GuardianAccessibilityService.getActiveInstance() != null));
             GuardianAccessibilityService.startOtaWatcherFromAnyThread();
         }
     }
@@ -77,21 +80,30 @@ public class ApkUpdateManager {
         if (acc != null) {
             try {
                 acc.startActivity(intent);
+                android.util.Log.i("AilemGuvendeOTA", "launchActivitySafely via AccessibilityService ok");
                 return true;
-            } catch (Exception ignored) { }
+            } catch (Exception e) {
+                android.util.Log.w("AilemGuvendeOTA", "launchActivitySafely via Accessibility failed: " + e.getMessage());
+            }
         }
         GuardianForegroundService fg = GuardianForegroundService.getActiveInstance();
         if (fg != null) {
             try {
                 fg.startActivity(intent);
+                android.util.Log.i("AilemGuvendeOTA", "launchActivitySafely via ForegroundService ok");
                 return true;
-            } catch (Exception ignored) { }
+            } catch (Exception e) {
+                android.util.Log.w("AilemGuvendeOTA", "launchActivitySafely via ForegroundService failed: " + e.getMessage());
+            }
         }
         if (ctx != null) {
             try {
                 ctx.startActivity(intent);
+                android.util.Log.i("AilemGuvendeOTA", "launchActivitySafely via Context ok");
                 return true;
-            } catch (Exception ignored) { }
+            } catch (Exception e) {
+                android.util.Log.w("AilemGuvendeOTA", "launchActivitySafely via Context failed: " + e.getMessage());
+            }
         }
         return false;
     }
@@ -122,13 +134,14 @@ public class ApkUpdateManager {
         Context appCtx = ctx.getApplicationContext();
         new Thread(() -> {
             try {
-                Thread.sleep(5000L);
+                Thread.sleep(8000L);
             } catch (InterruptedException ignored) {
                 return;
             }
             if (lastCommitResultMs < launchedAtMs
                     && isOwnInstallerWindowAllowed()
                     && apkFile != null && apkFile.exists()) {
+                android.util.Log.i("AilemGuvendeOTA", "scheduleSessionWatchdog firing FileProvider fallback");
                 launchFileProviderInstaller(appCtx, apkFile);
             }
         }).start();
@@ -311,6 +324,7 @@ public class ApkUpdateManager {
             markOwnInstallerAllowed(120_000L);
             long launchAt = System.currentTimeMillis();
             boolean launched = installViaPackageInstallerSession(ctx, outFile);
+            android.util.Log.i("AilemGuvendeOTA", "downloadAndInstall installViaPackageInstallerSession=" + launched);
             if (!launched) {
                 launchFileProviderInstaller(ctx, outFile);
             } else {
@@ -363,8 +377,10 @@ public class ApkUpdateManager {
             }
             PendingIntent pi = PendingIntent.getBroadcast(ctx, sessionId, callbackIntent, flags);
             session.commit(pi.getIntentSender());
+            android.util.Log.i("AilemGuvendeOTA", "PackageInstaller session committed id=" + sessionId);
             return true;
         } catch (Exception e) {
+            android.util.Log.w("AilemGuvendeOTA", "installViaPackageInstallerSession error: " + e.getMessage());
             if (session != null) {
                 try { session.abandon(); } catch (Exception ignored) { }
             }
@@ -378,8 +394,11 @@ public class ApkUpdateManager {
             Intent install = new Intent(Intent.ACTION_VIEW);
             install.setDataAndType(apkUri, "application/vnd.android.package-archive");
             install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            android.util.Log.i("AilemGuvendeOTA", "launchFileProviderInstaller uri=" + apkUri);
             launchActivitySafely(ctx, install);
-        } catch (Exception ignored) { }
+        } catch (Exception e) {
+            android.util.Log.w("AilemGuvendeOTA", "launchFileProviderInstaller error: " + e.getMessage());
+        }
     }
 
     @SuppressWarnings("deprecation")
