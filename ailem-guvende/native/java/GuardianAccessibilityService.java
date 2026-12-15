@@ -105,6 +105,9 @@ public class GuardianAccessibilityService extends AccessibilityService {
         if (acc != null) {
             acc.mainHandler.post(() -> {
                 acc.otaConsecutiveAutoFailCount = 0;
+                acc.otaLastAttemptScreenSig = "";
+                acc.otaSameScreenAttemptCount = 0;
+                acc.otaBlockedScreenSig = "";
                 acc.startOtaWatchLoop();
             });
         }
@@ -121,6 +124,9 @@ public class GuardianAccessibilityService extends AccessibilityService {
     private long lastOtaProbeMs = 0L;
     private int otaCountdownSecondsLeft = 0;
     private int otaConsecutiveAutoFailCount = 0;
+    private String otaLastAttemptScreenSig = "";
+    private int otaSameScreenAttemptCount = 0;
+    private String otaBlockedScreenSig = "";
 
     private WindowManager windowManager;
     private LinearLayout otaBannerView;
@@ -151,17 +157,21 @@ public class GuardianAccessibilityService extends AccessibilityService {
         public void run() {
             if (otaConfirmScheduledAtMs <= 0L || !ApkUpdateManager.isOwnInstallerWindowAllowed()) {
                 otaConfirmScheduledAtMs = 0L;
+                hideOtaBtnBadgeInternal();
                 hideOtaBannerInternal();
                 return;
             }
             OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots());
-            if (cand == null) {
+            if (cand == null || (!cand.screenSig.isEmpty() && cand.screenSig.equals(otaBlockedScreenSig))) {
                 mainHandler.removeCallbacks(otaConfirmRunnable);
                 otaConfirmScheduledAtMs = 0L;
                 otaConfirmScheduledPkg = "";
+                hideOtaBtnBadgeInternal();
                 hideOtaBannerInternal();
-                setOtaDiagnostic("Sayaç iptal: onay butonu kayboldu — yeniden taranıyor");
-                startOtaWatchLoop();
+                if (cand == null) {
+                    setOtaDiagnostic("Sayaç durdu: onay butonu kapandı/ilerledi");
+                    startOtaWatchLoop();
+                }
                 return;
             }
             otaCountdownSecondsLeft--;
@@ -568,13 +578,21 @@ public class GuardianAccessibilityService extends AccessibilityService {
         final Rect gestureBounds;
         final int dpadAction;
         final int reverseDpadAction;
+        final String screenSig;
+        final String xraySummary;
 
         OtaNodeCandidate(AccessibilityNodeInfo node, boolean isUnknownSourcesSwitch, int score, String pkg, String label) {
-            this(node, isUnknownSourcesSwitch, score, pkg, label, null, 0, 0);
+            this(node, isUnknownSourcesSwitch, score, pkg, label, null, 0, 0, "", "");
         }
 
         OtaNodeCandidate(AccessibilityNodeInfo node, boolean isUnknownSourcesSwitch, int score, String pkg, String label,
                          Rect gestureBounds, int dpadAction, int reverseDpadAction) {
+            this(node, isUnknownSourcesSwitch, score, pkg, label, gestureBounds, dpadAction, reverseDpadAction, "", "");
+        }
+
+        OtaNodeCandidate(AccessibilityNodeInfo node, boolean isUnknownSourcesSwitch, int score, String pkg, String label,
+                         Rect gestureBounds, int dpadAction, int reverseDpadAction,
+                         String screenSig, String xraySummary) {
             this.node = node;
             this.isUnknownSourcesSwitch = isUnknownSourcesSwitch;
             this.score = score;
@@ -583,6 +601,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
             this.gestureBounds = gestureBounds;
             this.dpadAction = dpadAction;
             this.reverseDpadAction = reverseDpadAction;
+            this.screenSig = screenSig == null ? "" : screenSig;
+            this.xraySummary = xraySummary == null ? "" : xraySummary;
         }
     }
 
@@ -637,8 +657,27 @@ public class GuardianAccessibilityService extends AccessibilityService {
             return;
         }
 
+        if (!cand.screenSig.isEmpty() && cand.screenSig.equals(otaBlockedScreenSig)) {
+            return;
+        }
+        if (otaConsecutiveAutoFailCount >= 2) {
+            return;
+        }
+        if (!cand.screenSig.isEmpty() && !cand.screenSig.equals(otaLastAttemptScreenSig)) {
+            // Farklı bir adım/pencere açıldı — önceki adımın tekrar sayacını sıfırla
+            otaConsecutiveAutoFailCount = 0;
+            otaSameScreenAttemptCount = 0;
+        } else if (!cand.screenSig.isEmpty() && cand.screenSig.equals(otaLastAttemptScreenSig) && otaSameScreenAttemptCount >= 2) {
+            otaBlockedScreenSig = cand.screenSig;
+            handleOtaFrozenScreenBlocked("Aynı kurulum ekranı 2 denemede kapanmadı [" + cand.pkg + "]");
+            return;
+        }
+
         String foundMsg = "Aday buton bulundu [" + cand.pkg + ": \"" + cand.label + "\" skor=" + cand.score
-                + (cand.gestureBounds != null ? " rect=" + cand.gestureBounds.toShortString() : "") + "] — 3 sn sayaç";
+                + (cand.gestureBounds != null ? " rect=" + cand.gestureBounds.toShortString() : "")
+                + (cand.xraySummary.isEmpty() ? "" : " {" + cand.xraySummary + "}")
+                + (otaSameScreenAttemptCount > 0 ? " tekrar=" + (otaSameScreenAttemptCount + 1) : "")
+                + "] — 3 sn sayaç";
         setOtaDiagnostic(foundMsg);
         android.util.Log.i("AilemGuvendeOTA", foundMsg);
         otaConfirmScheduledAtMs = now;
@@ -685,58 +724,34 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 startOtaWatchLoop();
                 return;
             }
+            if (!cand.screenSig.isEmpty() && cand.screenSig.equals(otaBlockedScreenSig)) {
+                return;
+            }
+            boolean isRetrySameScreen = !cand.screenSig.isEmpty()
+                    && cand.screenSig.equals(otaLastAttemptScreenSig);
+            if (isRetrySameScreen) {
+                otaSameScreenAttemptCount++;
+            } else {
+                otaLastAttemptScreenSig = cand.screenSig;
+                otaSameScreenAttemptCount = 1;
+            }
+            if (otaSameScreenAttemptCount > 2) {
+                otaBlockedScreenSig = cand.screenSig;
+                handleOtaFrozenScreenBlocked("Aynı kurulum ekranı 2 denemede kapanmadı [" + cand.pkg + "]");
+                return;
+            }
             if (!ApkUpdateManager.consumeAutoConfirmAttempt()) {
                 setOtaDiagnostic("Oto-onay deneme hakkı doldu");
                 android.util.Log.w("AilemGuvendeOTA", "consumeAutoConfirmAttempt=false");
                 return;
             }
 
-            if (cand.gestureBounds != null) {
-                lastOtaClickDoneMs = System.currentTimeMillis();
-                executeInferredOtaConfirm(cand);
-                return;
-            }
-
-            boolean clicked = clickNodeOrGesture(cand.node);
-            if (!clicked) {
-                handleOtaAutoConfirmAttemptFailed("Butona tıklanamadı [" + cand.pkg + ": \"" + cand.label + "\"]");
-                return;
-            }
-
-            otaConsecutiveAutoFailCount = 0;
-            String okMsg = "Oto-onay tıklandı [" + cand.pkg + ": \"" + cand.label + "\"]";
-            setOtaDiagnostic(okMsg);
-            android.util.Log.i("AilemGuvendeOTA", okMsg);
             lastOtaClickDoneMs = System.currentTimeMillis();
-            GuardianState st = GuardianState.get(this);
-            if (cand.isUnknownSourcesSwitch) {
-                st.setLastUpdateStatus("Yükleme izni otomatik verildi — kurulum devam ediyor…");
-                st.addTamperLog("OTA_OTO_IZIN", "Bilinmeyen kaynak izni 3 sn sonunda otomatik açıldı");
-                showOtaBannerInternal(
-                        "✅ Yükleme İzni Verildi",
-                        "Güncelleme penceresi hazırlanıyor…",
-                        0xFF10B981,
-                        3500L
-                );
-                mainHandler.postDelayed(() -> new Thread(() ->
-                        ApkUpdateManager.resumePendingUpdateIfPermitted(getApplicationContext())
-                ).start(), 1300L);
-            } else {
-                st.setLastUpdateStatus("Güncelleme onayı 3 sn sonra otomatik verildi — kuruluyor…");
-                st.addTamperLog("OTA_OTO_ONAY", "APK güncelleme onayı 3 sn sonra otomatik onaylandı");
-                showOtaBannerInternal(
-                        "✅ Güncelleme Otomatik Onaylandı",
-                        "Yeni sürüm yükleniyor, lütfen bekleyin…",
-                        0xFF10B981,
-                        4000L
-                );
-                if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
-                    mainHandler.postDelayed(this::startOtaWatchLoop, 1800L);
-                }
+            if (cand.gestureBounds != null) {
+                executeInferredOtaConfirm(cand, isRetrySameScreen);
+                return;
             }
-            Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
-            upd.setPackage(getPackageName());
-            sendBroadcast(upd);
+            executeVisibleNodeConfirm(cand, isRetrySameScreen);
         } catch (Exception ignored) { }
     }
 
@@ -746,6 +761,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
     private OtaNodeCandidate findBestOtaCandidate(List<AccessibilityNodeInfo> roots, StringBuilder diagOut) {
         OtaNodeCandidate best = null;
+        String bestScreenSig = "";
+        String bestXrayMeta = "";
         String selfPkg = getPackageName();
         Set<String> seenPkgs = new java.util.LinkedHashSet<>();
         StringBuilder xrayBuf = diagOut != null ? new StringBuilder() : null;
@@ -783,24 +800,30 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
             List<AccessibilityNodeInfo> uncheckedSwitches = new ArrayList<>();
             AccessibilityNodeInfo cancelBtnNode = null;
+            boolean hasProgressBar = false;
             java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
             q.add(root);
             int visited = 0;
             int xraySamples = 0;
-            StringBuilder rootNodesInfo = xrayBuf != null ? new StringBuilder() : null;
+            StringBuilder rootNodesInfo = new StringBuilder();
+            OtaNodeCandidate rootBest = null;
             while (!q.isEmpty() && visited < 500) {
                 AccessibilityNodeInfo node = q.poll();
                 if (node == null) continue;
                 visited++;
-                if (rootNodesInfo != null && xraySamples < 10) {
+                String ncls = node.getClassName() == null ? "" : node.getClassName().toString();
+                if (node.isVisibleToUser() && ncls.endsWith("ProgressBar")) {
+                    hasProgressBar = true;
+                }
+                if (xraySamples < 10) {
                     CharSequence nt = node.getText();
                     CharSequence nd = node.getContentDescription();
                     String nvid = node.getViewIdResourceName();
-                    String ncls = node.getClassName() == null ? "" : node.getClassName().toString();
                     boolean interesting = (nt != null && nt.length() > 0)
                             || (nd != null && nd.length() > 0)
                             || node.isClickable()
-                            || ncls.endsWith("Button");
+                            || ncls.endsWith("Button")
+                            || ncls.endsWith("ProgressBar");
                     if (interesting) {
                         xraySamples++;
                         int dot = ncls.lastIndexOf('.');
@@ -823,7 +846,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                             if (rowMentionsOurApp(node, 5)) {
                                 int sc = node.isVisibleToUser() ? 96 : 95;
                                 OtaNodeCandidate c = new OtaNodeCandidate(node, true, sc, rPkg, "Bilinmeyen kaynak anahtarı");
-                                if (best == null || c.score > best.score) best = c;
+                                if (rootBest == null || c.score > rootBest.score) rootBest = c;
                             }
                         }
                     } else {
@@ -834,11 +857,13 @@ public class GuardianAccessibilityService extends AccessibilityService {
                                 || "iptal".equals(lbl) || "cancel".equals(lbl))) {
                             cancelBtnNode = node;
                         }
-                        int baseScore = scoreInstallerButton(node, lbl);
-                        if (baseScore > 0 && (!hasInstallErrorVisible || baseScore >= 90)) {
-                            int sc = baseScore + (node.isVisibleToUser() ? 1 : 0);
-                            if (best == null || sc > best.score) {
-                                best = new OtaNodeCandidate(node, false, sc, rPkg, lbl);
+                        if (isActionableButtonNode(node)) {
+                            int baseScore = scoreInstallerButton(node, lbl);
+                            if (baseScore > 0 && (!hasInstallErrorVisible || baseScore >= 90)) {
+                                int sc = baseScore + (node.isVisibleToUser() ? 1 : 0);
+                                if (rootBest == null || sc > rootBest.score) {
+                                    rootBest = new OtaNodeCandidate(node, false, sc, rPkg, lbl);
+                                }
                             }
                         }
                     }
@@ -849,36 +874,93 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     if (child != null) q.add(child);
                 }
             }
-            if (!isSettings && best == null && cancelBtnNode != null && knownInstaller && !hasInstallErrorVisible) {
+
+            boolean isInstallProgress = hasProgressBar || isInstallingProgressText(visible);
+            StringBuilder geoMeta = new StringBuilder();
+            if (!isSettings && rootBest == null && cancelBtnNode != null && knownInstaller
+                    && !hasInstallErrorVisible && !isInstallProgress) {
                 boolean hasInstallPromptCue = mentionsUs
                         || visible.contains("güncelle") || visible.contains("guncelle")
                         || visible.contains("yükle") || visible.contains("yukle")
                         || visible.contains("update") || visible.contains("install");
                 if (hasInstallPromptCue) {
-                    InferredButtonInfo inferred = inferPositiveButtonFromCancel(cancelBtnNode);
+                    InferredButtonInfo inferred = inferPositiveButtonFromCancel(cancelBtnNode, geoMeta);
                     if (inferred != null) {
-                        best = new OtaNodeCandidate(null, false, 90, rPkg, "güncelle (konum)",
+                        rootBest = new OtaNodeCandidate(null, false, 90, rPkg, "güncelle (konum)",
                                 inferred.rect, inferred.dpadAction, inferred.reverseDpadAction);
                     }
                 }
             }
-            if (xrayBuf != null && best == null) {
+            if (isSettings && rootBest == null && uncheckedSwitches.size() == 1) {
+                rootBest = new OtaNodeCandidate(uncheckedSwitches.get(0), true, 85, rPkg, "Tek anahtar");
+            }
+            if (rootBest != null && (best == null || rootBest.score > best.score)) {
+                Rect nr = new Rect();
+                if (rootBest.gestureBounds != null) {
+                    nr.set(rootBest.gestureBounds);
+                } else if (rootBest.node != null) {
+                    try { rootBest.node.getBoundsInScreen(nr); } catch (Exception ignored) { }
+                }
+                bestScreenSig = rPkg + "|" + rootBest.label + "|" + nr.toShortString() + "|" + visible.hashCode();
+                bestXrayMeta = geoMeta.length() > 0 ? geoMeta.toString() : ("nodes=[" + rootNodesInfo + "]");
+                best = new OtaNodeCandidate(
+                        rootBest.node, rootBest.isUnknownSourcesSwitch, rootBest.score,
+                        rootBest.pkg, rootBest.label, rootBest.gestureBounds,
+                        rootBest.dpadAction, rootBest.reverseDpadAction,
+                        bestScreenSig, bestXrayMeta
+                );
+            } else if (xrayBuf != null && best == null) {
                 String shortVis = visible.length() > 90 ? visible.substring(0, 90) : visible;
                 xrayBuf.append(' ').append(rPkg)
                         .append("(n=").append(visited)
                         .append(",rch=").append(root.getChildCount())
                         .append(",err=").append(hasInstallErrorVisible ? 1 : 0)
+                        .append(",prog=").append(isInstallProgress ? 1 : 0)
                         .append(",vis=\"").append(shortVis).append('"')
                         .append(",nodes=[").append(rootNodesInfo).append("])");
-            }
-            if (isSettings && best == null && uncheckedSwitches.size() == 1) {
-                best = new OtaNodeCandidate(uncheckedSwitches.get(0), true, 85, rPkg, "Tek anahtar");
             }
         }
         if (best == null && diagOut != null && xrayBuf != null && xrayBuf.length() > 0) {
             diagOut.append(xrayBuf);
         }
         return best;
+    }
+
+    private static boolean isInstallingProgressText(String normText) {
+        if (normText == null || normText.isEmpty()) return false;
+        return normText.contains("yükleniyor")
+                || normText.contains("yukleniyor")
+                || normText.contains("güncelleniyor")
+                || normText.contains("guncelleniyor")
+                || normText.contains("installing")
+                || normText.contains("updating")
+                || normText.contains("taranıyor")
+                || normText.contains("taraniyor")
+                || normText.contains("scanning")
+                || normText.contains("hazırlanıyor")
+                || normText.contains("hazirlaniyor");
+    }
+
+    private static boolean isActionableButtonNode(AccessibilityNodeInfo node) {
+        if (node == null) return false;
+        if (node.isClickable()) return true;
+        CharSequence cls = node.getClassName();
+        if (cls != null && cls.toString().endsWith("Button")) return true;
+        AccessibilityNodeInfo cur = node.getParent();
+        for (int up = 0; up < 3 && cur != null; up++) {
+            if (cur.isClickable() && cur.isEnabled()) return true;
+            cur = cur.getParent();
+        }
+        return false;
+    }
+
+    private boolean isRtlLayout(AccessibilityNodeInfo node) {
+        try {
+            if (Build.VERSION.SDK_INT >= 17) {
+                return getResources().getConfiguration().getLayoutDirection() == android.view.View.LAYOUT_DIRECTION_RTL;
+            }
+        } catch (Exception ignored) { }
+        return false;
     }
 
     private static class InferredButtonInfo {
@@ -893,25 +975,28 @@ public class GuardianAccessibilityService extends AccessibilityService {
         }
     }
 
-    private InferredButtonInfo inferPositiveButtonFromCancel(AccessibilityNodeInfo cancelBtn) {
+    private InferredButtonInfo inferPositiveButtonFromCancel(AccessibilityNodeInfo cancelBtn, StringBuilder geoLog) {
         if (cancelBtn == null || Build.VERSION.SDK_INT < 24) return null;
         try {
             Rect r2 = new Rect();
             cancelBtn.getBoundsInScreen(r2);
             if (r2.isEmpty() || r2.width() < 20 || r2.height() < 20) return null;
 
+            int sw = getResources().getDisplayMetrics().widthPixels;
             Rect barR = null;
             AccessibilityNodeInfo cur = cancelBtn.getParent();
             for (int up = 0; up < 3 && cur != null; up++) {
                 Rect pr = new Rect();
                 cur.getBoundsInScreen(pr);
-                if (!pr.isEmpty() && pr.width() > r2.width() && pr.height() <= Math.round(r2.height() * 4.2f)) {
+                if (!pr.isEmpty()
+                        && pr.width() >= r2.width()
+                        && (pr.width() > r2.width() || pr.height() > r2.height())
+                        && pr.height() <= Math.round(r2.height() * 4.8f)) {
                     barR = pr;
                 }
                 cur = cur.getParent();
             }
             if (barR == null) {
-                int sw = getResources().getDisplayMetrics().widthPixels;
                 barR = new Rect(0, r2.top, sw, r2.bottom);
             }
 
@@ -925,36 +1010,68 @@ public class GuardianAccessibilityService extends AccessibilityService {
             int dirLeft = Build.VERSION.SDK_INT >= 33 ? GLOBAL_ACTION_DPAD_LEFT : 0;
             int dirRight = Build.VERSION.SDK_INT >= 33 ? GLOBAL_ACTION_DPAD_RIGHT : 0;
 
-            // Dikey dizilim (üstte pozitif buton, altta iptal)
-            if (w2 >= Math.round(barR.width() * 0.58f) && (r2.top - barR.top) >= Math.round(h2 * 0.85f)) {
+            // Dikey dizilim (üstte pozitif buton, altta iptal — tam genişlik Material3 butonları dahil)
+            if (w2 >= Math.round(barR.width() * 0.55f) && (r2.top - barR.top) >= Math.round(h2 * 0.85f)) {
                 int gapV = Math.max(8, Math.round(h2 * 0.15f));
                 int bottom = Math.max(barR.top + 24, r2.top - gapV);
                 int top = Math.max(barR.top + 4, bottom - h2);
-                return new InferredButtonInfo(new Rect(r2.left, top, r2.right, bottom), dirUp, dirDown);
+                Rect out = new Rect(r2.left, top, r2.right, bottom);
+                if (geoLog != null) {
+                    geoLog.append("dikey r2=").append(r2.toShortString()).append(" bar=").append(barR.toShortString())
+                            .append(" -> ").append(out.toShortString());
+                }
+                return new InferredButtonInfo(out, dirUp, dirDown);
             }
 
-            boolean canFitLeft = leftSpace >= Math.round(w2 * 0.85f);
-            boolean canFitRight = rightSpace >= Math.round(w2 * 0.85f);
+            boolean canFitLeft = leftSpace >= Math.round(w2 * 0.80f);
+            boolean canFitRight = rightSpace >= Math.round(w2 * 0.80f);
             if (!canFitLeft && !canFitRight) return null;
 
             boolean isTv = isTvOrNonTouchDevice();
+            boolean isRtl = isRtlLayout(cancelBtn);
 
-            boolean chooseLeft = (!canFitRight && canFitLeft)
-                    || (canFitLeft && ((isTv && r2.centerX() <= barR.centerX() + w2 / 2)
-                    || (r2.centerX() < barR.centerX() && rightSpace > Math.round(leftSpace * 1.35f))));
+            // LTR Telefonlarda AlertDialog/PackageInstaller standartı: İptal solda (button2), Güncelle sağda (button1).
+            // Yalnızca TV/RTL veya sağda yer yoksa sol seçilir.
+            boolean chooseLeft;
+            if (!canFitRight) {
+                chooseLeft = true;
+            } else if (!canFitLeft) {
+                chooseLeft = false;
+            } else if (isTv || isRtl) {
+                chooseLeft = (leftSpace >= rightSpace || r2.centerX() >= barR.centerX() - w2 / 4);
+            } else {
+                chooseLeft = false;
+            }
 
             int gap = Math.max(8, Math.round(w2 * 0.12f));
+            Rect out;
+            int dpad;
+            int revDpad;
             if (chooseLeft) {
                 int estW = Math.max(80, Math.min(leftSpace - gap, Math.round(w2 * 1.12f)));
-                int right = r2.left - gap;
-                int left = Math.max(barR.left + 8, right - estW);
-                return new InferredButtonInfo(new Rect(left, r2.top, right, r2.bottom), dirLeft, dirRight);
+                int right = Math.max(8, r2.left - gap);
+                int left = Math.max(0, Math.max(barR.left + 8, right - estW));
+                out = new Rect(left, r2.top, right, r2.bottom);
+                dpad = dirLeft;
+                revDpad = dirRight;
             } else {
-                int estW = Math.max(80, Math.min(rightSpace - gap, Math.round(w2 * 1.15f)));
-                int left = r2.right + gap;
-                int right = Math.min(barR.right - 8, left + estW);
-                return new InferredButtonInfo(new Rect(left, r2.top, right, r2.bottom), dirRight, dirLeft);
+                int estW = Math.max(80, Math.min(rightSpace - gap, Math.round(w2 * 1.25f)));
+                int left = Math.min(Math.max(0, sw - 16), r2.right + gap);
+                int right = Math.min(sw - 4, Math.min(barR.right - 8, left + estW));
+                if (right <= left + 20) right = Math.min(sw - 4, left + Math.max(60, w2));
+                out = new Rect(left, r2.top, right, r2.bottom);
+                dpad = dirRight;
+                revDpad = dirLeft;
             }
+            if (geoLog != null) {
+                geoLog.append("tv=").append(isTv ? 1 : 0)
+                        .append(" rtl=").append(isRtl ? 1 : 0)
+                        .append(" sol=").append(chooseLeft ? 1 : 0)
+                        .append(" r2=").append(r2.toShortString())
+                        .append(" bar=").append(barR.toShortString())
+                        .append(" -> ").append(out.toShortString());
+            }
+            return new InferredButtonInfo(out, dpad, revDpad);
         } catch (Exception ignored) {
             return null;
         }
@@ -1010,6 +1127,9 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
     private static int scoreInstallerButton(AccessibilityNodeInfo node, String lbl) {
         if (lbl == null) lbl = "";
+        if (isInstallingProgressText(lbl)) {
+            return 0;
+        }
         if (!lbl.isEmpty()) {
             if (lbl.contains("iptal") || lbl.contains("cancel")
                     || lbl.contains("kaldır") || lbl.contains("kaldir")
@@ -1037,9 +1157,9 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     || "yine de güncelle".equals(lbl) || "yine de guncelle".equals(lbl)) {
                 return 100;
             }
-            if (lbl.startsWith("güncelle") || lbl.startsWith("guncelle")
-                    || lbl.startsWith("yükle") || lbl.startsWith("yukle")
-                    || lbl.startsWith("update") || lbl.startsWith("install")
+            if (lbl.startsWith("güncelle ") || lbl.startsWith("guncelle ")
+                    || lbl.startsWith("yükle ") || lbl.startsWith("yukle ")
+                    || lbl.startsWith("update ") || lbl.startsWith("install ")
                     || lbl.startsWith("kur ") || lbl.startsWith("paketi yükle")
                     || lbl.startsWith("paketi kur")) {
                 return 92;
@@ -1053,7 +1173,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     || "evet".equals(lbl) || "yes".equals(lbl)
                     || "tamam".equals(lbl) || "ok".equals(lbl)
                     || "kabul et".equals(lbl) || "accept".equals(lbl)
-                    || lbl.startsWith("onayla") || lbl.startsWith("tamam")) {
+                    || lbl.startsWith("onayla ") || lbl.startsWith("tamam ")) {
                 return 75;
             }
         }
@@ -1081,7 +1201,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
         }
     }
 
-    private boolean clickNodeOrGesture(AccessibilityNodeInfo node) {
+    private boolean performAccessibilityClickUpTree(AccessibilityNodeInfo node) {
         if (node == null) return false;
         AccessibilityNodeInfo cur = node;
         for (int depth = 0; depth < 6 && cur != null; depth++) {
@@ -1104,22 +1224,47 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 }
             } catch (Exception ignored) { }
         }
-        if (Build.VERSION.SDK_INT >= 24) {
-            try {
-                Rect r = new Rect();
-                node.getBoundsInScreen(r);
-                if (!r.isEmpty() && r.centerX() > 0 && r.centerY() > 0) {
-                    Path p = new Path();
-                    p.moveTo(r.centerX(), r.centerY());
-                    p.lineTo(r.centerX() + 1f, r.centerY() + 1f);
-                    GestureDescription g = new GestureDescription.Builder()
-                            .addStroke(new GestureDescription.StrokeDescription(p, 0, 80))
-                            .build();
-                    return dispatchGesture(g, null, null);
-                }
-            } catch (Exception ignored) { }
-        }
         return false;
+    }
+
+    private void executeVisibleNodeConfirm(final OtaNodeCandidate cand, final boolean isRetrySameScreen) {
+        if (cand == null || cand.node == null) {
+            startOtaWatchLoop();
+            return;
+        }
+        mainHandler.postDelayed(() -> {
+            try {
+                try { cand.node.refresh(); } catch (Exception ignored) { }
+                Rect nr = new Rect();
+                try { cand.node.getBoundsInScreen(nr); } catch (Exception ignored) { }
+                boolean hasValidBounds = !nr.isEmpty() && nr.centerX() > 0 && nr.centerY() > 0;
+                OtaNodeCandidate boundsCand = hasValidBounds
+                        ? new OtaNodeCandidate(cand.node, cand.isUnknownSourcesSwitch, cand.score, cand.pkg, cand.label,
+                        nr, 0, 0, cand.screenSig, cand.xraySummary)
+                        : null;
+
+                // İlk denemede erişilebilirlik tıklaması; aynı ekran açık kaldıysa (tekrar) veya tık başarısızsa gerçek dokunuş dene
+                if (!isRetrySameScreen) {
+                    if (performAccessibilityClickUpTree(cand.node)) {
+                        onOtaActionDispatched("ACTION_CLICK", cand.pkg, cand.label,
+                                hasValidBounds ? nr.centerX() : 0, hasValidBounds ? nr.centerY() : 0,
+                                cand.isUnknownSourcesSwitch);
+                        return;
+                    }
+                }
+                if (boundsCand != null) {
+                    android.util.Log.i("AilemGuvendeOTA", "Düğüm dokunuşuna geçiliyor (" + nr.toShortString()
+                            + ", tekrar=" + isRetrySameScreen + ")");
+                    dispatchTapStroke(boundsCand, false);
+                } else if (isRetrySameScreen && performAccessibilityClickUpTree(cand.node)) {
+                    onOtaActionDispatched("ACTION_CLICK (tekrar)", cand.pkg, cand.label, 0, 0, cand.isUnknownSourcesSwitch);
+                } else {
+                    handleOtaAutoConfirmAttemptFailed("Butona tıklanamadı [" + cand.pkg + ": \"" + cand.label + "\"]", cand.screenSig);
+                }
+            } catch (Exception e) {
+                handleOtaAutoConfirmAttemptFailed("Düğüm onay hatası: " + e.getMessage(), cand.screenSig);
+            }
+        }, 260L);
     }
 
     private AccessibilityNodeInfo findCancelButtonInOtaRoots(String targetPkg) {
@@ -1166,27 +1311,31 @@ public class GuardianAccessibilityService extends AccessibilityService {
         return String.valueOf(action);
     }
 
-    private void executeInferredOtaConfirm(final OtaNodeCandidate cand) {
+    private void executeInferredOtaConfirm(final OtaNodeCandidate cand, final boolean isRetrySameScreen) {
         if (cand == null || cand.gestureBounds == null) {
             startOtaWatchLoop();
             return;
         }
-        final boolean preferDpad = Build.VERSION.SDK_INT >= 33 && cand.dpadAction != 0 && isTvOrNonTouchDevice();
+        final boolean canDpad = Build.VERSION.SDK_INT >= 33 && cand.dpadAction != 0;
+        final boolean isTv = isTvOrNonTouchDevice();
+        // TV'de ilk tercih D-Pad; telefonda ilk tercih dokunuş, eğer aynı ekran kapanmadıysa 2. denemede D-Pad alternatifi
+        final boolean useDpadNow = canDpad && (isTv || isRetrySameScreen);
         mainHandler.postDelayed(() -> {
-            if (preferDpad) {
-                performDpadConfirmViaCancelFocusGuard(cand, true);
+            if (useDpadNow) {
+                performDpadConfirmViaCancelFocusGuard(cand, !isRetrySameScreen || !isTv);
             } else {
-                dispatchTapStroke(cand, Build.VERSION.SDK_INT >= 33 && cand.dpadAction != 0);
+                dispatchTapStroke(cand, canDpad);
             }
-        }, 150L);
+        }, 260L);
     }
 
     private void performDpadConfirmViaCancelFocusGuard(final OtaNodeCandidate cand, final boolean allowGestureFallback) {
+        final String sig = cand != null ? cand.screenSig : "";
         if (Build.VERSION.SDK_INT < 33 || cand == null || cand.dpadAction == 0) {
             if (allowGestureFallback) {
                 dispatchTapStroke(cand, false);
             } else {
-                handleOtaAutoConfirmAttemptFailed("D-Pad desteklenmiyor");
+                handleOtaAutoConfirmAttemptFailed("D-Pad desteklenmiyor", sig);
             }
             return;
         }
@@ -1229,7 +1378,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                         if (allowGestureFallback) {
                             dispatchTapStroke(cand, false);
                         } else {
-                            handleOtaAutoConfirmAttemptFailed(reason);
+                            handleOtaAutoConfirmAttemptFailed(reason, sig);
                         }
                     }
                 }, 170L);
@@ -1240,7 +1389,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 if (allowGestureFallback) {
                     dispatchTapStroke(cand, false);
                 } else {
-                    handleOtaAutoConfirmAttemptFailed(reason);
+                    handleOtaAutoConfirmAttemptFailed(reason, sig);
                 }
             }
         }, 130L);
@@ -1248,6 +1397,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
 
     private void stepDpadFromFocusedCancel(final OtaNodeCandidate cand, final boolean allowGestureFallback) {
         if (Build.VERSION.SDK_INT < 33) return;
+        final String sig = cand != null ? cand.screenSig : "";
         final String dirLabel = dpadActionName(cand.dpadAction);
         boolean dirOk = performGlobalAction(cand.dpadAction);
         android.util.Log.i("AilemGuvendeOTA", "D-Pad yön gönderildi (" + dirLabel + ") ok=" + dirOk);
@@ -1255,7 +1405,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
             if (allowGestureFallback) {
                 dispatchTapStroke(cand, false);
             } else {
-                handleOtaAutoConfirmAttemptFailed("D-Pad yön reddedildi (" + dirLabel + ")");
+                handleOtaAutoConfirmAttemptFailed("D-Pad yön reddedildi (" + dirLabel + ")", sig);
             }
             return;
         }
@@ -1275,20 +1425,22 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     if (allowGestureFallback) {
                         dispatchTapStroke(cand, false);
                     } else {
-                        handleOtaAutoConfirmAttemptFailed(reason);
+                        handleOtaAutoConfirmAttemptFailed(reason, sig);
                     }
                     return;
                 }
                 boolean centerOk = performGlobalAction(GLOBAL_ACTION_DPAD_CENTER);
                 android.util.Log.i("AilemGuvendeOTA", "D-Pad DPAD_CENTER gönderildi (" + dirLabel + " sonrası) ok=" + centerOk);
                 if (centerOk) {
-                    onOtaAutoConfirmSuccess("D-Pad (" + dirLabel + " + OK)", cand.pkg, cand.label,
-                            cand.gestureBounds.centerX(), cand.gestureBounds.centerY());
+                    onOtaActionDispatched("D-Pad (" + dirLabel + " + OK)", cand.pkg, cand.label,
+                            cand.gestureBounds != null ? cand.gestureBounds.centerX() : 0,
+                            cand.gestureBounds != null ? cand.gestureBounds.centerY() : 0,
+                            cand.isUnknownSourcesSwitch);
                 } else {
                     if (allowGestureFallback) {
                         dispatchTapStroke(cand, false);
                     } else {
-                        handleOtaAutoConfirmAttemptFailed("D-Pad DPAD_CENTER reddedildi");
+                        handleOtaAutoConfirmAttemptFailed("D-Pad DPAD_CENTER reddedildi", sig);
                     }
                 }
             } catch (Exception e) {
@@ -1296,7 +1448,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 if (allowGestureFallback) {
                     dispatchTapStroke(cand, false);
                 } else {
-                    handleOtaAutoConfirmAttemptFailed("D-Pad hata: " + e.getMessage());
+                    handleOtaAutoConfirmAttemptFailed("D-Pad hata: " + e.getMessage(), sig);
                 }
             }
         }, 200L);
@@ -1306,6 +1458,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
         final Rect b = cand != null ? cand.gestureBounds : null;
         final String pkg = cand != null ? cand.pkg : "";
         final String label = cand != null ? cand.label : "";
+        final String sig = cand != null ? cand.screenSig : "";
+        final boolean isSwitch = cand != null && cand.isUnknownSourcesSwitch;
         int rawTx = b != null ? b.centerX() : 0;
         int rawTy = b != null ? b.centerY() : 0;
         int sw = getResources().getDisplayMetrics().widthPixels;
@@ -1317,7 +1471,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
             if (allowDpadFallback) {
                 performDpadConfirmViaCancelFocusGuard(cand, false);
             } else {
-                handleOtaAutoConfirmAttemptFailed("Konum dokunuşu desteklenmiyor (" + tx + "," + ty + ")");
+                handleOtaAutoConfirmAttemptFailed("Konum dokunuşu desteklenmiyor (" + tx + "," + ty + ")", sig);
             }
             return;
         }
@@ -1331,7 +1485,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
             boolean accepted = dispatchGesture(g, new GestureResultCallback() {
                 @Override
                 public void onCompleted(GestureDescription gestureDescription) {
-                    onOtaAutoConfirmSuccess("konum dokunuşu", pkg, label, tx, ty);
+                    onOtaActionDispatched("konum dokunuşu", pkg, label, tx, ty, isSwitch);
                 }
 
                 @Override
@@ -1342,7 +1496,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     if (allowDpadFallback) {
                         performDpadConfirmViaCancelFocusGuard(cand, false);
                     } else {
-                        handleOtaAutoConfirmAttemptFailed(msg);
+                        handleOtaAutoConfirmAttemptFailed(msg, sig);
                     }
                 }
             }, mainHandler);
@@ -1353,7 +1507,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 if (allowDpadFallback) {
                     performDpadConfirmViaCancelFocusGuard(cand, false);
                 } else {
-                    handleOtaAutoConfirmAttemptFailed(msg);
+                    handleOtaAutoConfirmAttemptFailed(msg, sig);
                 }
             }
         } catch (Exception e) {
@@ -1361,52 +1515,77 @@ public class GuardianAccessibilityService extends AccessibilityService {
             if (allowDpadFallback) {
                 performDpadConfirmViaCancelFocusGuard(cand, false);
             } else {
-                handleOtaAutoConfirmAttemptFailed("Dokunuş hatası: " + e.getMessage());
+                handleOtaAutoConfirmAttemptFailed("Dokunuş hatası: " + e.getMessage(), sig);
             }
         }
     }
 
-    private void onOtaAutoConfirmSuccess(String method, String pkg, String label, int tx, int ty) {
-        otaConsecutiveAutoFailCount = 0;
+    private void onOtaActionDispatched(String method, String pkg, String label, int tx, int ty, boolean isUnknownSourcesSwitch) {
         lastOtaClickDoneMs = System.currentTimeMillis();
-        String okMsg = "Oto-onay " + method + " tamamlandı [" + pkg + ": \"" + label + "\" @ " + tx + "," + ty + "]";
+        String okMsg = "Oto-onay " + method + " tamamlandı [" + pkg + ": \"" + label + "\""
+                + (tx > 0 ? " @ " + tx + "," + ty : "") + "]";
         setOtaDiagnostic(okMsg);
         android.util.Log.i("AilemGuvendeOTA", okMsg);
         GuardianState st = GuardianState.get(GuardianAccessibilityService.this);
-        st.setLastUpdateStatus("Güncelleme onayı 3 sn sonra otomatik verildi (" + method + ") — kuruluyor…");
-        st.addTamperLog("OTA_OTO_ONAY", "APK güncelleme onayı 3 sn sonra " + method + " ile onaylandı");
-        showOtaBannerInternal(
-                "✅ Güncelleme Otomatik Onaylandı",
-                "Yeni sürüm yükleniyor, lütfen bekleyin…",
-                0xFF10B981,
-                4000L
-        );
+        if (isUnknownSourcesSwitch) {
+            st.setLastUpdateStatus("Yükleme izni otomatik verildi — kurulum devam ediyor…");
+            st.addTamperLog("OTA_OTO_IZIN", "Bilinmeyen kaynak izni 3 sn sonunda otomatik açıldı (" + method + ")");
+            showOtaBannerInternal(
+                    "✅ Yükleme İzni Verildi",
+                    "Güncelleme penceresi hazırlanıyor…",
+                    0xFF10B981,
+                    3500L
+            );
+            mainHandler.postDelayed(() -> new Thread(() ->
+                    ApkUpdateManager.resumePendingUpdateIfPermitted(getApplicationContext())
+            ).start(), 1300L);
+        } else {
+            st.setLastUpdateStatus("Güncelleme onayı 3 sn sonra otomatik verildi (" + method + ") — kuruluyor…");
+            st.addTamperLog("OTA_OTO_ONAY", "APK güncelleme onayı 3 sn sonra " + method + " ile onaylandı");
+            showOtaBannerInternal(
+                    "✅ Güncelleme Otomatik Onaylandı",
+                    "Yeni sürüm yükleniyor, lütfen bekleyin…",
+                    0xFF10B981,
+                    4000L
+            );
+            if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+                mainHandler.postDelayed(GuardianAccessibilityService.this::startOtaWatchLoop, 2200L);
+            }
+        }
         Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
         upd.setPackage(getPackageName());
         sendBroadcast(upd);
-        if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
-            mainHandler.postDelayed(GuardianAccessibilityService.this::startOtaWatchLoop, 1800L);
-        }
     }
 
-    private void handleOtaAutoConfirmAttemptFailed(String reason) {
+    private void handleOtaAutoConfirmAttemptFailed(String reason, String screenSig) {
         otaConsecutiveAutoFailCount++;
         String msg = reason + " (deneme=" + otaConsecutiveAutoFailCount + ")";
         setOtaDiagnostic(msg);
         android.util.Log.w("AilemGuvendeOTA", msg);
-        if (otaConsecutiveAutoFailCount >= 2 || !ApkUpdateManager.isOwnInstallerWindowAllowed()) {
-            GuardianState st = GuardianState.get(GuardianAccessibilityService.this);
-            st.setLastUpdateStatus("Otomatik basılamadı — lütfen kumanda/dokunarak Güncelle'ye basın");
-            showOtaBannerInternal(
-                    "⚠️ Otomatik Onaylanamadı",
-                    "Lütfen kumanda veya ekrandan Güncelle butonuna basın",
-                    0xFFEF4444,
-                    6000L
-            );
-            android.util.Log.w("AilemGuvendeOTA", "Ardışık oto-onay hatası sınırına ulaşıldı — döngü durduruldu");
+        if (otaConsecutiveAutoFailCount >= 2 || otaSameScreenAttemptCount >= 2 || !ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+            if (screenSig != null && !screenSig.isEmpty()) {
+                otaBlockedScreenSig = screenSig;
+            }
+            handleOtaFrozenScreenBlocked(msg);
             return;
         }
-        mainHandler.postDelayed(GuardianAccessibilityService.this::startOtaWatchLoop, 1800L);
+        mainHandler.postDelayed(GuardianAccessibilityService.this::startOtaWatchLoop, 2000L);
+    }
+
+    private void handleOtaFrozenScreenBlocked(String reason) {
+        setOtaDiagnostic(reason + " — döngü durduruldu");
+        android.util.Log.w("AilemGuvendeOTA", reason + " — döngü durduruldu");
+        GuardianState st = GuardianState.get(GuardianAccessibilityService.this);
+        st.setLastUpdateStatus("Otomatik basılamadı — lütfen ekrandan veya kumandadan Güncelle'ye basın");
+        showOtaBannerInternal(
+                "⚠️ Otomatik Onaylanamadı",
+                "Lütfen ekrandan veya kumandadan Güncelle butonuna basın",
+                0xFFEF4444,
+                6000L
+        );
+        Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
+        upd.setPackage(getPackageName());
+        sendBroadcast(upd);
     }
 
     private void updateButtonBadgeForCandidate(OtaNodeCandidate cand, int secs) {
