@@ -38,6 +38,8 @@ public class MainActivity extends BridgeActivity {
     private GuardianState state;
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile String lastSyncedHealthSig = "";
     private ActivityResultLauncher<Intent> folderPickerLauncher;
     private ActivityResultLauncher<Intent> genericSettingsLauncher;
     private ActivityResultLauncher<String[]> permLauncher;
@@ -63,6 +65,23 @@ public class MainActivity extends BridgeActivity {
             }
         }
     };
+
+    private void schedulePermissionRefreshSweep() {
+        final Runnable pass = () -> {
+            evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+            if (state != null && state.isConfigured() && GuardianState.ROLE_TARGET.equals(state.getRole())) {
+                String sig = CommandProcessor.collectPermissionsHealth(MainActivity.this).toString();
+                if (!sig.equals(lastSyncedHealthSig)) {
+                    lastSyncedHealthSig = sig;
+                    GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                    if (svc != null) svc.pushStatusEverywhereAsync(false);
+                }
+            }
+        };
+        mainHandler.post(pass);
+        mainHandler.postDelayed(pass, 650L);
+        mainHandler.postDelayed(pass, 1600L);
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -96,11 +115,11 @@ public class MainActivity extends BridgeActivity {
 
         genericSettingsLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
-                result -> evalJs("window.onAilemStateChanged && window.onAilemStateChanged();"));
+                result -> schedulePermissionRefreshSweep());
 
         permLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestMultiplePermissions(),
-                result -> evalJs("window.onAilemStateChanged && window.onAilemStateChanged();"));
+                result -> schedulePermissionRefreshSweep());
 
         IntentFilter f = new IntentFilter();
         f.addAction(CommandProcessor.ACTION_LOCK_STATE_CHANGED);
@@ -122,12 +141,13 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        GuardianAdminReceiver.applyDeviceOwnerPolicies(this);
         GuardianForegroundService.ensureRunning(this);
         GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
         if (svc != null && svc.getLanManager() != null && !state.isConfigured()) {
             svc.getLanManager().discoverNow();
         }
-        evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+        schedulePermissionRefreshSweep();
     }
 
     @Override
@@ -382,6 +402,10 @@ public class MainActivity extends BridgeActivity {
                     GuardianForegroundService.ensureRunning(MainActivity.this);
                     svc = GuardianForegroundService.getActiveInstance();
                     if (svc != null) {
+                        if (svc.getTunnelClient() != null) {
+                            svc.getTunnelClient().restartStream();
+                            svc.getTunnelClient().pollOnceNow();
+                        }
                         svc.pushStatusEverywhereAsync(true);
                         if (svc.getLanManager() != null) svc.getLanManager().sendDiscoveryBurst(true);
                     }
@@ -428,7 +452,14 @@ public class MainActivity extends BridgeActivity {
                     GuardianAdminReceiver.applyDeviceOwnerPolicies(MainActivity.this);
                     GuardianForegroundService.ensureRunning(MainActivity.this);
                     GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
-                    if (svc != null) svc.pushStatusEverywhereAsync(true);
+                    if (svc != null) {
+                        if (svc.getTunnelClient() != null) {
+                            svc.getTunnelClient().restartStream();
+                            svc.getTunnelClient().pollOnceNow();
+                        }
+                        svc.pushStatusEverywhereAsync(true);
+                        if (svc.getLanManager() != null) svc.getLanManager().sendDiscoveryBurst(true);
+                    }
                 } else {
                     res.put("error", "Rol değiştirmek için Ana Şifre gereklidir.");
                 }
@@ -581,11 +612,18 @@ public class MainActivity extends BridgeActivity {
         public void probeManualLanIp(String ip) {
             if (ip == null || ip.trim().isEmpty()) return;
             pool.execute(() -> {
+                JSONObject res = new JSONObject();
                 GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
                 if (svc != null && svc.getLanManager() != null) {
-                    svc.getLanManager().probeHostHttp(ip.trim(), LanLinkManager.HTTP_PORT);
-                    svc.getLanManager().pollTargetsStatusNow();
+                    res = svc.getLanManager().probeAndSyncManualIp(ip);
+                } else {
+                    try {
+                        res.put("ok", false);
+                        res.put("error", "Ağ servisi henüz hazır değil.");
+                    } catch (Exception ignored) { }
                 }
+                evalJs("window.onAilemProbeResult && window.onAilemProbeResult(" + JSONObject.quote(res.toString()) + ");");
+                evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
             });
         }
 
@@ -601,8 +639,12 @@ public class MainActivity extends BridgeActivity {
                 state.setDeviceName(deviceName.trim());
             }
             GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
-            if (svc != null && svc.getFileChannel() != null) {
-                svc.getFileChannel().startWatching();
+            if (svc != null) {
+                if (svc.getFileChannel() != null) svc.getFileChannel().startWatching();
+                if (svc.getTunnelClient() != null) {
+                    svc.getTunnelClient().restartStream();
+                    svc.getTunnelClient().pollOnceNow();
+                }
             }
             evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
         }
@@ -687,6 +729,14 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void openAppDetailsSettings() {
+            runOnUiThread(() -> launchSettingsSafely(
+                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())),
+                    new Intent(Settings.ACTION_SETTINGS),
+                    "Uygulama Bilgisi"));
+        }
+
+        @JavascriptInterface
         public void requestDeviceAdmin() {
             runOnUiThread(() -> {
                 ComponentName admin = new ComponentName(MainActivity.this, GuardianAdminReceiver.class);
@@ -702,7 +752,7 @@ public class MainActivity extends BridgeActivity {
         public void openAccessibilitySettings() {
             runOnUiThread(() -> launchSettingsSafely(
                     new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-                    new Intent(Settings.ACTION_SETTINGS),
+                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())),
                     "Erişilebilirlik"));
         }
 
@@ -721,8 +771,8 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void requestUsageStatsPermission() {
             runOnUiThread(() -> launchSettingsSafely(
+                    new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:" + getPackageName())),
                     new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
-                    new Intent(Settings.ACTION_SECURITY_SETTINGS),
                     "Kullanım İstatistikleri"));
         }
 
@@ -732,10 +782,18 @@ public class MainActivity extends BridgeActivity {
                 if (Build.VERSION.SDK_INT >= 23) {
                     PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                     if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                        Intent primary = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        int tries = getPreferences(MODE_PRIVATE).getInt("bat_tries", 0);
+                        getPreferences(MODE_PRIVATE).edit().putInt("bat_tries", tries + 1).apply();
+                        Intent req = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                                 Uri.parse("package:" + getPackageName()));
-                        Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
-                        launchSettingsSafely(primary, fallback, "Pil Optimizasyonu");
+                        Intent list = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                        Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()));
+                        if (tries % 2 == 1) {
+                            launchSettingsSafely(list, details, "Pil Optimizasyonu");
+                        } else {
+                            launchSettingsSafely(req, list, "Pil Optimizasyonu");
+                        }
                     }
                 }
             });
@@ -750,10 +808,16 @@ public class MainActivity extends BridgeActivity {
                     Intent fallback = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
                     launchSettingsSafely(primary, fallback, "Tüm Dosyalara Erişim");
                 } else if (Build.VERSION.SDK_INT < 30) {
-                    permLauncher.launch(new String[]{
-                            Manifest.permission.READ_EXTERNAL_STORAGE,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    });
+                    boolean asked = getPreferences(MODE_PRIVATE).getBoolean("asked_storage", false);
+                    if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                        openAppDetailsSettings();
+                    } else {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("asked_storage", true).apply();
+                        permLauncher.launch(new String[]{
+                                Manifest.permission.READ_EXTERNAL_STORAGE,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        });
+                    }
                 }
             });
         }
@@ -764,7 +828,9 @@ public class MainActivity extends BridgeActivity {
                 if (Build.VERSION.SDK_INT >= 26) {
                     Intent primary = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:" + getPackageName()));
-                    launchSettingsSafely(primary, new Intent(Settings.ACTION_SECURITY_SETTINGS), "APK Yükleme İzni");
+                    Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName()));
+                    launchSettingsSafely(primary, fallback, "APK Yükleme İzni");
                 }
             });
         }
@@ -775,7 +841,16 @@ public class MainActivity extends BridgeActivity {
                 if (Build.VERSION.SDK_INT >= 33) {
                     if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
                             != PackageManager.PERMISSION_GRANTED) {
-                        permLauncher.launch(new String[]{Manifest.permission.POST_NOTIFICATIONS});
+                        boolean asked = getPreferences(MODE_PRIVATE).getBoolean("asked_notif", false);
+                        if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+                            String msg = "Bildirimleri açmak için Uygulama Bilgileri → Bildirimler sayfasına gidin.";
+                            android.widget.Toast.makeText(MainActivity.this, msg, android.widget.Toast.LENGTH_LONG).show();
+                            evalJs("window.onAilemSettingsError && window.onAilemSettingsError(" + JSONObject.quote(msg) + ");");
+                            openAppDetailsSettings();
+                        } else {
+                            getPreferences(MODE_PRIVATE).edit().putBoolean("asked_notif", true).apply();
+                            permLauncher.launch(new String[]{Manifest.permission.POST_NOTIFICATIONS});
+                        }
                     }
                 }
             });

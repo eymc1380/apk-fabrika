@@ -55,6 +55,13 @@ public class EncryptedTunnelClient {
         }
     }
 
+    public void restartStream() {
+        HttpURLConnection c = activeSseConn;
+        if (c != null) {
+            try { c.disconnect(); } catch (Exception ignored) { }
+        }
+    }
+
     public String getCommandTopic() {
         String p = state.getTopicPrefix();
         return p.isEmpty() ? "" : (p + "-cmd");
@@ -188,6 +195,9 @@ public class EncryptedTunnelClient {
                         }
                     }
                 } else {
+                    if (code >= 400 && !since.isEmpty()) {
+                        state.setLastTunnelMsgId("");
+                    }
                     Thread.sleep(6000);
                 }
             } catch (Exception e) {
@@ -212,7 +222,8 @@ public class EncryptedTunnelClient {
             c.setConnectTimeout(10000);
             c.setReadTimeout(12000);
             c.setRequestProperty("User-Agent", "AilemGuvende/1.0");
-            if (c.getResponseCode() == 200) {
+            int code = c.getResponseCode();
+            if (code == 200) {
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = br.readLine()) != null) {
@@ -221,6 +232,8 @@ public class EncryptedTunnelClient {
                         }
                     }
                 }
+            } else if (code >= 400 && expectingCommand && !since.isEmpty()) {
+                state.setLastTunnelMsgId("");
             }
         } catch (Exception ignored) {
         } finally {

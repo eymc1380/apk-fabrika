@@ -178,6 +178,7 @@ public class GuardianForegroundService extends Service {
             public JSONObject onCommandFromLan(String rawEnvelopeJson, String peerIp) {
                 JSONObject res = processor.applySignedCommand(rawEnvelopeJson, "Wi-Fi LAN (" + peerIp + ")", true);
                 if (res.optBoolean("ok", false)) {
+                    state.setLastMasterEndpoint(peerIp, LanLinkManager.HTTP_PORT);
                     boolean wantApps = "REQUEST_STATUS".equals(res.optString("cmd"));
                     pushStatusEverywhereAsync(wantApps);
                 }
@@ -217,6 +218,7 @@ public class GuardianForegroundService extends Service {
                 if (ok) {
                     GuardianAdminReceiver.applyDeviceOwnerPolicies(GuardianForegroundService.this);
                     fileChannel.startWatching();
+                    tunnel.restartStream();
                     tunnel.pollOnceNow();
                     pushStatusEverywhereAsync(true);
                     updateOngoingNotification();
@@ -572,17 +574,22 @@ public class GuardianForegroundService extends Service {
     }
 
     private void registerLocalReceivers() {
-        IntentFilter f = new IntentFilter();
-        f.addAction(CommandProcessor.ACTION_LOCK_STATE_CHANGED);
-        f.addAction(CommandProcessor.ACTION_STATUS_UPDATED);
-        f.addAction(CommandProcessor.ACTION_TRIGGER_OTA_NOW);
-        f.addAction(Intent.ACTION_SCREEN_ON);
-        f.addAction(Intent.ACTION_SCREEN_OFF);
-        f.addAction(Intent.ACTION_USER_PRESENT);
+        IntentFilter appFilter = new IntentFilter();
+        appFilter.addAction(CommandProcessor.ACTION_LOCK_STATE_CHANGED);
+        appFilter.addAction(CommandProcessor.ACTION_STATUS_UPDATED);
+        appFilter.addAction(CommandProcessor.ACTION_TRIGGER_OTA_NOW);
+
+        IntentFilter sysFilter = new IntentFilter();
+        sysFilter.addAction(Intent.ACTION_SCREEN_ON);
+        sysFilter.addAction(Intent.ACTION_SCREEN_OFF);
+        sysFilter.addAction(Intent.ACTION_USER_PRESENT);
+
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(localReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(localReceiver, appFilter, Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(localReceiver, sysFilter, Context.RECEIVER_EXPORTED);
         } else {
-            registerReceiver(localReceiver, f);
+            registerReceiver(localReceiver, appFilter);
+            registerReceiver(localReceiver, sysFilter);
         }
     }
 
@@ -599,10 +606,7 @@ public class GuardianForegroundService extends Service {
     private void startForegroundCompat() {
         Notification n = buildNotification();
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, n,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } else if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
             startForeground(NOTIF_ID, n);
         }

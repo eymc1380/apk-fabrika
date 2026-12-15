@@ -238,6 +238,10 @@ public class GuardianState {
             if (deviceName != null && !deviceName.trim().isEmpty()) {
                 ed.putString("deviceName", deviceName.trim());
             }
+            ed.remove("appliedCmdIds");
+            ed.remove("lastAppliedSeq");
+            ed.remove("lastTunnelMsgId");
+            ed.remove("lastFileSourceHash");
             ed.apply();
 
             if (ROLE_MASTER.equals(role)) {
@@ -309,6 +313,10 @@ public class GuardianState {
             if (deviceName != null && !deviceName.trim().isEmpty()) {
                 ed.putString("deviceName", deviceName.trim());
             }
+            ed.remove("appliedCmdIds");
+            ed.remove("lastAppliedSeq");
+            ed.remove("lastTunnelMsgId");
+            ed.remove("lastFileSourceHash");
             ed.apply();
 
             masterUnlockedUntilMs = 0L;
@@ -400,7 +408,12 @@ public class GuardianState {
         synchronized (LOCK) {
             if (!verifyMasterPassword(password)) return false;
             String norm = ROLE_MASTER.equals(targetRole) ? ROLE_MASTER : ROLE_TARGET;
-            prefs.edit().putString("role", norm).apply();
+            prefs.edit()
+                    .putString("role", norm)
+                    .remove("appliedCmdIds")
+                    .remove("lastAppliedSeq")
+                    .remove("lastTunnelMsgId")
+                    .apply();
             if (ROLE_MASTER.equals(norm)) {
                 masterUnlockedUntilMs = System.currentTimeMillis() + 15L * 60L * 1000L;
             } else {
@@ -1044,6 +1057,9 @@ public class GuardianState {
                     if (statusJson.optString("localIp", "").isEmpty() && !prev.optString("localIp", "").isEmpty()) {
                         statusJson.put("localIp", prev.optString("localIp", ""));
                     }
+                    if (statusJson.optInt("httpPort", 0) <= 0 && prev.optInt("httpPort", 0) > 0) {
+                        statusJson.put("httpPort", prev.optInt("httpPort", LanLinkManager.HTTP_PORT));
+                    }
                 }
                 statusJson.put("lastSeenAt", System.currentTimeMillis());
                 if (channel != null && !channel.isEmpty()) statusJson.put("lastChannel", channel);
@@ -1132,6 +1148,22 @@ public class GuardianState {
 
     public String getLastTunnelMsgId() {
         return prefs.getString("lastTunnelMsgId", "");
+    }
+
+    public void setLastMasterEndpoint(String ip, int port) {
+        if (ip == null || ip.trim().isEmpty()) return;
+        prefs.edit()
+                .putString("lastMasterIp", ip.trim())
+                .putInt("lastMasterPort", port > 0 ? port : LanLinkManager.HTTP_PORT)
+                .apply();
+    }
+
+    public String getLastMasterIp() {
+        return prefs.getString("lastMasterIp", "");
+    }
+
+    public int getLastMasterPort() {
+        return prefs.getInt("lastMasterPort", LanLinkManager.HTTP_PORT);
     }
 
     private static int parseHhmmMinutes(String hhmm) {

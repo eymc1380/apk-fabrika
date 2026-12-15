@@ -22,6 +22,12 @@ public class GuardianAdminReceiver extends DeviceAdminReceiver {
         st.addTamperLog("YONETICI_AKTIF", "Cihaz Yöneticisi yetkisi etkinleştirildi");
         applyDeviceOwnerPolicies(context);
         GuardianForegroundService.ensureRunning(context);
+        Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
+        upd.setPackage(context.getPackageName());
+        context.sendBroadcast(upd);
+        Intent ui = new Intent("com.erhan.ailemguvende.ACTION_UI_REFRESH");
+        ui.setPackage(context.getPackageName());
+        context.sendBroadcast(ui);
     }
 
     @Override

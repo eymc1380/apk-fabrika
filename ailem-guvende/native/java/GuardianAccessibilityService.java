@@ -17,6 +17,12 @@ import java.util.Set;
  *    geri atıp Yönetici Koruma Perdesi (MODE_TAMPER_GATE) çıkarır.
  */
 public class GuardianAccessibilityService extends AccessibilityService {
+    private static volatile boolean serviceConnected = false;
+
+    public static boolean isServiceConnected() {
+        return serviceConnected;
+    }
+
     private long lastEnforceMs = 0L;
     private String lastPkg = "";
     private Set<String> cachedLaunchers;
@@ -24,8 +30,15 @@ public class GuardianAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        serviceConnected = true;
         GuardianState.get(this).addTamperLog("ERISILEBILIRLIK", "Erişilebilirlik koruma servisi bağlandı");
         GuardianForegroundService.ensureRunning(this);
+        Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
+        upd.setPackage(getPackageName());
+        sendBroadcast(upd);
+        Intent ui = new Intent("com.erhan.ailemguvende.ACTION_UI_REFRESH");
+        ui.setPackage(getPackageName());
+        sendBroadcast(ui);
     }
 
     @Override
@@ -88,6 +101,21 @@ public class GuardianAccessibilityService extends AccessibilityService {
     @Override
     public void onInterrupt() { }
 
+    @Override
+    public boolean onUnbind(Intent intent) {
+        serviceConnected = false;
+        Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
+        upd.setPackage(getPackageName());
+        sendBroadcast(upd);
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        serviceConnected = false;
+        super.onDestroy();
+    }
+
     private boolean throttleAction(long minMs) {
         long now = System.currentTimeMillis();
         if (now - lastEnforceMs < minMs) return false;
@@ -128,11 +156,12 @@ public class GuardianAccessibilityService extends AccessibilityService {
             }
         }
 
-        // Cihaz Yöneticisi ekranları
-        if (c.contains("deviceadmin")
+        // Cihaz Yöneticisi ekranları (henüz aktif değilse etkinleştirmeye izin ver; aktifse kapatmayı engelle)
+        if ((c.contains("deviceadmin")
                 || text.contains("cihaz yönetici")
                 || text.contains("cihaz yönetim")
-                || text.contains("device admin")) {
+                || text.contains("device admin"))
+                && GuardianAdminReceiver.isAdminActive(this)) {
             return true;
         }
 

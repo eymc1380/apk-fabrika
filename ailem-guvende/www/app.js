@@ -275,6 +275,12 @@
       list.appendChild(div);
     });
 
+    const helpBox = $('targetRestrictedSettingsHelp');
+    if (helpBox) {
+      const allMainOk = !!(h.accessibility && h.overlay && (h.batteryExempt || h.hasBattery === false));
+      helpBox.classList.toggle('hidden', allMainOk);
+    }
+
     const conn = state.connectionConfig || {};
     $('targetCmdPath').textContent = conn.localCommandPath || '-';
     $('targetLocalIp').textContent = conn.localIp || 'Wi-Fi bağlı değil';
@@ -340,11 +346,12 @@
     const targets = state.pairedTargets || [];
     const sel = $('masterTargetSelect');
     const prevVal = selectedTargetId;
-    sel.innerHTML = '<option value="ALL">Tüm Eşleşen Hedef Cihazlar</option>';
+    sel.innerHTML = `<option value="ALL">Tüm Eşleşen Hedef Cihazlar (${targets.length})</option>`;
     targets.forEach((t) => {
       const opt = document.createElement('option');
       opt.value = t.deviceId;
-      opt.textContent = `${t.deviceName || t.model || 'Hedef'} (${t.isDeviceOwner ? 'Owner' : (t.isAdminActive ? 'Admin' : 'Eksik')})`;
+      const ipTag = t.localIp ? ` • ${t.localIp}` : '';
+      opt.textContent = `${t.deviceName || t.model || 'Hedef'}${ipTag} (${t.isDeviceOwner ? 'Owner' : (t.isAdminActive ? 'Admin' : 'Eksik')})`;
       sel.appendChild(opt);
     });
     if ([...sel.options].some((o) => o.value === prevVal)) {
@@ -373,12 +380,27 @@
       const lockTxt = currentTarget.screenLocked
         ? `KİLİTLİ (${formatDuration(currentTarget.lockRemainingSec)})`
         : (currentTarget.inSleepSchedule ? 'Uyku Kilidi' : 'Açık');
-      statusGrid.innerHTML = `
-        <div class="stat-box"><small>Kilit Durumu</small><strong style="color:${currentTarget.screenLocked ? '#f87171' : '#34d399'}">${esc(lockTxt)}</strong></div>
+      const allBanner = (selectedTargetId === 'ALL' && targets.length > 1)
+        ? `<div class="stat-box" style="grid-column:span 2">
+             <small>Önizlenen Hedef (${targets.length} cihaz bağlı — tümüne komut gider, tek cihaz seçebilirsiniz)</small>
+             <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+               ${targets.map((t) => `<button type="button" class="btn ${t.deviceId === currentTarget.deviceId ? 'btn-secondary' : 'btn-ghost'} btn-sm act-pick-tgt" data-tid="${esc(t.deviceId)}">${esc(t.deviceName || 'Hedef')} (${esc(t.localIp || 'İnternet')})</button>`).join('')}
+             </div>
+           </div>`
+        : '';
+      statusGrid.innerHTML = allBanner + `
+        <div class="stat-box"><small>Kilit Durumu (${esc(currentTarget.deviceName || 'Hedef')})</small><strong style="color:${currentTarget.screenLocked ? '#f87171' : '#34d399'}">${esc(lockTxt)}</strong></div>
         <div class="stat-box"><small>Koruma Sağlığı</small><strong>%${h.score || 0} • ${currentTarget.isDeviceOwner ? 'Device Owner' : (currentTarget.isAdminActive ? 'Device Admin' : 'Admin Yok')}</strong></div>
         <div class="stat-box"><small>Pil &amp; Sürüm</small><strong>${h.hasBattery === false ? 'Fişli TV' : `%${currentTarget.batteryPct ?? '?'} ${currentTarget.isCharging ? '⚡' : ''}`} • v${esc(currentTarget.versionName || '1.0')}</strong></div>
-        <div class="stat-box"><small>Son Bağlantı</small><strong>${esc(currentTarget.lastChannel || '-')} (${timeAgo(currentTarget.lastSeenAt)})</strong></div>
+        <div class="stat-box"><small>Son Bağlantı &amp; IP</small><strong>${esc(currentTarget.lastChannel || '-')}${currentTarget.localIp ? ' • ' + esc(currentTarget.localIp) : ''} (${timeAgo(currentTarget.lastSeenAt)})</strong></div>
       `;
+      statusGrid.querySelectorAll('.act-pick-tgt').forEach((btn) => {
+        btn.onclick = () => {
+          selectedTargetId = btn.dataset.tid;
+          delete $('adbTargetIp').dataset.dirty;
+          renderMaster();
+        };
+      });
       const missing = [];
       if (!h.deviceAdmin && !h.deviceOwner) missing.push('Cihaz Yöneticisi');
       if (!h.accessibility) missing.push('Erişilebilirlik');
@@ -390,9 +412,7 @@
         missingBar.classList.add('hidden');
       }
       if (!$('adbTargetIp').dataset.dirty) {
-        const lanMatch = (state.lanPeers || []).find((p) =>
-          (p.deviceId && p.deviceId === currentTarget.deviceId) || p.role === 'target'
-        );
+        const lanMatch = (state.lanPeers || []).find((p) => p.deviceId && p.deviceId === currentTarget.deviceId);
         const autoIp = currentTarget.localIp || (lanMatch && lanMatch.ip) || '';
         if (autoIp) $('adbTargetIp').value = autoIp;
       }
@@ -548,16 +568,61 @@
     }
 
     const peers = state.lanPeers || [];
+    const pairedSet = new Set((state.pairedTargets || []).map((t) => t.deviceId));
+    const myFam = (state.familyId || '').trim().toUpperCase();
     const box = $('lanPeersList');
     box.innerHTML = '';
     if (peers.length === 0) {
       box.innerHTML = '<div class="muted small">Aynı Wi-Fi ağında cihaz henüz keşfedilmedi. (Yerel IP: ' + esc(conn.localIp || '-') + ')</div>';
     } else {
       peers.forEach((p) => {
+        const sameFam = myFam && (p.familyId || '').trim().toUpperCase() === myFam;
+        const isPaired = pairedSet.has(p.deviceId);
+        let statusTag = '<span class="pill pill-warn">Farklı Aile</span>';
+        let hintTxt = 'Eşleşmek için bu cihazdaki Eşleştirme Kodu ile Hedef Cihaz kurulumu yapın.';
+        if (isPaired) {
+          statusTag = '<span class="pill pill-ok">Eşleşmiş Hedef</span>';
+          hintTxt = 'Komutlar ve durum senkronizasyonu aktif.';
+        } else if (p.role === 'target' && sameFam) {
+          statusTag = '<span class="pill pill-sky">Aynı Aile • Hazır</span>';
+          hintTxt = 'Durum çekmek için "Durum Çek" düğmesine basın.';
+        } else if (p.role === 'unconfigured') {
+          statusTag = '<span class="pill pill-warn">Kurulum Bekliyor</span>';
+          hintTxt = 'O cihazda Ailem Güvende içinde "Ana Cihaza Bağlan"a dokunun.';
+        } else if (p.role === 'master') {
+          statusTag = '<span class="pill pill-danger">İkinci Ana Cihaz!</span>';
+          hintTxt = 'İki yönetici çalışmaz; o cihazı Hedef Cihaz moduna geçirin.';
+        }
+
         const div = document.createElement('div');
         div.className = 'log-item';
-        div.innerHTML = `<div class="log-top"><span>${esc(p.deviceName)} (${esc(p.role)})</span><span>${esc(p.ip)}:${p.httpPort}</span></div>
-          <div class="muted">Model: ${esc(p.model)} • Aile: ${esc(p.familyId || '-')} • v${esc(p.versionName)}</div>`;
+        div.innerHTML = `
+          <div class="log-top">
+            <span><strong>${esc(p.deviceName)}</strong> (${esc(p.role)})</span>
+            ${statusTag}
+          </div>
+          <div class="muted small">${esc(p.ip)}:${p.httpPort || 48922} • Model: ${esc(p.model)} • Aile: ${esc(p.familyId || '-')} • v${esc(p.versionName)}</div>
+          <div class="muted small" style="margin-top:4px">${esc(hintTxt)}</div>
+          <div class="btn-row" style="margin-top:6px">
+            ${isPaired ? '<button type="button" class="btn btn-primary btn-sm act-select-peer">🎯 Seç &amp; Yönet</button>' : ''}
+            <button type="button" class="btn btn-ghost btn-sm act-probe-peer">🔄 Durum Çek / Duyur</button>
+          </div>`;
+        const selBtn = div.querySelector('.act-select-peer');
+        if (selBtn) {
+          selBtn.onclick = () => {
+            selectedTargetId = p.deviceId;
+            delete $('adbTargetIp').dataset.dirty;
+            activeTab = 'lock';
+            document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'lock'));
+            document.querySelectorAll('.tab-panel').forEach((pan) => pan.classList.add('hidden'));
+            $('tab-lock').classList.remove('hidden');
+            renderMaster();
+          };
+        }
+        div.querySelector('.act-probe-peer').onclick = () => {
+          N.probeManualLanIp(p.ip + ':' + (p.httpPort || 48922));
+          showToast(p.ip + ' taranıyor ve eşleştirme yenileniyor…');
+        };
         box.appendChild(div);
       });
     }
@@ -710,6 +775,12 @@
 
     $('btnTargetPickFolder').onclick = () => N.pickSafCommandFolder();
     $('btnTargetAllFiles').onclick = () => N.requestAllFilesPermission();
+    $('btnOpenAppDetails').onclick = () => N.openAppDetailsSettings();
+    $('btnRecheckTargetPerms').onclick = () => {
+      if (N) N.refreshTargetsNow();
+      loadState();
+      showToast('Yetkiler ve bağlantı yenilendi');
+    };
 
     $('btnTargetToMaster').onclick = () => {
       if (getLanMasters().length > 0) {
@@ -725,6 +796,7 @@
     // Ana cihaz üst & sekmeler
     $('masterTargetSelect').onchange = () => {
       selectedTargetId = $('masterTargetSelect').value;
+      delete $('adbTargetIp').dataset.dirty;
       renderMaster();
     };
 
@@ -832,6 +904,11 @@
     $('btnProbeLanIp').onclick = () => {
       const ip = $('manualLanIpInput').value.trim();
       if (!ip) return showToast('IP adresi yazın');
+      const box = $('probeResultBox');
+      if (box) {
+        box.className = 'alert alert-info';
+        box.textContent = `${ip} adresine bağlanılıyor ve eşleştirme kontrol ediliyor…`;
+      }
       N.probeManualLanIp(ip);
       showToast(ip + ' taranıyor…');
     };
@@ -933,6 +1010,19 @@
   window.onAilemPairingResult = (ok, message) => {
     showToast(message || (ok ? 'Eşleşme tamamlandı!' : 'Eşleşme başarısız'));
     loadState();
+  };
+  window.onAilemProbeResult = (jsonStr) => {
+    try {
+      const r = JSON.parse(jsonStr);
+      const box = $('probeResultBox');
+      const txt = r.ok ? (r.message || 'Cihaz tarandı') : (r.error || 'Tarama başarısız');
+      if (box) {
+        box.className = 'alert ' + (r.matched ? 'alert-ok' : 'alert-warn');
+        box.textContent = txt;
+      }
+      showToast(txt);
+      loadState();
+    } catch (e) { }
   };
   window.onAilemAdbProvisionResult = (jsonStr) => {
     $('btnProvisionAdb').disabled = false;

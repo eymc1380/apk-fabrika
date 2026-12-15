@@ -212,9 +212,15 @@ public class LanLinkManager {
         if (!state.isLanEnabled() || signedEnvelope == null) return false;
         String targetId = signedEnvelope.optString("targetDeviceId", "ALL");
         boolean sent = false;
+        java.util.Set<String> triedIds = new java.util.HashSet<>();
+        java.util.Set<String> triedEndpoints = new java.util.HashSet<>();
+
         for (PeerInfo p : getMatchingFamilyPeers()) {
             if (!"ALL".equalsIgnoreCase(targetId) && !targetId.equals(p.deviceId)) continue;
             if (GuardianState.ROLE_TARGET.equals(p.role) || "ALL".equalsIgnoreCase(targetId)) {
+                triedIds.add(p.deviceId);
+                String ep = p.ip + ":" + p.httpPort;
+                triedEndpoints.add(ep);
                 JSONObject resp = postJson(p.ip, p.httpPort, "/api/command", signedEnvelope.toString());
                 if (resp != null && resp.optBoolean("ok", false)) {
                     sent = true;
@@ -225,41 +231,171 @@ public class LanLinkManager {
                 }
             }
         }
+
+        // peers önbelleği süresi dolmuşsa veya UDP engelliyse kayıtlı hedef IP'lere doğrudan gönder
+        JSONArray savedTargets = state.getPairedTargetsList();
+        for (int i = 0; i < savedTargets.length(); i++) {
+            JSONObject t = savedTargets.optJSONObject(i);
+            if (t == null) continue;
+            String tid = t.optString("deviceId", "");
+            if (tid.isEmpty() || triedIds.contains(tid)) continue;
+            if (!"ALL".equalsIgnoreCase(targetId) && !targetId.equals(tid)) continue;
+            String tip = t.optString("localIp", "");
+            int tport = t.optInt("httpPort", HTTP_PORT);
+            if (tport <= 0) tport = HTTP_PORT;
+            String ep = tip + ":" + tport;
+            if (tip.isEmpty() || triedEndpoints.contains(ep)) continue;
+            triedIds.add(tid);
+            triedEndpoints.add(ep);
+            JSONObject resp = postJson(tip, tport, "/api/command", signedEnvelope.toString());
+            if (resp != null && resp.optBoolean("ok", false)) {
+                sent = true;
+                JSONObject st = resp.optJSONObject("status");
+                if (st != null && callback != null) {
+                    callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
+                }
+                probeHostHttp(tip, tport);
+            }
+        }
         return sent;
     }
 
     public void pushStatusToLanMasters(JSONObject statusJson) {
         if (!state.isLanEnabled() || statusJson == null) return;
         pool.execute(() -> {
+            java.util.Set<String> tried = new java.util.HashSet<>();
             for (PeerInfo p : getMatchingFamilyPeers()) {
                 if (GuardianState.ROLE_MASTER.equals(p.role)) {
+                    tried.add(p.ip + ":" + p.httpPort);
                     postJson(p.ip, p.httpPort, "/api/status", statusJson.toString());
                 }
+            }
+            String mIp = state.getLastMasterIp();
+            int mPort = state.getLastMasterPort();
+            String ep = mIp + ":" + mPort;
+            if (!mIp.isEmpty() && !tried.contains(ep)) {
+                postJson(mIp, mPort, "/api/status", statusJson.toString());
             }
         });
     }
 
     public void pollTargetsStatusNow() {
         pool.execute(() -> {
+            java.util.Set<String> triedIds = new java.util.HashSet<>();
+            java.util.Set<String> triedEndpoints = new java.util.HashSet<>();
             for (PeerInfo p : getMatchingFamilyPeers()) {
                 if (GuardianState.ROLE_TARGET.equals(p.role)) {
+                    triedIds.add(p.deviceId);
+                    triedEndpoints.add(p.ip + ":" + p.httpPort);
                     JSONObject st = getJson(p.ip, p.httpPort, "/api/status");
                     if (st != null && callback != null) {
                         callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
                     }
                 }
             }
+            JSONArray saved = state.getPairedTargetsList();
+            for (int i = 0; i < saved.length(); i++) {
+                JSONObject t = saved.optJSONObject(i);
+                if (t == null) continue;
+                String tid = t.optString("deviceId", "");
+                String tip = t.optString("localIp", "");
+                int tport = t.optInt("httpPort", HTTP_PORT);
+                if (tport <= 0) tport = HTTP_PORT;
+                String ep = tip + ":" + tport;
+                if (tid.isEmpty() || tip.isEmpty() || triedIds.contains(tid) || triedEndpoints.contains(ep)) continue;
+                triedIds.add(tid);
+                triedEndpoints.add(ep);
+                JSONObject st = getJson(tip, tport, "/api/status");
+                if (st != null && callback != null) {
+                    callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
+                    probeHostHttp(tip, tport);
+                }
+            }
         });
     }
 
     public JSONObject probeHostHttp(String ip, int port) {
-        JSONObject info = getJsonFast(ip, port, "/api/info", 450, 900);
+        JSONObject info = getJsonFast(ip, port, "/api/info", 550, 1200);
         if (info != null && "ailemguvende".equals(info.optString("app"))) {
             boolean ch = recordPeerFromJson(info, ip);
+            if (GuardianState.ROLE_MASTER.equals(state.getRole())) {
+                postJson(ip, port, "/api/master-announce", getDeviceInfoJson().toString());
+            }
             if (ch && callback != null) callback.onPeersChanged(getPeersJson());
             return info;
         }
         return null;
+    }
+
+    public JSONObject probeAndSyncManualIp(String rawHost) {
+        JSONObject res = new JSONObject();
+        try {
+            String clean = rawHost == null ? "" : rawHost.trim();
+            String ip = clean;
+            int port = HTTP_PORT;
+            int col = clean.lastIndexOf(':');
+            if (col > 0 && col < clean.length() - 1) {
+                ip = clean.substring(0, col).trim();
+                try { port = Integer.parseInt(clean.substring(col + 1).trim()); } catch (Exception ignored) { }
+            }
+            if (ip.isEmpty()) {
+                res.put("ok", false);
+                res.put("error", "Geçerli bir IP adresi yazın.");
+                return res;
+            }
+            JSONObject info = getJsonFast(ip, port, "/api/info", 2500, 3500);
+            if (info == null || !"ailemguvende".equals(info.optString("app"))) {
+                res.put("ok", false);
+                res.put("error", ip + ":" + port + " adresinde Ailem Güvende'ye ulaşılamadı. Cihazın aynı Wi-Fi ağında olduğundan ve uygulamanın en az bir kez açıldığından emin olun.");
+                return res;
+            }
+
+            boolean changed = recordPeerFromJson(info, ip);
+            if (GuardianState.ROLE_MASTER.equals(state.getRole())) {
+                postJson(ip, port, "/api/master-announce", getDeviceInfoJson().toString());
+            }
+            if (changed && callback != null) callback.onPeersChanged(getPeersJson());
+
+            String peerName = info.optString("deviceName", ip);
+            String peerRole = info.optString("role", "");
+            String peerFamHash = info.optString("familyHash", "");
+            String peerFam = info.optString("familyId", "");
+            String myFamHash = myFamilyHash();
+
+            res.put("ok", true);
+            res.put("deviceName", peerName);
+            res.put("role", peerRole);
+            res.put("ip", ip);
+            res.put("httpPort", info.optInt("httpPort", port));
+
+            if (GuardianState.ROLE_TARGET.equals(peerRole) && !myFamHash.isEmpty() && myFamHash.equals(peerFamHash)) {
+                JSONObject st = getJsonFast(ip, info.optInt("httpPort", port), "/api/status", 2500, 5000);
+                if (st != null && callback != null) {
+                    callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
+                    res.put("matched", true);
+                    res.put("message", peerName + " (" + ip + ") başarıyla eklendi ve durumu çekildi.");
+                    return res;
+                }
+                res.put("matched", true);
+                res.put("message", peerName + " bulundu ancak durum cevabı okunamadı; tekrar deneyin.");
+                return res;
+            }
+
+            res.put("matched", false);
+            if (GuardianState.ROLE_UNCONFIGURED.equals(peerRole)) {
+                res.put("reason", "unconfigured");
+                res.put("message", peerName + " (" + ip + ") bulundu ama henüz kurulumu yapılmamış. Ana Cihaz bilgisi cihaza gönderildi; şimdi o cihazda 'Ana Cihaza Bağlan ve Onay İste'ye basın.");
+            } else if (GuardianState.ROLE_MASTER.equals(peerRole)) {
+                res.put("reason", "duplicate_master");
+                res.put("message", peerName + " (" + ip + ") yanlışlıkla 'Ana Cihaz' modunda kurulmuş! İki yönetici çalışmaz; o cihazda 'Hedef Cihaz Moduna Geç' veya 'Feragat Et' butonunu kullanın.");
+            } else {
+                res.put("reason", "family_mismatch");
+                res.put("message", peerName + " (" + ip + ") farklı bir Aile Kodunda (" + (peerFam.isEmpty() ? "-" : peerFam) + "). Eşitlemek için bu cihazdaki Eşleştirme Kodu ile yeniden Hedef Cihaz olarak bağlayın.");
+            }
+        } catch (Exception e) {
+            try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+        }
+        return res;
     }
 
     public void scanLocalSubnetAsync() {
@@ -436,6 +572,9 @@ public class LanLinkManager {
                     String plain = GuardianCrypto.decryptAesGcm(encBundle, aesKey);
                     JSONObject bundle = new JSONObject(plain);
                     boolean applied = state.applyPairedTargetBundle(bundle, deviceName);
+                    if (applied) {
+                        state.setLastMasterEndpoint(sess.masterIp, sess.masterPort);
+                    }
                     sess.active = false;
                     sess.status = applied ? "approved" : "error";
                     sess.message = applied ? "Ana cihaz onayladı! Hedef Cihaz kuruldu." : "Anahtar paketi uygulanamadı.";
@@ -613,6 +752,21 @@ public class LanLinkManager {
                 JSONObject st = new JSONObject(new String(body, StandardCharsets.UTF_8));
                 if (st.optString("familyId", "").equalsIgnoreCase(state.getFamilyId()) && callback != null) {
                     callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
+                }
+                sendJson(out, 200, "{\"ok\":true}");
+            } else if ("POST".equals(method) && "/api/master-announce".equals(path)) {
+                byte[] body = readFixed(in, Math.min(contentLen, 65536));
+                JSONObject info = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                if ("ailemguvende".equals(info.optString("app"))) {
+                    String remIp = s.getInetAddress().getHostAddress();
+                    boolean changed = recordPeerFromJson(info, remIp);
+                    String myFamHash = myFamilyHash();
+                    if (!myFamHash.isEmpty() && myFamHash.equals(info.optString("familyHash", ""))) {
+                        state.setLastMasterEndpoint(remIp, info.optInt("httpPort", HTTP_PORT));
+                    }
+                    if (callback != null && (changed || !state.isConfigured())) {
+                        callback.onPeersChanged(getPeersJson());
+                    }
                 }
                 sendJson(out, 200, "{\"ok\":true}");
             } else if ("GET".equals(method) && "/api/apk".equals(path)) {

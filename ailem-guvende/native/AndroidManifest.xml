@@ -121,7 +121,7 @@
             android:name=".GuardianForegroundService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse|dataSync">
+            android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="parental_device_lock_guardian" />

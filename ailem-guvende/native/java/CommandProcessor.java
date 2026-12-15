@@ -317,6 +317,10 @@ public class CommandProcessor {
             o.put("batteryPct", pct);
             o.put("isCharging", charging);
             o.put("localIp", LanLinkManager.getLocalIpv4());
+            GuardianForegroundService fgSvc = GuardianForegroundService.getActiveInstance();
+            int httpPort = (fgSvc != null && fgSvc.getLanManager() != null)
+                    ? fgSvc.getLanManager().getActualHttpPort() : LanLinkManager.HTTP_PORT;
+            o.put("httpPort", httpPort);
 
             // Kilit durumu
             o.put("screenLocked", state.isScreenLocked());
@@ -363,10 +367,12 @@ public class CommandProcessor {
             boolean isAdmin = dpm != null && dpm.isAdminActive(admin);
             boolean isOwner = dpm != null && dpm.isDeviceOwnerApp(ctx.getPackageName());
             boolean acc = isAccessibilityEnabled(ctx);
-            boolean overlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx);
+            boolean overlay = Build.VERSION.SDK_INT < 23
+                    || Settings.canDrawOverlays(ctx)
+                    || isAppOpAllowed(ctx, AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW);
             boolean usage = hasUsageStatsPermission(ctx);
             boolean battery = isIgnoringBatteryOpt(ctx);
-            boolean install = Build.VERSION.SDK_INT < 26 || ctx.getPackageManager().canRequestPackageInstalls();
+            boolean install = Build.VERSION.SDK_INT < 26 || isOwner || ctx.getPackageManager().canRequestPackageInstalls();
             boolean allFiles = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager();
             boolean notif = Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
 
@@ -402,7 +408,44 @@ public class CommandProcessor {
         return h;
     }
 
+    private static boolean isAppOpAllowed(Context ctx, String op) {
+        try {
+            AppOpsManager appOps = (AppOpsManager) ctx.getSystemService(Context.APP_OPS_SERVICE);
+            if (appOps == null) return false;
+            int mode = Build.VERSION.SDK_INT >= 29
+                    ? appOps.unsafeCheckOpNoThrow(op, Process.myUid(), ctx.getPackageName())
+                    : appOps.checkOpNoThrow(op, Process.myUid(), ctx.getPackageName());
+            return mode == AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static boolean isAccessibilityEnabled(Context ctx) {
+        if (GuardianAccessibilityService.isServiceConnected()) {
+            return true;
+        }
+        try {
+            android.view.accessibility.AccessibilityManager am =
+                    (android.view.accessibility.AccessibilityManager) ctx.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (am != null) {
+                List<android.accessibilityservice.AccessibilityServiceInfo> list = am.getEnabledAccessibilityServiceList(
+                        android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+                if (list != null) {
+                    String myPkg = ctx.getPackageName();
+                    for (android.accessibilityservice.AccessibilityServiceInfo info : list) {
+                        if (info == null) continue;
+                        if (info.getResolveInfo() != null && info.getResolveInfo().serviceInfo != null
+                                && myPkg.equals(info.getResolveInfo().serviceInfo.packageName)) {
+                            return true;
+                        }
+                        if (info.getId() != null && info.getId().startsWith(myPkg + "/")) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
         try {
             int enabled = Settings.Secure.getInt(ctx.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0);
             if (enabled != 1) return false;
@@ -414,7 +457,9 @@ public class CommandProcessor {
             splitter.setString(settingVal);
             while (splitter.hasNext()) {
                 String comp = splitter.next();
-                if (comp.equalsIgnoreCase(expected) || comp.equalsIgnoreCase(shortExpected)) {
+                if (comp.equalsIgnoreCase(expected)
+                        || comp.equalsIgnoreCase(shortExpected)
+                        || comp.toLowerCase(java.util.Locale.US).startsWith((ctx.getPackageName() + "/").toLowerCase(java.util.Locale.US))) {
                     return true;
                 }
             }

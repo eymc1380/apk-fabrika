@@ -183,6 +183,16 @@
           Cihaz Yöneticisi ve Erişilebilirlik aktif olmadan uygulama silme korumalı sayılmaz.
         </p>
         <div id="permList" class="perm-list"></div>
+        <div id="targetRestrictedSettingsHelp" class="alert alert-info hidden" style="margin-top:10px">
+          <div>
+            <strong>Android 13+ Cihazlarda Erişilebilirlik Açılmıyorsa:</strong>
+            Açılan ayarlarda izin kilitliyse önce <strong>Uygulama Bilgisi → Sağ üst (⋮) → "Kısıtlı ayarlara izin ver"</strong> seçeneğini açıp ardından tekrar Erişilebilirlik'e dönün.
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button id="btnOpenAppDetails" type="button" class="btn btn-secondary btn-sm flex-1">⚙️ Uygulama Bilgisi (Kısıtlı Ayar)</button>
+            <button id="btnRecheckTargetPerms" type="button" class="btn btn-ghost btn-sm flex-1">🔄 Yetkileri Yenile</button>
+          </div>
+        </div>
 
         <div class="subcard">
           <div class="row-between">
@@ -437,6 +447,7 @@
             <input id="manualLanIpInput" type="text" placeholder="Hedef IP (ör. 192.168.1.42)" />
             <button id="btnProbeLanIp" class="btn btn-secondary">IP Tara &amp; Eşleştir</button>
           </div>
+          <div id="probeResultBox" class="alert hidden" style="margin-top:8px"></div>
           <div id="lanPeersList" class="log-list" style="margin-top:10px"></div>
         </div>
 
