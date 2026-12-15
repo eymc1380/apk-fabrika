@@ -75,6 +75,7 @@ public class GuardianState {
         public int dailyLimitMin;    // 0 = günlük kota yok
         public long usedTodayMs;
         public String usedDayKey;
+        public int maxVolumePct = -1; // -1 = genel cihaz ayarı, 0 = sessiz, 1..100 = ses sınırı %
 
         public JSONObject toJson() {
             JSONObject o = new JSONObject();
@@ -88,6 +89,7 @@ public class GuardianState {
                 o.put("dailyLimitMin", dailyLimitMin);
                 o.put("usedTodayMs", usedTodayMs);
                 o.put("usedDayKey", usedDayKey == null ? "" : usedDayKey);
+                o.put("maxVolumePct", maxVolumePct);
             } catch (Exception ignored) { }
             return o;
         }
@@ -102,6 +104,7 @@ public class GuardianState {
             r.dailyLimitMin = o.optInt("dailyLimitMin", 0);
             r.usedTodayMs = o.optLong("usedTodayMs", 0L);
             r.usedDayKey = o.optString("usedDayKey", "");
+            r.maxVolumePct = o.optInt("maxVolumePct", -1);
             return r;
         }
     }
@@ -651,6 +654,10 @@ public class GuardianState {
     }
 
     public void setAppLockRule(String packageName, String appName, boolean locked, String plainPinOrEmpty, int dailyLimitMin) {
+        setAppLockRule(packageName, appName, locked, plainPinOrEmpty, dailyLimitMin, -2);
+    }
+
+    public void setAppLockRule(String packageName, String appName, boolean locked, String plainPinOrEmpty, int dailyLimitMin, int maxVolumePct) {
         if (packageName == null || packageName.trim().isEmpty()) return;
         synchronized (LOCK) {
             String pkg = packageName.trim();
@@ -673,10 +680,33 @@ public class GuardianState {
                         : GuardianCrypto.hashAppPin(getFamilyId(), plainPinOrEmpty.trim());
             }
             if (dailyLimitMin >= 0) r.dailyLimitMin = dailyLimitMin;
+            if (maxVolumePct >= -1) r.maxVolumePct = Math.min(100, maxVolumePct);
             if (locked) r.tempUnlockUntilMs = 0L;
             map.put(pkg, r);
             saveAppLocks(map);
             addTamperLog("UYGULAMA_KILIT", (r.appName != null ? r.appName : pkg) + (locked ? " şifrelendi" : " kilidi kaldırıldı"));
+        }
+    }
+
+    public void setAppAudioLimit(String packageName, String appName, int maxVolumePct) {
+        if (packageName == null || packageName.trim().isEmpty()) return;
+        synchronized (LOCK) {
+            String pkg = packageName.trim();
+            Map<String, AppLockRule> map = getAppLocks();
+            AppLockRule r = map.get(pkg);
+            if (r == null) {
+                r = new AppLockRule();
+                r.packageName = pkg;
+                r.locked = false;
+                r.usedDayKey = todayKey();
+            }
+            if (appName != null && !appName.trim().isEmpty()) r.appName = appName.trim();
+            int clamped = maxVolumePct < 0 ? -1 : Math.min(100, maxVolumePct);
+            r.maxVolumePct = clamped;
+            map.put(pkg, r);
+            saveAppLocks(map);
+            String desc = clamped < 0 ? "ses sınırı kaldırıldı" : (clamped == 0 ? "sessiz moda alındı" : ("ses sınırı %" + clamped + " yapıldı"));
+            addTamperLog("UYGULAMA_SES", (r.appName != null ? r.appName : pkg) + " " + desc);
         }
     }
 
@@ -773,6 +803,59 @@ public class GuardianState {
             map.put(packageName, r);
             saveAppLocks(map);
         }
+    }
+
+    // ---------------- Ses Sınırlandırma / Sessiz Ayarları ----------------
+
+    public JSONObject getAudioPolicy() {
+        try {
+            String raw = prefs.getString("audioPolicyJson", "");
+            if (!raw.isEmpty()) return new JSONObject(raw);
+        } catch (Exception ignored) { }
+        JSONObject def = new JSONObject();
+        try {
+            def.put("mode", "none"); // none | limit | mute
+            def.put("maxVolumePct", 100);
+            def.put("muteOnLock", true);
+        } catch (Exception ignored) { }
+        return def;
+    }
+
+    public void setAudioPolicy(String mode, int maxVolumePct, boolean muteOnLock) {
+        try {
+            String cleanMode = "mute".equalsIgnoreCase(mode) ? "mute"
+                    : ("limit".equalsIgnoreCase(mode) ? "limit" : "none");
+            int pct = "mute".equals(cleanMode) ? 0 : Math.max(0, Math.min(100, maxVolumePct));
+            if ("none".equals(cleanMode)) pct = 100;
+            JSONObject o = new JSONObject();
+            o.put("mode", cleanMode);
+            o.put("maxVolumePct", pct);
+            o.put("muteOnLock", muteOnLock);
+            prefs.edit().putString("audioPolicyJson", o.toString()).apply();
+            String lbl = "mute".equals(cleanMode) ? "Tam Sessiz (%0)"
+                    : ("limit".equals(cleanMode) ? ("Maks %" + pct + " Ses Sınırı") : "Ses Sınırı Kaldırıldı");
+            addTamperLog("SES_KURALI", lbl + (muteOnLock ? " (Kilitli ekranda sessiz)" : ""));
+        } catch (Exception ignored) { }
+    }
+
+    public int getEffectiveMaxVolumePct(String foregroundPkg, boolean lockActive) {
+        JSONObject ap = getAudioPolicy();
+        String mode = ap.optString("mode", "none");
+        boolean muteOnLock = ap.optBoolean("muteOnLock", true);
+        int globalMax = "mute".equals(mode) ? 0
+                : ("limit".equals(mode) ? Math.max(0, Math.min(100, ap.optInt("maxVolumePct", 50))) : -1);
+
+        if (lockActive && muteOnLock) {
+            return 0;
+        }
+        if (foregroundPkg != null && !foregroundPkg.isEmpty()) {
+            AppLockRule r = getAppLocks().get(foregroundPkg);
+            if (r != null && r.maxVolumePct >= 0) {
+                int appCap = Math.min(100, r.maxVolumePct);
+                return globalMax >= 0 ? Math.min(globalMax, appCap) : appCap;
+            }
+        }
+        return globalMax;
     }
 
     // ---------------- Uyku Saatleri & Koruma Ayarları ----------------

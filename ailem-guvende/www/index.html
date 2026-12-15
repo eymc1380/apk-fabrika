@@ -347,6 +347,37 @@
         </div>
 
         <div class="card">
+          <div class="row-between">
+            <h3>🔊 Bağlı Cihaz Ses Sınırı &amp; Sessiz</h3>
+            <span id="audioLiveBadge" class="pill pill-muted">-</span>
+          </div>
+          <p class="muted small">
+            Hedef cihazın medya/oyun/TV sesini uzaktan tamamen kapatabilir veya üst yüzde sınırı koyabilirsiniz (çocuk tuşla artırsa bile geri düşer).
+          </p>
+          <div class="preset-grid" id="audioPresetGrid">
+            <button type="button" class="audio-preset-btn active" data-mode="none" data-pct="100">🔊 Sınır Yok</button>
+            <button type="button" class="audio-preset-btn" data-mode="mute" data-pct="0">🔇 Tam Sessiz</button>
+            <button type="button" class="audio-preset-btn" data-mode="limit" data-pct="15">🔈 %15</button>
+            <button type="button" class="audio-preset-btn" data-mode="limit" data-pct="30">🔉 %30</button>
+            <button type="button" class="audio-preset-btn" data-mode="limit" data-pct="50">🔉 %50</button>
+            <button type="button" class="audio-preset-btn" data-mode="limit" data-pct="70">🔊 %70</button>
+          </div>
+          <label class="field">
+            <span>Özel Maksimum Ses Sınırı: <strong id="audioSliderPctLabel">%100 (Sınırsız)</strong></span>
+            <input id="audioMaxSlider" type="range" min="0" max="100" step="5" value="100" />
+          </label>
+          <label class="switch-field" style="margin-bottom:8px">
+            <input id="audioMuteOnLock" type="checkbox" checked />
+            <span>Ekran veya Kilitli Uygulama Perdesi Açıkken Otomatik Sessiz</span>
+          </label>
+          <div class="btn-row">
+            <button id="btnSaveAudioPolicy" type="button" class="btn btn-primary flex-1">💾 Ses Sınırını Uygula</button>
+            <button id="btnQuickMute" type="button" class="btn btn-danger-soft">🔇 Sessiz</button>
+            <button id="btnQuickAudioFree" type="button" class="btn btn-ghost">Serbest</button>
+          </div>
+        </div>
+
+        <div class="card">
           <h3>Otomatik Uyku / Dinlenme Saatleri</h3>
           <div class="grid-3">
             <label class="switch-field">
@@ -414,6 +445,17 @@
             <input id="customAppPinInput" type="text" placeholder="Opsiyonel Özel Uygulama PIN'i (Boş = Ana Şifre)" />
             <input id="appDailyLimitInput" type="number" min="0" placeholder="Günlük Kota (dk, opsiyonel)" />
           </div>
+          <label class="field" style="margin-top:8px">
+            <span>Uygulama Açıldığında / Kilitli Uygulamada Ses Ayarı</span>
+            <select id="appAudioLimitSelect">
+              <option value="-1">Cihaz Genel Ses Ayarına Uy</option>
+              <option value="0">🔇 Uygulama Sessiz (%0)</option>
+              <option value="15">🔈 Maks %15 Ses</option>
+              <option value="30">🔉 Maks %30 Ses</option>
+              <option value="50">🔉 Maks %50 Ses</option>
+              <option value="70">🔊 Maks %70 Ses</option>
+            </select>
+          </label>
 
           <div id="appsList" class="app-list"></div>
         </div>
@@ -544,7 +586,7 @@ adb shell dumpsys deviceidle whitelist +com.erhan.ailemguvende</div>
           <h3>Uzaktan &amp; Saatli APK Güncelleme</h3>
           <p class="muted small">
             Hedef cihazda <strong>Device Owner</strong> yetkisi varsa güncelleme karşı taraf onayı olmadan
-            belirlenen saatte veya anında <strong>tam sessiz</strong> kurulur.
+            belirlenen saatte veya anında <strong>tam sessiz</strong> kurulur. Standart cihazlarda Erişilebilirlik açıkken çıkan yükleme onayı <strong>3 saniye sonra otomatik</strong> onaylanır.
           </p>
 
           <div class="btn-row">

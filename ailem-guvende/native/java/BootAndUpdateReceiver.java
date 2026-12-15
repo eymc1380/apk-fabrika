@@ -24,15 +24,17 @@ public class BootAndUpdateReceiver extends BroadcastReceiver {
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm != null) {
-                    ApkUpdateManager.markOwnInstallerAllowed(60_000L);
+                    ApkUpdateManager.markOwnInstallerAllowed(120_000L);
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     try { context.startActivity(confirm); } catch (Exception ignored) { }
                 }
-                st.setLastUpdateStatus("Kullanıcı kurulum onayı bekleniyor");
+                st.setLastUpdateStatus("Kurulum penceresi açıldı (erişilebilirlik açıksa 3 sn sonra otomatik onaylanır)");
             } else if (status == PackageInstaller.STATUS_SUCCESS) {
+                ApkUpdateManager.markOwnInstallerAllowed(0L);
                 st.setLastUpdateStatus("Güncelleme başarıyla tamamlandı");
                 st.addTamperLog("OTA_TAMAM", "APK güncellemesi başarıyla uygulandı");
             } else {
+                ApkUpdateManager.markOwnInstallerAllowed(0L);
                 st.setLastUpdateStatus("Güncelleme hatası: " + (msg != null ? msg : ("kod " + status)));
                 st.addTamperLog("OTA_HATA", "APK yükleme hatası: " + (msg != null ? msg : status));
             }

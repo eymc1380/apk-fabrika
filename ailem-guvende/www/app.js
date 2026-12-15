@@ -380,6 +380,10 @@
           <small>Durum</small>
           <strong>Henüz hedef cihaz raporu gelmedi. Diğer cihazda uygulamayı açtığınızda bu cihazı otomatik görecektir; aynı ağda değilseniz "Eşleştirme Kodu"nu kullanın.</strong>
         </div>`;
+      if ($('audioLiveBadge')) {
+        $('audioLiveBadge').className = 'pill pill-muted';
+        $('audioLiveBadge').textContent = 'Hedef Bekleniyor';
+      }
       if (!$('adbTargetIp').dataset.dirty && !$('adbTargetIp').value) {
         const lanTarget = (state.lanPeers || []).find((p) => p.role === 'target');
         if (lanTarget && lanTarget.ip) $('adbTargetIp').value = lanTarget.ip;
@@ -402,6 +406,20 @@
       const lockTxt = currentTarget.screenLocked
         ? `KİLİTLİ (${formatDuration(currentTarget.lockRemainingSec)})`
         : (currentTarget.inSleepSchedule ? 'Uyku Kilidi' : 'Açık');
+      const audioPol = currentTarget.audioPolicy || {};
+      const audioMode = audioPol.mode || 'none';
+      const audioMax = Number.isFinite(audioPol.maxVolumePct)
+        ? audioPol.maxVolumePct
+        : (audioMode === 'mute' ? 0 : 100);
+      const effectiveAudioPct = audioMode === 'mute' ? 0 : (audioMode === 'none' ? 100 : audioMax);
+      const curMusicPct = (typeof currentTarget.currentMusicVolumePct === 'number' && currentTarget.currentMusicVolumePct >= 0)
+        ? currentTarget.currentMusicVolumePct
+        : null;
+      const curVolTxt = curMusicPct !== null ? `%${curMusicPct}` : '?';
+      const audioStatTxt = audioMode === 'mute'
+        ? `🔇 Sessiz (Medya: ${curVolTxt})`
+        : (audioMode === 'limit' ? `🔉 Ses Sınırı %${audioMax} (Medya: ${curVolTxt})` : `🔊 Ses Serbest (Medya: ${curVolTxt})`);
+
       const allBanner = targets.length > 1
         ? `<div class="stat-box" style="grid-column:span 2">
              <small>Kayıtlı Hedefler (${targets.length} cihaz — eskisini 🗑️ ile silebilir, yenisini seçip ✏️/🔧 düzeltebilirsiniz)</small>
@@ -421,7 +439,7 @@
         ? 'Tam Koruma (Cihaz Sahibi)'
         : (currentTarget.isAdminActive ? 'Koruma Yetkileri Verildi' : 'Koruma Yetkisi Eksik');
       statusGrid.innerHTML = allBanner + `
-        <div class="stat-box"><small>Kilit Durumu (${esc(currentTarget.deviceName || 'Hedef')})</small><strong style="color:${currentTarget.screenLocked ? '#f87171' : '#34d399'}">${esc(lockTxt)}</strong></div>
+        <div class="stat-box"><small>Kilit &amp; Ses (${esc(currentTarget.deviceName || 'Hedef')})</small><strong style="color:${currentTarget.screenLocked ? '#f87171' : '#34d399'}">${esc(lockTxt)} • ${esc(audioStatTxt)}</strong></div>
         <div class="stat-box"><small>Koruma Sağlığı (Hedef Yetkileri)</small><strong>%${h.score || 0} • ${permHealthLabel}</strong></div>
         <div class="stat-box"><small>Pil &amp; Sürüm</small><strong>${h.hasBattery === false ? 'Fişli TV' : `%${currentTarget.batteryPct ?? '?'} ${currentTarget.isCharging ? '⚡' : ''}`} • v${esc(currentTarget.versionName || '1.0')}</strong></div>
         <div class="stat-box"><small>Son Bağlantı &amp; IP</small><strong>${esc(currentTarget.lastChannel || '-')}${currentTarget.localIp ? ' • ' + esc(currentTarget.localIp) : ''} (${timeAgo(currentTarget.lastSeenAt)})</strong></div>
@@ -430,6 +448,7 @@
         btn.onclick = () => {
           selectedTargetId = btn.dataset.tid;
           delete $('adbTargetIp').dataset.dirty;
+          delete $('audioMaxSlider').dataset.dirty;
           delete editPanel.dataset.loadedTid;
           renderMaster();
         };
@@ -466,6 +485,38 @@
         $('sleepEnabled').checked = !!currentTarget.sleepSchedule.enabled;
         $('sleepStart').value = currentTarget.sleepSchedule.startHHMM || '22:00';
         $('sleepEnd').value = currentTarget.sleepSchedule.endHHMM || '07:30';
+      }
+      const badge = $('audioLiveBadge');
+      if (badge) {
+        if (audioMode === 'mute') {
+          badge.className = 'pill pill-danger';
+          badge.textContent = `🔇 Sessiz (Medya: ${curVolTxt})`;
+        } else if (audioMode === 'limit') {
+          badge.className = 'pill pill-warn';
+          badge.textContent = `🔉 Maks %${audioMax} (Medya: ${curVolTxt})`;
+        } else {
+          badge.className = 'pill pill-muted';
+          badge.textContent = `🔊 Sınırsız (Medya: ${curVolTxt})`;
+        }
+      }
+      if (!$('audioMaxSlider').dataset.dirty) {
+        $('audioMaxSlider').value = String(effectiveAudioPct);
+        $('audioSliderPctLabel').textContent = effectiveAudioPct <= 0
+          ? 'Sessiz (%0)'
+          : (effectiveAudioPct >= 100 ? 'Sınırsız (%100)' : `%${effectiveAudioPct}`);
+        if (typeof audioPol.muteOnLock === 'boolean') {
+          $('audioMuteOnLock').checked = audioPol.muteOnLock;
+        }
+        document.querySelectorAll('.audio-preset-btn').forEach((b) => {
+          const ds = b.dataset || {};
+          const raw = ds.pct ?? ds.vol ?? ds.max ?? ds.volume ?? ds.limit;
+          const m = (b.textContent || '').match(/\d+/);
+          const bpct = raw !== undefined && raw !== ''
+            ? parseInt(raw, 10)
+            : (ds.mode === 'mute' ? 0 : (ds.mode === 'none' ? 100 : (m ? parseInt(m[0], 10) : -1)));
+          const match = (ds.mode && ds.mode === audioMode) || bpct === effectiveAudioPct;
+          b.classList.toggle('active', !!match);
+        });
       }
       if (currentTarget.lastUpdateStatus) {
         $('otaProgressBox').textContent = `Hedef OTA: ${currentTarget.lastUpdateStatus}`;
@@ -518,11 +569,12 @@
       return true;
     }).slice(0, 120);
 
+    const selectedAudioOpt = ($('appAudioLimitSelect') && $('appAudioLimitSelect').value) || '-1';
     const renderKey = JSON.stringify({
       targetId: targetObj.deviceId || '',
-      q, filter,
+      q, filter, selectedAudioOpt,
       wl: [...wl].sort(),
-      rules: rules.map((r) => [r.packageName, r.locked, r.tempUnlockUntilMs, r.dailyLimitMin]),
+      rules: rules.map((r) => [r.packageName, r.locked, r.tempUnlockUntilMs, r.dailyLimitMin, r.maxVolumePct ?? -1]),
       pkgs: filtered.map((a) => a.packageName)
     });
     if (renderKey === lastAppsRenderKey) return;
@@ -536,11 +588,15 @@
       return;
     }
 
+    const selAudioNum = parseInt(selectedAudioOpt, 10);
+    const quickLimitPct = (!Number.isNaN(selAudioNum) && selAudioNum > 0) ? selAudioNum : 30;
+
     filtered.forEach((app) => {
       const rule = ruleMap.get(app.packageName);
       const isLocked = !!(rule && rule.locked);
       const isWl = wl.has(app.packageName);
       const tempActive = rule && rule.tempUnlockUntilMs > Date.now();
+      const appMaxVol = (rule && typeof rule.maxVolumePct === 'number') ? rule.maxVolumePct : -1;
 
       const item = document.createElement('div');
       item.className = 'app-item';
@@ -550,19 +606,30 @@
       else if (tempActive) statusHtml = '<span class="pill pill-warn">Geçici Çözüldü</span>';
       else if (isLocked) statusHtml = `<span class="pill pill-danger">Şifreli${rule.hasCustomPin ? ' (Özel PIN)' : ''}</span>`;
 
+      let audioBadgeHtml = '';
+      if (appMaxVol === 0) audioBadgeHtml = '<span class="pill pill-danger">🔇 Sessiz</span>';
+      else if (appMaxVol > 0) audioBadgeHtml = `<span class="pill pill-warn">🔉 Maks %${appMaxVol}</span>`;
+
+      const audioSubTxt = appMaxVol === 0
+        ? ' • 🔇 Ses: Sessiz'
+        : (appMaxVol > 0 ? ` • 🔉 Ses: Maks %${appMaxVol}` : '');
+
       item.innerHTML = `
         <div class="row-between">
           <div>
             <strong>${esc(app.appName)}</strong>
-            <div class="muted small">${esc(app.packageName)}${rule && rule.dailyLimitMin > 0 ? ` • Kota: ${rule.dailyLimitMin} dk/gün` : ''}</div>
+            <div class="muted small">${esc(app.packageName)}${rule && rule.dailyLimitMin > 0 ? ` • Kota: ${rule.dailyLimitMin} dk/gün` : ''}${audioSubTxt}</div>
           </div>
-          ${statusHtml}
+          <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${statusHtml}${audioBadgeHtml}</div>
         </div>
         <div class="app-actions">
           ${isLocked
             ? `<button type="button" class="btn btn-primary btn-sm act-unlock-1tap">🔓 Tek Tuşla Şifreyi Çöz</button>
                <button type="button" class="btn btn-secondary btn-sm act-unlock-30">⏱ 30 dk Aç</button>`
             : `<button type="button" class="btn btn-danger-soft btn-sm act-lock">🔒 Şifrele</button>`}
+          ${appMaxVol !== 0 ? `<button type="button" class="btn btn-secondary btn-sm act-app-mute">🔇 Sessiz</button>` : ''}
+          <button type="button" class="btn btn-secondary btn-sm act-app-limit">🔉 %${quickLimitPct} Sınır</button>
+          ${appMaxVol >= 0 ? `<button type="button" class="btn btn-ghost btn-sm act-app-audio-clear">🔊 Sesi Aç</button>` : ''}
           <button type="button" class="btn btn-ghost btn-sm act-wl">${isWl ? 'Muafiyetten Çıkar' : '★ Muaf Yap (Beyaz Liste)'}</button>
         </div>
       `;
@@ -572,12 +639,14 @@
         lockBtn.onclick = () => {
           const pin = ($('customAppPinInput').value || '').trim();
           const lim = parseInt($('appDailyLimitInput').value || '0', 10) || 0;
+          const vol = parseInt(($('appAudioLimitSelect') && $('appAudioLimitSelect').value) || '-1', 10);
           sendCmd('SET_APP_LOCK', {
             packageName: app.packageName,
             appName: app.appName,
             locked: true,
             customPin: pin,
-            dailyLimitMin: lim
+            dailyLimitMin: lim,
+            maxVolumePct: Number.isNaN(vol) ? -1 : vol
           }, `${app.appName} şifrelendi`);
         };
       }
@@ -590,6 +659,29 @@
       const u30 = item.querySelector('.act-unlock-30');
       if (u30) {
         u30.onclick = () => sendCmd('UNLOCK_APP_ONE_TAP', { packageName: app.packageName, tempMinutes: 30 }, `${app.appName} 30 dk serbest bırakıldı`);
+      }
+
+      const muteBtn = item.querySelector('.act-app-mute');
+      if (muteBtn) {
+        muteBtn.onclick = () => {
+          sendCmd('SET_APP_AUDIO', { packageName: app.packageName, appName: app.appName, maxVolumePct: 0 }, `${app.appName} sessize alındı`);
+        };
+      }
+
+      const limBtn = item.querySelector('.act-app-limit');
+      if (limBtn) {
+        limBtn.onclick = () => {
+          const curSel = parseInt(($('appAudioLimitSelect') && $('appAudioLimitSelect').value) || '-1', 10);
+          const targetVol = (!Number.isNaN(curSel) && curSel > 0) ? curSel : 30;
+          sendCmd('SET_APP_AUDIO', { packageName: app.packageName, appName: app.appName, maxVolumePct: targetVol }, `${app.appName} ses sınırı %${targetVol} yapıldı`);
+        };
+      }
+
+      const clearAudioBtn = item.querySelector('.act-app-audio-clear');
+      if (clearAudioBtn) {
+        clearAudioBtn.onclick = () => {
+          sendCmd('SET_APP_AUDIO', { packageName: app.packageName, appName: app.appName, maxVolumePct: -1 }, `${app.appName} ses sınırı kaldırıldı`);
+        };
       }
 
       item.querySelector('.act-wl').onclick = () => {
@@ -848,6 +940,7 @@
     $('masterTargetSelect').onchange = () => {
       selectedTargetId = $('masterTargetSelect').value;
       delete $('adbTargetIp').dataset.dirty;
+      delete $('audioMaxSlider').dataset.dirty;
       delete $('targetEditPanel').dataset.loadedTid;
       $('targetDeleteConfirmBox').classList.add('hidden');
       renderMaster();
@@ -977,6 +1070,73 @@
       showToast('8 haneli çevrimdışı kod üretildi ve kopyalandı');
     };
 
+    function parseAudioPresetBtn(btn) {
+      const ds = btn.dataset || {};
+      const mode = ds.mode || '';
+      const raw = ds.pct ?? ds.vol ?? ds.max ?? ds.volume ?? ds.limit;
+      if (raw !== undefined && raw !== '') {
+        const n = parseInt(raw, 10);
+        if (!Number.isNaN(n)) return { pct: Math.max(0, Math.min(100, n)), mode };
+      }
+      if (mode === 'mute') return { pct: 0, mode: 'mute' };
+      if (mode === 'none') return { pct: 100, mode: 'none' };
+      const m = (btn.textContent || '').match(/\d+/);
+      return { pct: m ? Math.max(0, Math.min(100, parseInt(m[0], 10))) : 100, mode };
+    }
+
+    function updateAudioSliderUi(pct, markDirty) {
+      const clamped = Math.max(0, Math.min(100, pct));
+      $('audioMaxSlider').value = String(clamped);
+      $('audioSliderPctLabel').textContent = clamped <= 0
+        ? 'Sessiz (%0)'
+        : (clamped >= 100 ? 'Sınırsız (%100)' : `%${clamped}`);
+      if (markDirty) $('audioMaxSlider').dataset.dirty = '1';
+      document.querySelectorAll('.audio-preset-btn').forEach((b) => {
+        const parsed = parseAudioPresetBtn(b);
+        b.classList.toggle('active', parsed.pct === clamped);
+      });
+    }
+
+    document.querySelectorAll('.audio-preset-btn').forEach((b) => {
+      b.onclick = () => {
+        const parsed = parseAudioPresetBtn(b);
+        updateAudioSliderUi(parsed.pct, true);
+      };
+    });
+
+    $('audioMaxSlider').oninput = () => {
+      const pct = parseInt($('audioMaxSlider').value || '100', 10);
+      updateAudioSliderUi(Number.isNaN(pct) ? 100 : pct, true);
+    };
+
+    $('audioMuteOnLock').onchange = () => {
+      $('audioMaxSlider').dataset.dirty = '1';
+    };
+
+    $('btnSaveAudioPolicy').onclick = () => {
+      delete $('audioMaxSlider').dataset.dirty;
+      const raw = parseInt($('audioMaxSlider').value || '100', 10);
+      const pct = Number.isNaN(raw) ? 100 : Math.max(0, Math.min(100, raw));
+      const muteOnLock = !!$('audioMuteOnLock').checked;
+      const mode = pct <= 0 ? 'mute' : (pct >= 100 ? 'none' : 'limit');
+      sendCmd('SET_AUDIO_POLICY', { mode, maxVolumePct: pct, muteOnLock },
+        mode === 'mute' ? 'Cihaz sessize alındı' : (mode === 'limit' ? `Ses sınırı %${pct} uygulandı` : 'Ses sınırı kaldırıldı'));
+    };
+
+    $('btnQuickMute').onclick = () => {
+      delete $('audioMaxSlider').dataset.dirty;
+      const muteOnLock = !!$('audioMuteOnLock').checked;
+      updateAudioSliderUi(0, false);
+      sendCmd('SET_AUDIO_POLICY', { mode: 'mute', maxVolumePct: 0, muteOnLock }, 'Hedef cihaz tamamen sessize alındı');
+    };
+
+    $('btnQuickAudioFree').onclick = () => {
+      delete $('audioMaxSlider').dataset.dirty;
+      const muteOnLock = !!$('audioMuteOnLock').checked;
+      updateAudioSliderUi(100, false);
+      sendCmd('SET_AUDIO_POLICY', { mode: 'none', maxVolumePct: 100, muteOnLock }, 'Ses sınırı kaldırıldı (Sınırsız)');
+    };
+
     // Uygulama & Beyaz Liste
     $('btnUnlockAllAppsPerm').onclick = () => {
       sendCmd('UNLOCK_APP_ONE_TAP', { packageName: '*', tempMinutes: 0 }, 'Tüm uygulama şifreleri tek tuşla çözüldü');
@@ -986,6 +1146,7 @@
     };
     $('appSearchInput').oninput = () => renderMaster();
     $('appFilterSelect').onchange = () => renderMaster();
+    $('appAudioLimitSelect').onchange = () => renderMaster();
 
     // Bağlantı & Dosya Yolu sekmesi
     ['cfgLocalFolder', 'cfgTunnelBase', 'cfgCustomCmdUrl', 'cfgCustomStatusUrl', 'cfgCustomAuth', 'cfgDeviceName'].forEach((id) => {

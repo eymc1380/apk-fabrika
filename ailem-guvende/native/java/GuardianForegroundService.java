@@ -79,7 +79,12 @@ public class GuardianForegroundService extends Service {
                     LockScreenActivity.clearWhitelistedGrace();
                     hideOverlayShieldFromUi();
                 }
+                enforceAudioPolicyAsync();
                 pushStatusEverywhereAsync(false);
+            } else if (CommandProcessor.ACTION_AUDIO_POLICY_CHANGED.equals(act)) {
+                enforceAudioPolicyAsync();
+            } else if ("android.media.VOLUME_CHANGED_ACTION".equals(act)) {
+                enforceAudioPolicyAsync();
             } else if (CommandProcessor.ACTION_STATUS_UPDATED.equals(act)) {
                 updateOngoingNotification();
                 pushStatusEverywhereAsync(false);
@@ -93,6 +98,7 @@ public class GuardianForegroundService extends Service {
                         && (state.isScreenLocked() || state.isInSleepWindowNow())) {
                     processor.launchLockScreenIfTarget(LockScreenActivity.MODE_SCREEN_LOCK, "");
                 }
+                enforceAudioPolicyAsync();
             }
         }
     };
@@ -430,6 +436,105 @@ public class GuardianForegroundService extends Service {
     }
 
     private volatile long lastForceLaunchMs = 0L;
+    private final Object audioLock = new Object();
+    private volatile int savedPreLimitMusicVol = -1;
+    private volatile boolean enforcedMuteByApp = false;
+
+    public void enforceAudioPolicyAsync() {
+        mainHandler.post(this::enforceAudioPolicyNow);
+    }
+
+    private void enforceAudioPolicyNow() {
+        synchronized (audioLock) {
+            try {
+                if (!state.isConfigured() || !GuardianState.ROLE_TARGET.equals(state.getRole())) {
+                    return;
+                }
+                String fgPkg = "";
+                if (GuardianAccessibilityService.isServiceConnected()
+                        && (System.currentTimeMillis() - GuardianAccessibilityService.getLastForegroundUpdateMs() < 60_000L)) {
+                    fgPkg = GuardianAccessibilityService.getCurrentForegroundPkg();
+                }
+                if (fgPkg == null || fgPkg.isEmpty()) {
+                    fgPkg = lastUsagePkg;
+                }
+
+                boolean screenOrSleep = (state.isScreenLocked() || state.isInSleepWindowNow())
+                        && !LockScreenActivity.isInWhitelistedGrace()
+                        && (fgPkg == null || fgPkg.isEmpty() || !state.isWhitelisted(fgPkg));
+                boolean lockActive = LockScreenActivity.isCurrentlyVisible()
+                        || overlayShieldView != null
+                        || screenOrSleep;
+
+                int targetCapPct = state.getEffectiveMaxVolumePct(fgPkg, lockActive);
+                android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null || am.isVolumeFixed()) return;
+                int maxIdx = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                if (maxIdx <= 0) return;
+                boolean currentlyMuted = Build.VERSION.SDK_INT >= 23 && am.isStreamMute(android.media.AudioManager.STREAM_MUSIC);
+                int curIdx = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+
+                if (targetCapPct < 0) {
+                    if (enforcedMuteByApp) {
+                        if (Build.VERSION.SDK_INT >= 23 && am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
+                            am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0);
+                        }
+                        try {
+                            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                            if (Build.VERSION.SDK_INT >= 23 && nm != null && nm.isNotificationPolicyAccessGranted()
+                                    && am.isStreamMute(android.media.AudioManager.STREAM_NOTIFICATION)) {
+                                am.adjustStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.ADJUST_UNMUTE, 0);
+                            }
+                        } catch (Exception ignored) { }
+                        enforcedMuteByApp = false;
+                    }
+                    if (savedPreLimitMusicVol >= 0) {
+                        am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.min(maxIdx, savedPreLimitMusicVol), 0);
+                        savedPreLimitMusicVol = -1;
+                    }
+                    return;
+                }
+
+                if (targetCapPct == 0) {
+                    if (savedPreLimitMusicVol < 0 && !currentlyMuted && curIdx > 0) {
+                        savedPreLimitMusicVol = curIdx;
+                    }
+                    if (curIdx > 0) {
+                        am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0);
+                    }
+                    if (Build.VERSION.SDK_INT >= 23 && !am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
+                        am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0);
+                    }
+                    try {
+                        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                        if (Build.VERSION.SDK_INT >= 23 && nm != null && nm.isNotificationPolicyAccessGranted()
+                                && !am.isStreamMute(android.media.AudioManager.STREAM_NOTIFICATION)) {
+                            am.adjustStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.ADJUST_MUTE, 0);
+                        }
+                    } catch (Exception ignored) { }
+                    enforcedMuteByApp = true;
+                    return;
+                }
+
+                // targetCapPct 1..100
+                int allowedIdx = Math.max(1, Math.round((maxIdx * targetCapPct) / 100.0f));
+                if (enforcedMuteByApp) {
+                    if (Build.VERSION.SDK_INT >= 23 && am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
+                        am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0);
+                    }
+                    enforcedMuteByApp = false;
+                    if (savedPreLimitMusicVol > 0) {
+                        am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.min(savedPreLimitMusicVol, allowedIdx), 0);
+                    }
+                    curIdx = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                }
+                if (curIdx > allowedIdx) {
+                    if (savedPreLimitMusicVol < 0) savedPreLimitMusicVol = curIdx;
+                    am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, allowedIdx, 0);
+                }
+            } catch (Exception ignored) { }
+        }
+    }
 
     private void watchLockFast() {
         try {
@@ -437,6 +542,7 @@ public class GuardianForegroundService extends Service {
                 hideOverlayShieldFromUi();
                 return;
             }
+            enforceAudioPolicyNow();
             boolean locked = state.isScreenLocked() || state.isInSleepWindowNow();
             if (!locked) {
                 hideOverlayShieldFromUi();
@@ -446,8 +552,9 @@ public class GuardianForegroundService extends Service {
                 hideOverlayShieldFromUi();
                 return;
             }
-            // Eğer muaf (beyaz liste) uygulama bilerek açıldıysa izin ver
-            if (LockScreenActivity.isInWhitelistedGrace()
+            // Kendi imzalı OTA güncellememiz veya muaf (beyaz liste) uygulama bilerek açıldıysa izin ver
+            if (ApkUpdateManager.isOwnInstallerWindowAllowed()
+                    || LockScreenActivity.isInWhitelistedGrace()
                     || (!lastUsagePkg.isEmpty() && state.isWhitelisted(lastUsagePkg))) {
                 hideOverlayShieldFromUi();
                 return;
@@ -577,12 +684,14 @@ public class GuardianForegroundService extends Service {
         IntentFilter appFilter = new IntentFilter();
         appFilter.addAction(CommandProcessor.ACTION_LOCK_STATE_CHANGED);
         appFilter.addAction(CommandProcessor.ACTION_STATUS_UPDATED);
+        appFilter.addAction(CommandProcessor.ACTION_AUDIO_POLICY_CHANGED);
         appFilter.addAction(CommandProcessor.ACTION_TRIGGER_OTA_NOW);
 
         IntentFilter sysFilter = new IntentFilter();
         sysFilter.addAction(Intent.ACTION_SCREEN_ON);
         sysFilter.addAction(Intent.ACTION_SCREEN_OFF);
         sysFilter.addAction(Intent.ACTION_USER_PRESENT);
+        sysFilter.addAction("android.media.VOLUME_CHANGED_ACTION");
 
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(localReceiver, appFilter, Context.RECEIVER_NOT_EXPORTED);

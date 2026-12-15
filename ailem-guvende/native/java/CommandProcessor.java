@@ -32,6 +32,7 @@ public class CommandProcessor {
     public static final String ACTION_LOCK_STATE_CHANGED = "com.erhan.ailemguvende.ACTION_LOCK_STATE_CHANGED";
     public static final String ACTION_DISMISS_APP_LOCK = "com.erhan.ailemguvende.ACTION_DISMISS_APP_LOCK";
     public static final String ACTION_STATUS_UPDATED = "com.erhan.ailemguvende.ACTION_STATUS_UPDATED";
+    public static final String ACTION_AUDIO_POLICY_CHANGED = "com.erhan.ailemguvende.ACTION_AUDIO_POLICY_CHANGED";
     public static final String ACTION_TRIGGER_OTA_NOW = "com.erhan.ailemguvende.ACTION_TRIGGER_OTA_NOW";
 
     private final Context ctx;
@@ -148,11 +149,29 @@ public class CommandProcessor {
                     boolean locked = params.optBoolean("locked", true);
                     String pin = params.has("customPin") ? params.optString("customPin", "") : null;
                     int dailyLimit = params.optInt("dailyLimitMin", -1);
-                    state.setAppLockRule(pkg, appName, locked, pin, dailyLimit);
+                    int appVol = params.has("maxVolumePct") ? params.optInt("maxVolumePct", -1) : -2;
+                    state.setAppLockRule(pkg, appName, locked, pin, dailyLimit, appVol);
                     applyDeviceOwnerAppSuspension(pkg, false);
                     if (!locked) {
                         broadcastAction(ACTION_DISMISS_APP_LOCK, pkg);
                     }
+                    broadcastAction(ACTION_AUDIO_POLICY_CHANGED, pkg);
+                    break;
+                }
+                case "SET_APP_AUDIO": {
+                    String pkg = params.optString("packageName", "");
+                    String appName = params.optString("appName", pkg);
+                    int maxVol = params.optInt("maxVolumePct", -1);
+                    state.setAppAudioLimit(pkg, appName, maxVol);
+                    broadcastAction(ACTION_AUDIO_POLICY_CHANGED, pkg);
+                    break;
+                }
+                case "SET_AUDIO_POLICY": {
+                    String mode = params.optString("mode", "none");
+                    int maxVol = params.optInt("maxVolumePct", 100);
+                    boolean muteOnLock = params.optBoolean("muteOnLock", true);
+                    state.setAudioPolicy(mode, maxVol, muteOnLock);
+                    broadcastAction(ACTION_AUDIO_POLICY_CHANGED, null);
                     break;
                 }
                 case "UNLOCK_APP_ONE_TAP": {
@@ -161,6 +180,7 @@ public class CommandProcessor {
                     state.unlockAppOneTap(pkg, tempMinutes);
                     applyDeviceOwnerAppSuspension(pkg, false);
                     broadcastAction(ACTION_DISMISS_APP_LOCK, pkg);
+                    broadcastAction(ACTION_AUDIO_POLICY_CHANGED, pkg);
                     break;
                 }
                 case "SET_WHITELIST": {
@@ -356,6 +376,8 @@ public class CommandProcessor {
             o.put("appLocks", lockRulesArr);
             o.put("whitelistPackages", state.getWhitelistJsonArray());
             o.put("sleepSchedule", state.getSleepSchedule());
+            o.put("audioPolicy", state.getAudioPolicy());
+            o.put("currentMusicVolumePct", getCurrentMusicVolumePct(ctx));
             o.put("localCommandPath", fileChannel != null ? fileChannel.getActiveDisplayPath() : state.getLocalFolderPath());
             o.put("scheduledUpdateHHMM", state.getScheduledUpdateHHMM());
             o.put("pendingUpdateUrl", state.getPendingUpdateUrl());
@@ -367,6 +389,22 @@ public class CommandProcessor {
             }
         } catch (Exception ignored) { }
         return o;
+    }
+
+    public static int getCurrentMusicVolumePct(Context ctx) {
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return -1;
+            if (Build.VERSION.SDK_INT >= 23 && am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
+                return 0;
+            }
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+            int cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+            if (max <= 0) return 0;
+            return Math.max(0, Math.min(100, Math.round((cur * 100.0f) / max)));
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     public static JSONObject collectPermissionsHealth(Context ctx) {

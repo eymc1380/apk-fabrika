@@ -212,13 +212,17 @@ input:focus, select:focus { border-color: var(--sky); }
 .preset-grid {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0;
 }
-.preset-btn {
+.preset-btn, .audio-preset-btn {
   background: var(--bg); color: var(--text);
   border: 1px solid #334155; border-radius: 10px;
   padding: 10px; font-weight: 700; font-size: 13px; cursor: pointer;
 }
-.preset-btn.active {
+.preset-btn.active, .audio-preset-btn.active {
   border-color: var(--sky); background: rgba(56,189,248,0.15); color: #7dd3fc;
+}
+input[type="range"] {
+  width: 100%; padding: 0; border: none; background: transparent;
+  accent-color: var(--sky); cursor: pointer;
 }
 
 .status-grid {

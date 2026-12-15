@@ -35,13 +35,53 @@ public class ApkUpdateManager {
     }
 
     private static volatile long ownInstallerAllowedUntilMs = 0L;
+    private static volatile int autoConfirmAttemptsLeft = 0;
+    private static volatile File pendingOtaApkFile = null;
 
     public static void markOwnInstallerAllowed(long durationMs) {
-        ownInstallerAllowedUntilMs = System.currentTimeMillis() + durationMs;
+        if (durationMs <= 0L) {
+            ownInstallerAllowedUntilMs = 0L;
+            autoConfirmAttemptsLeft = 0;
+        } else {
+            ownInstallerAllowedUntilMs = System.currentTimeMillis() + durationMs;
+            autoConfirmAttemptsLeft = 4;
+        }
     }
 
     public static boolean isOwnInstallerWindowAllowed() {
         return System.currentTimeMillis() < ownInstallerAllowedUntilMs;
+    }
+
+    public static boolean consumeAutoConfirmAttempt() {
+        if (!isOwnInstallerWindowAllowed() || autoConfirmAttemptsLeft <= 0) {
+            return false;
+        }
+        autoConfirmAttemptsLeft--;
+        return true;
+    }
+
+    public static void setPendingOtaApkFile(File apkFile) {
+        pendingOtaApkFile = apkFile;
+    }
+
+    public static boolean resumePendingUpdateIfPermitted(Context ctx) {
+        try {
+            File f = pendingOtaApkFile;
+            if (f == null || !f.exists()) return false;
+            if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                return false;
+            }
+            if (!verifyApkPackageAndSignature(ctx, f)) return false;
+            markOwnInstallerAllowed(120_000L);
+            boolean launched = installViaPackageInstallerSession(ctx, f);
+            if (!launched) {
+                launchFileProviderInstaller(ctx, f);
+            }
+            pendingOtaApkFile = null;
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     public static JSONObject checkLatestGithubRelease(Context ctx) {
@@ -195,9 +235,10 @@ public class ApkUpdateManager {
 
             // Standart Mod: Bilinmeyen kaynak izni ve sistem yükleyici
             if (Build.VERSION.SDK_INT >= 26 && !ctx.getPackageManager().canRequestPackageInstalls()) {
-                st.setLastUpdateStatus("Bilinmeyen kaynaklardan yükleme izni bekleniyor");
+                st.setLastUpdateStatus("Bilinmeyen kaynaklardan yükleme izni bekleniyor (Erişilebilirlik açıksa 3 sn sonra onaylanır)");
                 if (cb != null) cb.onProgress(100, "Yükleme izni gerekli…");
-                markOwnInstallerAllowed(60_000L);
+                setPendingOtaApkFile(outFile);
+                markOwnInstallerAllowed(120_000L);
                 Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + ctx.getPackageName()));
                 perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -208,9 +249,10 @@ public class ApkUpdateManager {
                 return res;
             }
 
-            st.setLastUpdateStatus("Kurulum penceresi açıldı");
+            st.setLastUpdateStatus("Kurulum penceresi açıldı (3 sn sonra otomatik onaylanır)");
             if (cb != null) cb.onProgress(100, "Kurulum başlatılıyor…");
-            markOwnInstallerAllowed(60_000L);
+            setPendingOtaApkFile(outFile);
+            markOwnInstallerAllowed(120_000L);
             boolean launched = installViaPackageInstallerSession(ctx, outFile);
             if (!launched) {
                 launchFileProviderInstaller(ctx, outFile);
@@ -238,6 +280,9 @@ public class ApkUpdateManager {
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(ctx.getPackageName());
+            if (Build.VERSION.SDK_INT >= 31) {
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            }
             int sessionId = installer.createSession(params);
             session = installer.openSession(sessionId);
 

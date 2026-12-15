@@ -232,6 +232,8 @@ public class MainActivity extends BridgeActivity {
                 o.put("connectionConfig", conn);
 
                 o.put("sleepSchedule", state.getSleepSchedule());
+                o.put("audioPolicy", state.getAudioPolicy());
+                o.put("currentMusicVolumePct", CommandProcessor.getCurrentMusicVolumePct(MainActivity.this));
                 JSONObject prot = new JSONObject();
                 prot.put("blockSettingsTamper", state.isBlockSettingsTamper());
                 prot.put("blockUninstall", state.isBlockUninstall());
