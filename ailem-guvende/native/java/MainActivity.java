@@ -195,6 +195,8 @@ public class MainActivity extends BridgeActivity {
                 o.put("deviceId", state.getDeviceId());
                 o.put("deviceName", state.getDeviceName());
                 o.put("familyId", state.getFamilyId());
+                String hmac = state.getHmacKeyB64();
+                o.put("keyCheck", hmac.isEmpty() ? "" : GuardianCrypto.sha256Hex("KEYCHK|" + hmac).substring(0, 12));
                 o.put("topicPrefix", state.getTopicPrefix());
                 o.put("pairingCode", configured ? buildPairingCodeString() : "");
 
@@ -531,9 +533,11 @@ public class MainActivity extends BridgeActivity {
                     GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
                     boolean lanSent = false;
                     boolean tunnelSent = false;
+                    String lanErr = "";
                     if (svc != null) {
                         if (svc.getLanManager() != null) {
                             lanSent = svc.getLanManager().sendCommandToLanTargets(env);
+                            if (!lanSent) lanErr = svc.getLanManager().getLastCommandError();
                         }
                         if (svc.getTunnelClient() != null) {
                             tunnelSent = svc.getTunnelClient().publishEncryptedCommand(env);
@@ -544,8 +548,9 @@ public class MainActivity extends BridgeActivity {
                     }
                     final boolean fLan = lanSent;
                     final boolean fTun = tunnelSent;
+                    final String fErr = lanErr == null ? "" : lanErr;
                     evalJs("window.onAilemCommandDispatched && window.onAilemCommandDispatched("
-                            + JSONObject.quote(cmd) + ", " + wroteFile + ", " + fLan + ", " + fTun + ");");
+                            + JSONObject.quote(cmd) + ", " + wroteFile + ", " + fLan + ", " + fTun + ", " + JSONObject.quote(fErr) + ");");
                 });
 
                 state.addTamperLog("GONDERILDI", cmd + " talimatı gönderildi (Hedef: " + targetDeviceId + ")");

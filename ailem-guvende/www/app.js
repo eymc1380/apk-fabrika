@@ -210,19 +210,19 @@
 
   function renderTarget() {
     const h = state.health || {};
-    $('targetMyTitle').textContent = `${state.deviceName || 'Hedef Cihaz'} (${h.deviceOwner ? 'Device Owner' : 'Standart Mod'})`;
+    $('targetMyTitle').textContent = `${state.deviceName || 'Hedef Cihaz'} (${h.deviceOwner ? 'Tam Yetkili Mod' : 'Standart Mod'})`;
     $('targetHealthRing').textContent = `%${h.score || 0}`;
 
     const banner = $('targetModeBanner');
     if (h.deviceOwner) {
       banner.className = 'alert alert-ok';
-      banner.innerHTML = '<strong>Tam Yetkili Koruma Aktif:</strong> Uygulama kesinlikle silinemez ve planlı APK güncellemeleri onaysız sessiz yüklenir.';
+      banner.innerHTML = '<strong>Tam Yetkili Koruma Aktif:</strong> Bu cihaz yalnızca yönetilen <strong>Hedef Cihazdır</strong>; uygulama kesinlikle silinemez ve planlı APK güncellemeleri sessiz yüklenir.';
     } else if (h.deviceAdmin && h.accessibility && h.overlay) {
       banner.className = 'alert alert-info';
-      banner.innerHTML = '<strong>Standart Silme Koruması Aktif:</strong> Cihaz Yöneticisi + Erişilebilirlik koruması açık. Tam silinmezlik ve sessiz güncelleme için aşağıdan Device Owner kurabilirsiniz.';
+      banner.innerHTML = '<strong>Standart Silme Koruması Aktif:</strong> Bu cihaz yönetilen <strong>Hedef Cihazdır</strong>. Kilit/silme koruma yetkileri açık; kesin silinmezlik için aşağıdan Cihaz Sahibi kurabilirsiniz.';
     } else {
       banner.className = 'alert alert-warn';
-      banner.innerHTML = '<strong>Eksik Yönetici İzinleri Var!</strong> Silme koruması için aşağıdaki kırmızı izinleri etkinleştirin.';
+      banner.innerHTML = '<strong>Eksik Koruma Yetkileri Var!</strong> Bu cihaz <strong>Hedef Cihazdır</strong>; kilitleme ve silme koruması için aşağıdaki yetkileri etkinleştirin.';
     }
 
     const maint = $('targetMaintBanner');
@@ -240,7 +240,7 @@
     $('adbCmdBox').textContent = state.adbDeviceOwnerCommand || '';
 
     const perms = [
-      { key: 'deviceAdmin', title: 'Cihaz Yöneticisi (Device Admin)', desc: 'Ekran kilitleme ve kaldırma engeli', fn: () => N.requestDeviceAdmin() },
+      { key: 'deviceAdmin', title: 'Cihaz Yöneticisi Yetkisi (Kilit & Koruma)', desc: 'Sadece ekran kilitleme/silme engeli yetkisidir (Ana Cihaz yapmaz)', fn: () => N.requestDeviceAdmin() },
       { key: 'accessibility', title: 'Erişilebilirlik Servisi', desc: 'Ayarları koruma & uygulama şifreleme', fn: () => N.openAccessibilitySettings() },
       { key: 'overlay', title: 'Üstte Gösterme (Overlay)', desc: 'Kilit ve şifre penceresi gösterimi', fn: () => N.requestOverlayPermission() },
       { key: 'usageStats', title: 'Kullanım İstatistikleri', desc: 'Günlük kota ve yedek kilit kontrolü', fn: () => N.requestUsageStatsPermission() },
@@ -351,7 +351,8 @@
       const opt = document.createElement('option');
       opt.value = t.deviceId;
       const ipTag = t.localIp ? ` • ${t.localIp}` : '';
-      opt.textContent = `${t.deviceName || t.model || 'Hedef'}${ipTag} (${t.isDeviceOwner ? 'Owner' : (t.isAdminActive ? 'Admin' : 'Eksik')})`;
+      const permTag = t.isDeviceOwner ? 'Tam Koruma Yetkili' : (t.isAdminActive ? 'Yetkiler Aktif' : 'Yetki Eksik');
+      opt.textContent = `${t.deviceName || t.model || 'Hedef'}${ipTag} (${permTag})`;
       sel.appendChild(opt);
     });
     if ([...sel.options].some((o) => o.value === prevVal)) {
@@ -388,9 +389,12 @@
              </div>
            </div>`
         : '';
+      const permHealthLabel = currentTarget.isDeviceOwner
+        ? 'Tam Koruma (Cihaz Sahibi)'
+        : (currentTarget.isAdminActive ? 'Koruma Yetkileri Verildi' : 'Koruma Yetkisi Eksik');
       statusGrid.innerHTML = allBanner + `
         <div class="stat-box"><small>Kilit Durumu (${esc(currentTarget.deviceName || 'Hedef')})</small><strong style="color:${currentTarget.screenLocked ? '#f87171' : '#34d399'}">${esc(lockTxt)}</strong></div>
-        <div class="stat-box"><small>Koruma Sağlığı</small><strong>%${h.score || 0} • ${currentTarget.isDeviceOwner ? 'Device Owner' : (currentTarget.isAdminActive ? 'Device Admin' : 'Admin Yok')}</strong></div>
+        <div class="stat-box"><small>Koruma Sağlığı (Hedef Yetkileri)</small><strong>%${h.score || 0} • ${permHealthLabel}</strong></div>
         <div class="stat-box"><small>Pil &amp; Sürüm</small><strong>${h.hasBattery === false ? 'Fişli TV' : `%${currentTarget.batteryPct ?? '?'} ${currentTarget.isCharging ? '⚡' : ''}`} • v${esc(currentTarget.versionName || '1.0')}</strong></div>
         <div class="stat-box"><small>Son Bağlantı &amp; IP</small><strong>${esc(currentTarget.lastChannel || '-')}${currentTarget.localIp ? ' • ' + esc(currentTarget.localIp) : ''} (${timeAgo(currentTarget.lastSeenAt)})</strong></div>
       `;
@@ -401,11 +405,15 @@
           renderMaster();
         };
       });
+      const keyMismatch = !!(currentTarget.keyCheck && state.keyCheck && currentTarget.keyCheck !== state.keyCheck);
       const missing = [];
       if (!h.deviceAdmin && !h.deviceOwner) missing.push('Cihaz Yöneticisi');
       if (!h.accessibility) missing.push('Erişilebilirlik');
       if (!h.overlay) missing.push('Üstte Gösterme');
-      if (missing.length > 0) {
+      if (keyMismatch) {
+        missingBar.classList.remove('hidden');
+        $('targetMissingPermsText').textContent = `⚠️ ${currentTarget.deviceName || 'Hedef'} farklı şifre/anahtarla eşleşmiş görünüyor (komutlar bu yüzden çalışmayabilir). O cihazda "Ana Cihaza Bağlan" ile yeniden eşleştirin.`;
+      } else if (missing.length > 0) {
         missingBar.classList.remove('hidden');
         $('targetMissingPermsText').textContent = `${currentTarget.deviceName || 'Hedef'} eksik kritik yetkiler: ${missing.join(', ')}.`;
       } else {
@@ -578,11 +586,16 @@
       peers.forEach((p) => {
         const sameFam = myFam && (p.familyId || '').trim().toUpperCase() === myFam;
         const isPaired = pairedSet.has(p.deviceId);
+        const keyBad = !!(sameFam && p.keyCheck && state.keyCheck && p.keyCheck !== state.keyCheck);
+        const roleTr = p.role === 'master' ? 'Ana Yönetici' : (p.role === 'target' ? 'Hedef Cihaz' : 'Kurulmamış');
         let statusTag = '<span class="pill pill-warn">Farklı Aile</span>';
         let hintTxt = 'Eşleşmek için bu cihazdaki Eşleştirme Kodu ile Hedef Cihaz kurulumu yapın.';
-        if (isPaired) {
+        if (keyBad) {
+          statusTag = '<span class="pill pill-danger">Şifre / Anahtar Uyuşmuyor!</span>';
+          hintTxt = 'Bu cihaz aynı Aile Kodunda ama farklı şifreyle kurulmuş; komutları reddeder. O cihazda Ana Cihaza Bağlan ile yeniden eşleştirin.';
+        } else if (isPaired) {
           statusTag = '<span class="pill pill-ok">Eşleşmiş Hedef</span>';
-          hintTxt = 'Komutlar ve durum senkronizasyonu aktif.';
+          hintTxt = 'Bu cihaz Hedef Cihazdır; komutlar ve durum senkronizasyonu aktif.';
         } else if (p.role === 'target' && sameFam) {
           statusTag = '<span class="pill pill-sky">Aynı Aile • Hazır</span>';
           hintTxt = 'Durum çekmek için "Durum Çek" düğmesine basın.';
@@ -598,7 +611,7 @@
         div.className = 'log-item';
         div.innerHTML = `
           <div class="log-top">
-            <span><strong>${esc(p.deviceName)}</strong> (${esc(p.role)})</span>
+            <span><strong>${esc(p.deviceName)}</strong> (${esc(roleTr)})</span>
             ${statusTag}
           </div>
           <div class="muted small">${esc(p.ip)}:${p.httpPort || 48922} • Model: ${esc(p.model)} • Aile: ${esc(p.familyId || '-')} • v${esc(p.versionName)}</div>
@@ -1046,7 +1059,11 @@
       setTimeout(() => { N.refreshTargetsNow(); loadState(); }, 800);
     } catch (e) { }
   };
-  window.onAilemCommandDispatched = (cmd, wroteFile, lanSent, tunnelSent) => {
+  window.onAilemCommandDispatched = (cmd, wroteFile, lanSent, tunnelSent, lanErr) => {
+    if (lanErr && !lanSent) {
+      showToast('Hedef reddetti: ' + lanErr);
+      return;
+    }
     const channels = [];
     if (wroteFile) channels.push('Dosya');
     if (lanSent) channels.push('Wi-Fi');

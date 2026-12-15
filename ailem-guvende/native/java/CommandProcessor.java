@@ -297,6 +297,8 @@ public class CommandProcessor {
             o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
             o.put("role", state.getRole());
             o.put("familyId", state.getFamilyId());
+            String hmac = state.getHmacKeyB64();
+            o.put("keyCheck", hmac.isEmpty() ? "" : GuardianCrypto.sha256Hex("KEYCHK|" + hmac).substring(0, 12));
             o.put("timestamp", System.currentTimeMillis());
 
             PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);

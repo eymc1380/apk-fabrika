@@ -67,6 +67,7 @@ public class LanLinkManager {
         public String role;
         public String familyId;
         public String familyHash;
+        public String keyCheck;
         public long masterCreatedAtMs;
         public String ip;
         public int httpPort;
@@ -111,11 +112,16 @@ public class LanLinkManager {
 
     private volatile long lastSubnetScanMs = 0L;
     private volatile OutboundPairSession outboundPair = null;
+    private volatile String lastCommandError = "";
 
     private ServerSocket serverSocket;
     private DatagramSocket udpSocket;
     private int actualHttpPort = HTTP_PORT;
     private volatile boolean running = false;
+
+    public String getLastCommandError() {
+        return lastCommandError;
+    }
 
     private NsdManager nsdManager;
     private NsdManager.RegistrationListener regListener;
@@ -174,6 +180,7 @@ public class LanLinkManager {
                 o.put("model", p.model);
                 o.put("role", p.role);
                 o.put("familyId", p.familyId == null ? "" : p.familyId);
+                o.put("keyCheck", p.keyCheck == null ? "" : p.keyCheck);
                 o.put("masterCreatedAtMs", p.masterCreatedAtMs);
                 o.put("ip", p.ip);
                 o.put("httpPort", p.httpPort);
@@ -212,6 +219,7 @@ public class LanLinkManager {
         if (!state.isLanEnabled() || signedEnvelope == null) return false;
         String targetId = signedEnvelope.optString("targetDeviceId", "ALL");
         boolean sent = false;
+        lastCommandError = "";
         java.util.Set<String> triedIds = new java.util.HashSet<>();
         java.util.Set<String> triedEndpoints = new java.util.HashSet<>();
 
@@ -228,6 +236,8 @@ public class LanLinkManager {
                     if (st != null && callback != null) {
                         callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
                     }
+                } else if (resp != null && !resp.optBoolean("ignored", false) && !resp.optString("error", "").isEmpty()) {
+                    lastCommandError = (p.deviceName != null ? p.deviceName : p.ip) + ": " + resp.optString("error");
                 }
             }
         }
@@ -255,6 +265,8 @@ public class LanLinkManager {
                     callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
                 }
                 probeHostHttp(tip, tport);
+            } else if (resp != null && !resp.optBoolean("ignored", false) && !resp.optString("error", "").isEmpty()) {
+                lastCommandError = t.optString("deviceName", tip) + ": " + resp.optString("error");
             }
         }
         return sent;
@@ -359,8 +371,10 @@ public class LanLinkManager {
             String peerName = info.optString("deviceName", ip);
             String peerRole = info.optString("role", "");
             String peerFamHash = info.optString("familyHash", "");
+            String peerKeyCheck = info.optString("keyCheck", "");
             String peerFam = info.optString("familyId", "");
             String myFamHash = myFamilyHash();
+            String myKey = myKeyCheck();
 
             res.put("ok", true);
             res.put("deviceName", peerName);
@@ -369,6 +383,12 @@ public class LanLinkManager {
             res.put("httpPort", info.optInt("httpPort", port));
 
             if (GuardianState.ROLE_TARGET.equals(peerRole) && !myFamHash.isEmpty() && myFamHash.equals(peerFamHash)) {
+                if (!myKey.isEmpty() && !peerKeyCheck.isEmpty() && !myKey.equals(peerKeyCheck)) {
+                    res.put("matched", false);
+                    res.put("reason", "key_mismatch");
+                    res.put("message", peerName + " (" + ip + ") aynı Aile Kodunda ancak ŞİFRESİ/ANAHTARI UYUŞMUYOR! Komutlar bu yüzden reddedilir; o cihazı 'Ana Cihaza Bağlan' ile yeniden eşleştirin.");
+                    return res;
+                }
                 JSONObject st = getJsonFast(ip, info.optInt("httpPort", port), "/api/status", 2500, 5000);
                 if (st != null && callback != null) {
                     callback.onRemoteStatusReceived(st, "Wi-Fi LAN");
@@ -614,6 +634,11 @@ public class LanLinkManager {
         return fam.isEmpty() ? "" : GuardianCrypto.sha256Hex("FAM|" + fam).substring(0, 16);
     }
 
+    private String myKeyCheck() {
+        String hmac = state.getHmacKeyB64();
+        return hmac.isEmpty() ? "" : GuardianCrypto.sha256Hex("KEYCHK|" + hmac).substring(0, 12);
+    }
+
     private JSONObject getDeviceInfoJson() {
         JSONObject o = new JSONObject();
         try {
@@ -624,6 +649,7 @@ public class LanLinkManager {
             o.put("role", state.getRole());
             o.put("familyId", state.isConfigured() ? state.getFamilyId() : "");
             o.put("familyHash", myFamilyHash());
+            o.put("keyCheck", myKeyCheck());
             o.put("masterCreatedAtMs", GuardianState.ROLE_MASTER.equals(state.getRole()) ? state.getMasterCreatedAtMs() : 0L);
             o.put("httpPort", actualHttpPort);
             try {
@@ -924,10 +950,12 @@ public class LanLinkManager {
         PeerInfo p = existing != null ? existing : new PeerInfo();
         String newRole = o.optString("role", "");
         String newFam = o.optString("familyId", "");
+        String newKeyChk = o.optString("keyCheck", "");
         boolean changed = existing == null
                 || !ip.equals(p.ip)
                 || !newRole.equals(p.role)
                 || !newFam.equals(p.familyId)
+                || !newKeyChk.equals(p.keyCheck == null ? "" : p.keyCheck)
                 || p.versionCode != o.optLong("versionCode", 0L);
         p.deviceId = id;
         p.deviceName = o.optString("deviceName", ip);
@@ -935,6 +963,7 @@ public class LanLinkManager {
         p.role = newRole;
         p.familyId = newFam;
         p.familyHash = o.optString("familyHash", "");
+        p.keyCheck = newKeyChk;
         p.masterCreatedAtMs = o.optLong("masterCreatedAtMs", 0L);
         p.ip = ip;
         p.httpPort = o.optInt("httpPort", HTTP_PORT);
