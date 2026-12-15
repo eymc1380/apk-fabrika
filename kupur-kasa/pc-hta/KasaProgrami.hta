@@ -259,7 +259,7 @@ var G_CENTRAL_TXT = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYO
 var G_DEFAULT_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ";
 
 // ================= GUNCELLEME AYARLARI =================
-var G_APP_VERSION = "2.6";
+var G_APP_VERSION = "2.7";
 var G_UPDATE_DIR = "\\\\usr01.anocecfs.vakifbank.intra\\dphsube\\S129\\OPERASYON SERVİSİ\\KASA DEFTERİ\\Guncelleme";
 // =======================================================
 
@@ -1687,8 +1687,12 @@ function BuildTabs() {
     var btnText = g_showOthers ? "[ - ] Diger Kasalar" : "[ + ] Diger Kasalar";
     html += "<button class='tbn tbo' onclick='ToggleOthers()'>" + btnText + "</button>";
     
+    var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    if (isE) {
+        html += getTabHtml("Kasa Esitleme");
+    }
+    
     if (g_showOthers) {
-        var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
         if (!isE) {
             html += getTabHtml(g_ERHAN);
         }
@@ -1753,7 +1757,7 @@ function ShowTab(nm, isTick) {
                     elLD.innerHTML = RenderDovizLog();
                 }
             }
-        } else if (nm !== "Arsiv") {
+        } else if (nm !== "Arsiv" && nm !== "Kasa Esitleme") {
             var elL = document.getElementById("d_log"); 
             if (elL) {
                 var fpLog = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? "" : nm;
@@ -1813,6 +1817,8 @@ function ShowTab(nm, isTick) {
             document.getElementById("divContent").innerHTML = RenderDoviz();
         } else if (nm === "Arsiv") {
             document.getElementById("divContent").innerHTML = RenderArchive();
+        } else if (nm === "Kasa Esitleme") {
+            document.getElementById("divContent").innerHTML = RenderKasaEsitleme();
         } else {
             var fpLog2 = (nm.toLowerCase() === g_ERHAN.toLowerCase()) ? "" : nm;
             g_lastLogSig = GetLogFileSig(TF(), fpLog2);
@@ -1821,6 +1827,231 @@ function ShowTab(nm, isTick) {
     }
     SetStatus("Son guncelleme: " + TS());
 }
+
+// ================= KASA ESITLEME (MANUEL GUN SONU DEVRI) =================
+function RenderKasaEsitleme() {
+    var isE = (g_curUser.toLowerCase() === g_ERHAN.toLowerCase());
+    var lck = IsLocked();
+    var canDo = isE && !lck;
+    var st = GetDayState();
+    var grandC = [0,0,0,0,0,0,0];
+    for (var p = 0; p < g_pCnt; p++) {
+        var tmpC = [0,0,0,0,0,0,0]; LoadCounts(g_persons[p], tmpC, null);
+        for (var k = 0; k < 7; k++) grandC[k] = R(grandC[k] + tmpC[k]);
+    }
+    var curGrandTot = GetTotal(grandC);
+
+    var html = "<div style='margin-right:15px;'>";
+    html += "<div class='card ec' style='margin-right:0;min-width:370px;max-width:440px;'>";
+    html += "<div class='ctitle'>&#9632; Kasa Esitleme (Manuel Gun Sonu Devri)";
+    html += canDo ? "<span style='font-size:11px;color:#cc0000'>Hazir</span>" : "<span style='font-size:11px;color:#666666'>" + (lck ? "Kilitli" : "Yetkisiz") + "</span>";
+    html += "</div>";
+    html += "<div class='infonote' style='margin-bottom:12px'>Uzun sure kasaya bakilmadiginda veya izin/tatil donusunde tum sube kupurlerini buradan girip kaydedin. <b>Kaydet</b> yapildiginda bu kupurler bir onceki <b>Gun Sonu bakiyesi</b> olarak islenir, personel kasalari sifirlanir ve <b>Gun Basi</b> islemi bu bakiye uzerinden baslatilmaya hazir olur.</div>";
+
+    html += "<table class='dt'>";
+    for (var i = 0; i < 7; i++) {
+        var d = g_DENOMS[i];
+        var nextId = (i < 6) ? ("eq_" + (i + 1)) : "eq_vit";
+        html += "<tr>";
+        html += "<td class='tdc'><input id='eq_" + i + "' value='0' " + (canDo ? "" : "disabled ") +
+            "onfocus='this.value=this.value.replace(/\\./g,\"\");this.select();' " +
+            "oninput='CalcKasaEsitleme()' " +
+            "onkeydown='if(event.keyCode==13){var nx=document.getElementById(\"" + nextId + "\");if(nx){nx.focus();nx.select();}}' " +
+            "onblur='this.value=fmtCnt(parseFloat(this.value.replace(/\\./g,\"\").replace(/,/g,\".\"))||0); CalcKasaEsitleme();'></td>";
+        html += "<td class='tdx'>x</td><td class='tdd'>" + d + "</td><td class='tdeq'>=</td>";
+        html += "<td class='tda' id='eqa_" + i + "'>0,00</td></tr>";
+    }
+    html += "</table><hr class='dtdiv'>";
+    html += "<div class='totals'>";
+    html += "<div class='trow tmain'><span class='tlbl'>Genel Toplam</span><span class='tval' id='eq_tot'>0,00</span></div>";
+    html += "<div class='trow tnob'><span class='tlbl'>Deste Olmayan</span><span class='tval' id='eq_nob'>0,00</span></div>";
+    html += "<div class='trow tbun'><span class='tlbl'>Desteler</span><span class='tval' id='eq_bun'>0,00</span></div>";
+    html += "</div>";
+
+    html += "<div class='vitbox' style='margin-top:10px'>";
+    html += "<span>Sistem Kasa (VIT) <span style='font-size:10px;color:#666;font-weight:normal'>(Istege bagli)</span>:</span>";
+    html += "<input id='eq_vit' value='' placeholder='0,00' " + (canDo ? "" : "disabled ") +
+        "onfocus='this.value=this.value.replace(/\\./g,\"\");this.select();' " +
+        "oninput='CalcKasaEsitleme()' " +
+        "onblur='if(this.value.trim()!==\"\")this.value=fmtTR(parseFloat(this.value.replace(/\\./g,\"\").replace(/,/g,\".\"))||0); CalcKasaEsitleme();'>";
+    html += "</div>";
+    html += "<div class='vitdiff' id='eq_vdiff'></div>";
+
+    if (canDo) {
+        html += "<div class='arow' style='margin-top:10px'>";
+        html += "<button class='badd' style='flex:1;padding:8px' onclick='FillKasaEsitlemeCurrent()'>Mevcut Bakiyeyi Getir</button>";
+        html += "<button class='badd' style='flex:1;padding:8px;color:#cc0000' onclick='ClearKasaEsitleme()'>Temizle</button>";
+        html += "</div>";
+        html += "<button class='bprimary' style='background:#059669;margin-top:6px' onclick='SaveKasaEsitleme()'>Kaydet ve Gun Sonu Bakiyesine Isle</button>";
+    }
+    html += "</div></div>";
+
+    // Sağ bilgi kartı: Mevcut sistem durumu
+    html += "<div>";
+    html += "<div class='card' style='margin-right:0;min-width:290px;max-width:340px;'>";
+    html += "<div class='ctitle' style='font-size:13px'>&#9632; Mevcut Sistem Durumu</div>";
+    html += "<div style='font-size:12px;line-height:1.7;color:#333333'>";
+    html += "<div>Gun Durumu: <b style='color:" + (st === "SONU" ? "#cc0000" : "#004080") + "'>" + (st === "SONU" ? "GUN SONU (Devirde)" : "GUN BASI (Aktif Gun)") + "</b></div>";
+    html += "<div>Mevcut Sube Toplami: <b style='color:#004080'>" + fmtTR(curGrandTot) + " TL</b></div>";
+    html += "<hr style='margin:10px 0;border:none;border-top:1px dashed #cccccc'>";
+    html += "<div style='font-weight:bold;color:#004080;margin-bottom:4px'>Kaydet dediginizde neler olur?</div>";
+    html += "<div style='font-size:11.5px;color:#444444'>";
+    html += "1. Mevcut veriler otomatik yedeklenir.<br>";
+    html += "2. Tum personel kasalari sifirlanir.<br>";
+    html += "3. Girdiginiz kupurler <b>Gun Sonu bakiyesi</b> olarak Ana Kasaya islenir.<br>";
+    html += "4. Bugune ait eski transfer varsa arsivlenir.<br>";
+    html += "5. Sistem <b>Gun Sonu</b> durumuna gecer ve <b>Gun Basi Yap</b> butonu bu bakiye uzerinden acilir.<br>";
+    html += "6. Mobil esitleme icin <b>Gun Sonu Devir QR</b> kodu otomatik acilir.";
+    html += "</div></div></div></div>";
+
+    return html;
+}
+
+function CalcKasaEsitleme() {
+    var tot = 0, bun = 0, nob = 0;
+    for (var i = 0; i < 7; i++) {
+        var el = document.getElementById("eq_" + i);
+        var aEl = document.getElementById("eqa_" + i);
+        if (!el) continue;
+        var c = parseFloat(el.value.replace(/\./g, "").replace(/,/g, ".")) || 0;
+        if (c < 0) c = 0;
+        var d = g_DENOMS[i];
+        var lt = R(c * d);
+        tot = R(tot + lt);
+        if (d !== 1) {
+            var ci = Math.floor(c);
+            bun += Math.floor(ci / g_B) * g_B * d;
+            nob += (ci % g_B) * d;
+        }
+        if (aEl) aEl.innerHTML = fmtTR(lt);
+    }
+    var eTot = document.getElementById("eq_tot"); if (eTot) eTot.innerHTML = fmtTR(tot);
+    var eNob = document.getElementById("eq_nob"); if (eNob) eNob.innerHTML = fmtTR(nob);
+    var eBun = document.getElementById("eq_bun"); if (eBun) eBun.innerHTML = fmtTR(bun);
+
+    var elV = document.getElementById("eq_vit");
+    var elD = document.getElementById("eq_vdiff");
+    if (elV && elD) {
+        var txtV = elV.value.trim().replace(/\./g, "").replace(/,/g, ".");
+        if (txtV === "") {
+            elD.innerHTML = "";
+        } else {
+            var valV = parseFloat(txtV) || 0;
+            var diff = R(tot - valV);
+            if (diff > 0) { elD.innerHTML = "Fazla: +" + fmtTR(diff); elD.style.color = "#008000"; }
+            else if (diff < 0) { elD.innerHTML = "Noksan: " + fmtTR(diff); elD.style.color = "#cc0000"; }
+            else { elD.innerHTML = "TAM"; elD.style.color = "#004080"; }
+        }
+    }
+}
+
+function FillKasaEsitlemeCurrent() {
+    var grandC = [0,0,0,0,0,0,0];
+    for (var p = 0; p < g_pCnt; p++) {
+        var tmpC = [0,0,0,0,0,0,0]; LoadCounts(g_persons[p], tmpC, null);
+        for (var k = 0; k < 7; k++) grandC[k] = R(grandC[k] + tmpC[k]);
+    }
+    var eV = {val:0}; LoadCounts(g_ERHAN, [0,0,0,0,0,0,0], eV);
+    for (var i = 0; i < 7; i++) {
+        var el = document.getElementById("eq_" + i);
+        if (el) el.value = fmtCnt(grandC[i]);
+    }
+    var elV = document.getElementById("eq_vit");
+    if (elV) elV.value = (eV.val > 0) ? fmtTR(eV.val) : "";
+    CalcKasaEsitleme();
+}
+
+function ClearKasaEsitleme() {
+    for (var i = 0; i < 7; i++) {
+        var el = document.getElementById("eq_" + i);
+        if (el) el.value = "0";
+    }
+    var elV = document.getElementById("eq_vit");
+    if (elV) elV.value = "";
+    CalcKasaEsitleme();
+}
+
+function SaveKasaEsitleme() {
+    if (IsLocked()) { alert("Sistem kilitli! Islem yapilamaz."); return; }
+    if (g_curUser.toLowerCase() !== g_ERHAN.toLowerCase()) { alert("Bu islemi sadece Ana Kasa sahibi yapabilir."); return; }
+
+    var eqC = [0,0,0,0,0,0,0];
+    for (var i = 0; i < 7; i++) {
+        var el = document.getElementById("eq_" + i);
+        var raw = el ? el.value.trim().replace(/\./g, "").replace(/,/g, ".") : "0";
+        var v = parseFloat(raw);
+        if (isNaN(v) || v < 0) {
+            alert(g_DENOMS[i] + " TL kupur degeri gecersiz veya negatif olamaz!");
+            return;
+        }
+        if (i < 6 && (v % 1 !== 0)) {
+            alert(g_DENOMS[i] + " TL kagit banknot adedi tam sayi olmalidir!");
+            return;
+        }
+        eqC[i] = (i < 6) ? Math.floor(v) : R(v);
+    }
+
+    var elV = document.getElementById("eq_vit");
+    var txtV = elV ? elV.value.trim().replace(/\./g, "").replace(/,/g, ".") : "";
+    var vitVal = (txtV === "") ? 0 : (parseFloat(txtV) || 0);
+    if (vitVal < 0) vitVal = 0;
+
+    var tot = GetTotal(eqC);
+    var bun = 0, nob = 0;
+    for (var j = 0; j < 6; j++) {
+        bun += Math.floor(eqC[j] / g_B) * g_B * g_DENOMS[j];
+        nob += (eqC[j] % g_B) * g_DENOMS[j];
+    }
+
+    var msg = "KASA ESITLEME (MANUEL GUN SONU DEVRI)\n\n" +
+        "Genel Toplam: " + fmtTR(tot) + " TL\n" +
+        "Desteler: " + fmtTR(bun) + " TL\n" +
+        "Deste Olmayan: " + fmtTR(nob) + " TL\n" +
+        (vitVal > 0 ? ("Sistem Kasa (VIT): " + fmtTR(vitVal) + " TL\n") : "") +
+        "\n* Onceki durum otomatik yedeklenecek\n" +
+        "* Tum personel kasalari sifirlanacak\n" +
+        "* Bu kupurler Gun Sonu bakiyesi olarak Ana Kasaya yazilacak\n" +
+        "* Gun Basi islemi bu bakiye uzerinden baslatilmaya hazir olacak\n\n" +
+        "Devam etmek istiyor musunuz?";
+    if (!confirm(msg)) return;
+
+    CreateBackup("KasaEsitleme_Oncesi");
+
+    var eqV = { val: R(vitVal), othersAdded: 0 };
+    var zC = [0,0,0,0,0,0,0], zV = { val: 0, othersAdded: 0 };
+    SaveCounts(g_ERHAN, eqC, eqV);
+    for (var p = 0; p < g_pCnt; p++) {
+        if (g_persons[p].toLowerCase() !== g_ERHAN.toLowerCase()) {
+            SaveCounts(g_persons[p], zC, zV);
+        }
+    }
+
+    try {
+        var fp = DF() + "\\gun_sonu_" + DS() + ".txt";
+        var f = fso.CreateTextFile(fp, true, false);
+        f.WriteLine("=== GUN SONU (KASA ESITLEME) === " + (new Date()).toString());
+        for (var k = 0; k < 7; k++) f.WriteLine(g_DENOMS[k] + " TL x " + eqC[k] + " = " + fmtTR(eqC[k] * g_DENOMS[k]));
+        f.WriteLine("TOPLAM: " + fmtTR(tot));
+        f.Close();
+    } catch(e) {}
+
+    try {
+        var tf = TF();
+        if (fso.FileExists(tf)) {
+            var tsArch = new Date();
+            var stA = P2(tsArch.getHours()) + P2(tsArch.getMinutes()) + P2(tsArch.getSeconds());
+            fso.MoveFile(tf, tf.replace(".txt", "_arsiv_" + stA + ".txt"));
+        }
+    } catch(e) {}
+
+    SetDayState("SONU");
+    CreateBackup("KasaEsitleme");
+    ShowTab(g_ERHAN, false);
+    BuildTabs();
+    SetStatus("Kasa Esitleme tamamlandi (Gun Sonu bakiyesi: " + fmtTR(tot) + " TL) - " + TS());
+    ShowTransferQrModal("EOD", eqC, "Kasa Esitleme kaydedildi! Telefonu bu bakiye ile esitlemek icin QR okutun, ardindan 'Gun Basi Yap' ile gune baslayin.", "");
+}
+// =========================================================================
 
 function RenderPerson(nm) {
     var ct = [0,0,0,0,0,0,0], vit = {val:0}, meta = {editor:"", time:""}; LoadCounts(nm, ct, vit, meta);
