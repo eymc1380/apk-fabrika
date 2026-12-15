@@ -735,8 +735,10 @@ public class GuardianAccessibilityService extends AccessibilityService {
         OtaNodeCandidate best = null;
         String selfPkg = getPackageName();
         Set<String> seenPkgs = new java.util.LinkedHashSet<>();
+        StringBuilder xrayBuf = diagOut != null ? new StringBuilder() : null;
         for (AccessibilityNodeInfo root : roots) {
             if (root == null) continue;
+            try { root.refresh(); } catch (Exception ignored) { }
             CharSequence pCs = root.getPackageName();
             String rPkg = pCs == null ? "" : pCs.toString();
             if (diagOut != null && !rPkg.isEmpty() && seenPkgs.add(rPkg)) {
@@ -770,10 +772,36 @@ public class GuardianAccessibilityService extends AccessibilityService {
             java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
             q.add(root);
             int visited = 0;
+            int xraySamples = 0;
+            StringBuilder rootNodesInfo = xrayBuf != null ? new StringBuilder() : null;
             while (!q.isEmpty() && visited < 500) {
                 AccessibilityNodeInfo node = q.poll();
                 if (node == null) continue;
                 visited++;
+                if (rootNodesInfo != null && xraySamples < 10) {
+                    CharSequence nt = node.getText();
+                    CharSequence nd = node.getContentDescription();
+                    String nvid = node.getViewIdResourceName();
+                    String ncls = node.getClassName() == null ? "" : node.getClassName().toString();
+                    boolean interesting = (nt != null && nt.length() > 0)
+                            || (nd != null && nd.length() > 0)
+                            || node.isClickable()
+                            || ncls.endsWith("Button");
+                    if (interesting) {
+                        xraySamples++;
+                        int dot = ncls.lastIndexOf('.');
+                        String cShort = dot >= 0 ? ncls.substring(dot + 1) : ncls;
+                        int slash = nvid == null ? -1 : nvid.lastIndexOf('/');
+                        String idShort = slash >= 0 ? nvid.substring(slash + 1) : (nvid == null ? "" : nvid);
+                        if (rootNodesInfo.length() > 0) rootNodesInfo.append(" | ");
+                        rootNodesInfo.append(cShort);
+                        if (!idShort.isEmpty()) rootNodesInfo.append('#').append(idShort);
+                        rootNodesInfo.append(":\"").append(nt != null ? nt : (nd != null ? nd : "")).append('"');
+                        rootNodesInfo.append("[e=").append(node.isEnabled() ? 1 : 0)
+                                .append(",c=").append(node.isClickable() ? 1 : 0)
+                                .append(",v=").append(node.isVisibleToUser() ? 1 : 0).append(']');
+                    }
+                }
                 if (node.isEnabled()) {
                     if (isSettings) {
                         if (node.isCheckable() && !node.isChecked()) {
@@ -801,9 +829,21 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     if (child != null) q.add(child);
                 }
             }
+            if (xrayBuf != null && best == null) {
+                String shortVis = visible.length() > 90 ? visible.substring(0, 90) : visible;
+                xrayBuf.append(' ').append(rPkg)
+                        .append("(n=").append(visited)
+                        .append(",rch=").append(root.getChildCount())
+                        .append(",err=").append(hasInstallErrorVisible ? 1 : 0)
+                        .append(",vis=\"").append(shortVis).append('"')
+                        .append(",nodes=[").append(rootNodesInfo).append("])");
+            }
             if (isSettings && best == null && uncheckedSwitches.size() == 1) {
                 best = new OtaNodeCandidate(uncheckedSwitches.get(0), true, 85, rPkg, "Tek anahtar");
             }
+        }
+        if (best == null && diagOut != null && xrayBuf != null && xrayBuf.length() > 0) {
+            diagOut.append(xrayBuf);
         }
         return best;
     }
