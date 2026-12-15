@@ -1061,11 +1061,93 @@ public class GuardianState {
                         statusJson.put("httpPort", prev.optInt("httpPort", LanLinkManager.HTTP_PORT));
                     }
                 }
+                JSONObject aliases = new JSONObject(prefs.getString("targetAliasesJson", "{}"));
+                String pendingAlias = aliases.optString(tid, "").trim();
+                if (!pendingAlias.isEmpty()) {
+                    if (pendingAlias.equals(statusJson.optString("deviceName", "").trim())) {
+                        aliases.remove(tid);
+                        prefs.edit().putString("targetAliasesJson", aliases.toString()).apply();
+                    } else {
+                        statusJson.put("deviceName", pendingAlias);
+                    }
+                }
                 statusJson.put("lastSeenAt", System.currentTimeMillis());
                 if (channel != null && !channel.isEmpty()) statusJson.put("lastChannel", channel);
                 all.put(tid, statusJson);
                 prefs.edit().putString("pairedTargetsJson", all.toString()).apply();
             } catch (Exception ignored) { }
+        }
+    }
+
+    public boolean removePairedTarget(String deviceId) {
+        if (deviceId == null || deviceId.trim().isEmpty()) return false;
+        String tid = deviceId.trim();
+        synchronized (LOCK) {
+            try {
+                pendingAppChunks.remove(tid);
+                JSONObject all = new JSONObject(prefs.getString("pairedTargetsJson", "{}"));
+                boolean existed = all.has(tid);
+                all.remove(tid);
+                JSONObject aliases = new JSONObject(prefs.getString("targetAliasesJson", "{}"));
+                aliases.remove(tid);
+                prefs.edit()
+                        .putString("pairedTargetsJson", all.toString())
+                        .putString("targetAliasesJson", aliases.toString())
+                        .apply();
+                if (existed) addTamperLog("HEDEF_SILINDI", "Eski/seçili hedef kaydı silindi (" + tid.substring(0, Math.min(8, tid.length())) + ")");
+                return existed;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+    }
+
+    public boolean renamePairedTarget(String deviceId, String newName) {
+        if (deviceId == null || deviceId.trim().isEmpty() || newName == null || newName.trim().isEmpty()) return false;
+        String tid = deviceId.trim();
+        String cleanName = newName.trim();
+        synchronized (LOCK) {
+            try {
+                JSONObject all = new JSONObject(prefs.getString("pairedTargetsJson", "{}"));
+                JSONObject target = all.optJSONObject(tid);
+                if (target != null) {
+                    target.put("deviceName", cleanName);
+                    all.put(tid, target);
+                }
+                JSONObject aliases = new JSONObject(prefs.getString("targetAliasesJson", "{}"));
+                aliases.put(tid, cleanName);
+                prefs.edit()
+                        .putString("pairedTargetsJson", all.toString())
+                        .putString("targetAliasesJson", aliases.toString())
+                        .apply();
+                addTamperLog("HEDEF_ADI", "Hedef cihaz yeniden adlandırıldı: " + cleanName);
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+    }
+
+    public boolean updatePairedTargetIp(String deviceId, String newIp, int port) {
+        if (deviceId == null || deviceId.trim().isEmpty()) return false;
+        String tid = deviceId.trim();
+        synchronized (LOCK) {
+            try {
+                JSONObject all = new JSONObject(prefs.getString("pairedTargetsJson", "{}"));
+                JSONObject target = all.optJSONObject(tid);
+                if (target == null) return false;
+                if (newIp != null && !newIp.trim().isEmpty()) {
+                    target.put("localIp", newIp.trim());
+                }
+                if (port > 0) {
+                    target.put("httpPort", port);
+                }
+                all.put(tid, target);
+                prefs.edit().putString("pairedTargetsJson", all.toString()).apply();
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
         }
     }
 

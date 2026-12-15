@@ -261,6 +261,42 @@
         </div>
 
         <div id="selectedTargetStatus" class="status-grid"></div>
+        <div id="targetManageBar" class="btn-row hidden" style="margin-top:10px">
+          <button id="btnToggleEditTarget" type="button" class="btn btn-ghost btn-sm flex-1">✏️ Adını Değiştir / 🔧 Düzelt</button>
+          <button id="btnAskDeleteTarget" type="button" class="btn btn-danger-soft btn-sm">🗑️ Eski / Seçili Cihazı Sil</button>
+        </div>
+
+        <div id="targetEditPanel" class="subcard hidden" style="margin-top:10px">
+          <div class="eyebrow">CİHAZ YENİDEN ADLANDIRMA &amp; BAĞLANTI ONARIMI</div>
+          <div class="grid-2" style="margin-top:8px">
+            <label class="field">
+              <span>Yeni Cihaz Adı</span>
+              <input id="editTargetNameInput" type="text" placeholder="Örn. Salon TV veya Çocuk Telefonu" />
+            </label>
+            <div style="display:flex;align-items:flex-end">
+              <button id="btnSaveTargetRename" type="button" class="btn btn-primary btn-sm btn-block">✏️ Adını Kaydet</button>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top:8px">
+            <label class="field">
+              <span>Hedef Wi-Fi IP Adresi</span>
+              <input id="editTargetIpInput" type="text" placeholder="192.168.1.42" />
+            </label>
+            <div style="display:flex;align-items:flex-end">
+              <button id="btnRepairTarget" type="button" class="btn btn-secondary btn-sm btn-block">🔧 Düzelt &amp; Yeniden Çek</button>
+            </div>
+          </div>
+          <div id="targetRepairResult" class="alert hidden" style="margin-top:8px"></div>
+        </div>
+
+        <div id="targetDeleteConfirmBox" class="alert alert-warn hidden" style="margin-top:10px">
+          <div id="targetDeleteConfirmText" class="small"></div>
+          <div class="btn-row" style="margin-top:8px">
+            <button id="btnConfirmDeleteTarget" type="button" class="btn btn-danger btn-sm flex-1">Evet, Bu Kaydı Sil</button>
+            <button id="btnCancelDeleteTarget" type="button" class="btn btn-ghost btn-sm">Vazgeç</button>
+          </div>
+        </div>
+
         <div id="targetMissingPermsBar" class="alert alert-warn hidden" style="margin-top:10px">
           <div id="targetMissingPermsText" class="small"></div>
           <button id="btnGoRemoteAdb" type="button" class="btn btn-primary btn-sm" style="margin-top:8px">⚡ Telefondan (Wi-Fi ADB) İzin Ver</button>

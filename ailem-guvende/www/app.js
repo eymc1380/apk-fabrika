@@ -342,8 +342,8 @@
       conflictBanner.classList.add('hidden');
     }
 
-    // 3) Hedef Cihaz Seçici & Durum
-    const targets = state.pairedTargets || [];
+    // 3) Hedef Cihaz Seçici & Durum (en son aktif olan üstte)
+    const targets = [...(state.pairedTargets || [])].sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
     const sel = $('masterTargetSelect');
     const prevVal = selectedTargetId;
     sel.innerHTML = `<option value="ALL">Tüm Eşleşen Hedef Cihazlar (${targets.length})</option>`;
@@ -351,13 +351,14 @@
       const opt = document.createElement('option');
       opt.value = t.deviceId;
       const ipTag = t.localIp ? ` • ${t.localIp}` : '';
+      const shortId = (t.deviceId || '').slice(0, 4);
       const permTag = t.isDeviceOwner ? 'Tam Koruma Yetkili' : (t.isAdminActive ? 'Yetkiler Aktif' : 'Yetki Eksik');
-      opt.textContent = `${t.deviceName || t.model || 'Hedef'}${ipTag} (${permTag})`;
+      opt.textContent = `${t.deviceName || t.model || 'Hedef'}${ipTag} (${permTag} • ${timeAgo(t.lastSeenAt)} • #${shortId})`;
       sel.appendChild(opt);
     });
     if ([...sel.options].some((o) => o.value === prevVal)) {
       sel.value = prevVal;
-    } else if (targets.length > 0 && prevVal === 'ALL') {
+    } else {
       sel.value = 'ALL';
     }
     selectedTargetId = sel.value;
@@ -365,8 +366,15 @@
     const currentTarget = targets.find((t) => t.deviceId === selectedTargetId) || targets[0] || null;
     const statusGrid = $('selectedTargetStatus');
     const missingBar = $('targetMissingPermsBar');
+    const manageBar = $('targetManageBar');
+    const editPanel = $('targetEditPanel');
+    const delBox = $('targetDeleteConfirmBox');
     if (!currentTarget) {
       missingBar.classList.add('hidden');
+      manageBar.classList.add('hidden');
+      editPanel.classList.add('hidden');
+      delBox.classList.add('hidden');
+      manageBar.dataset.tid = '';
       statusGrid.innerHTML = `
         <div class="stat-box" style="grid-column:span 2">
           <small>Durum</small>
@@ -377,15 +385,35 @@
         if (lanTarget && lanTarget.ip) $('adbTargetIp').value = lanTarget.ip;
       }
     } else {
+      manageBar.classList.remove('hidden');
+      manageBar.dataset.tid = currentTarget.deviceId;
+      manageBar.dataset.tname = currentTarget.deviceName || currentTarget.model || 'Hedef';
+      manageBar.dataset.tip = currentTarget.localIp || '';
+      manageBar.dataset.tseen = timeAgo(currentTarget.lastSeenAt);
+      if (editPanel.dataset.loadedTid !== currentTarget.deviceId) {
+        editPanel.dataset.loadedTid = currentTarget.deviceId;
+        $('editTargetNameInput').value = currentTarget.deviceName || '';
+        $('editTargetIpInput').value = currentTarget.localIp || '';
+        $('targetRepairResult').className = 'alert hidden';
+        delBox.classList.add('hidden');
+      }
+
       const h = currentTarget.health || {};
       const lockTxt = currentTarget.screenLocked
         ? `KİLİTLİ (${formatDuration(currentTarget.lockRemainingSec)})`
         : (currentTarget.inSleepSchedule ? 'Uyku Kilidi' : 'Açık');
-      const allBanner = (selectedTargetId === 'ALL' && targets.length > 1)
+      const allBanner = targets.length > 1
         ? `<div class="stat-box" style="grid-column:span 2">
-             <small>Önizlenen Hedef (${targets.length} cihaz bağlı — tümüne komut gider, tek cihaz seçebilirsiniz)</small>
-             <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
-               ${targets.map((t) => `<button type="button" class="btn ${t.deviceId === currentTarget.deviceId ? 'btn-secondary' : 'btn-ghost'} btn-sm act-pick-tgt" data-tid="${esc(t.deviceId)}">${esc(t.deviceName || 'Hedef')} (${esc(t.localIp || 'İnternet')})</button>`).join('')}
+             <small>Kayıtlı Hedefler (${targets.length} cihaz — eskisini 🗑️ ile silebilir, yenisini seçip ✏️/🔧 düzeltebilirsiniz)</small>
+             <div class="btn-row" style="margin-top:6px;flex-wrap:wrap;gap:6px">
+               ${targets.map((t) => {
+                 const sid = (t.deviceId || '').slice(0, 4);
+                 const activeCls = t.deviceId === currentTarget.deviceId ? 'btn-secondary' : 'btn-ghost';
+                 return `<div style="display:inline-flex;gap:4px;align-items:center">
+                   <button type="button" class="btn ${activeCls} btn-sm act-pick-tgt" data-tid="${esc(t.deviceId)}">${esc(t.deviceName || 'Hedef')} (${esc(t.localIp || 'İnternet')} • ${esc(timeAgo(t.lastSeenAt))} • #${esc(sid)})</button>
+                   <button type="button" class="btn btn-danger-soft btn-sm act-del-tgt" data-tid="${esc(t.deviceId)}" data-tname="${esc(t.deviceName || 'Hedef')}" data-tip="${esc(t.localIp || '')}" data-tseen="${esc(timeAgo(t.lastSeenAt))}" title="Bu kaydı sil">🗑️</button>
+                 </div>`;
+               }).join('')}
              </div>
            </div>`
         : '';
@@ -402,7 +430,17 @@
         btn.onclick = () => {
           selectedTargetId = btn.dataset.tid;
           delete $('adbTargetIp').dataset.dirty;
+          delete editPanel.dataset.loadedTid;
           renderMaster();
+        };
+      });
+      statusGrid.querySelectorAll('.act-del-tgt').forEach((btn) => {
+        btn.onclick = () => {
+          editPanel.classList.add('hidden');
+          delBox.dataset.tid = btn.dataset.tid;
+          $('targetDeleteConfirmText').textContent =
+            `"${btn.dataset.tname}" (${btn.dataset.tip || 'İnternet'} • #${btn.dataset.tid.slice(0, 4)} • Son: ${btn.dataset.tseen}) kaydını listeden silmek istiyor musunuz?`;
+          delBox.classList.remove('hidden');
         };
       });
       const keyMismatch = !!(currentTarget.keyCheck && state.keyCheck && currentTarget.keyCheck !== state.keyCheck);
@@ -810,7 +848,66 @@
     $('masterTargetSelect').onchange = () => {
       selectedTargetId = $('masterTargetSelect').value;
       delete $('adbTargetIp').dataset.dirty;
+      delete $('targetEditPanel').dataset.loadedTid;
+      $('targetDeleteConfirmBox').classList.add('hidden');
       renderMaster();
+    };
+
+    $('btnToggleEditTarget').onclick = () => {
+      $('targetDeleteConfirmBox').classList.add('hidden');
+      $('targetEditPanel').classList.toggle('hidden');
+    };
+
+    $('btnSaveTargetRename').onclick = () => {
+      const tid = $('targetManageBar').dataset.tid;
+      const newName = $('editTargetNameInput').value.trim();
+      if (!tid) return showToast('Önce hedef cihaz seçin');
+      if (!newName) return showToast('Yeni cihaz adını yazın');
+      const res = JSON.parse(N.renamePairedTarget(tid, newName));
+      if (!res.ok) return showToast(res.error || 'Yeniden adlandırılamadı');
+      showToast(`Cihaz "${newName}" olarak adlandırıldı`);
+      delete $('targetEditPanel').dataset.loadedTid;
+      loadState();
+    };
+
+    $('btnRepairTarget').onclick = () => {
+      const tid = $('targetManageBar').dataset.tid;
+      const ip = $('editTargetIpInput').value.trim();
+      if (!tid) return showToast('Önce hedef cihaz seçin');
+      const box = $('targetRepairResult');
+      box.className = 'alert alert-info';
+      box.textContent = 'Cihaz bağlantısı test ediliyor, bilgiler ve uygulama listesi yenileniyor…';
+      $('btnRepairTarget').disabled = true;
+      N.repairPairedTarget(tid, ip);
+    };
+
+    $('btnAskDeleteTarget').onclick = () => {
+      const bar = $('targetManageBar');
+      const tid = bar.dataset.tid;
+      if (!tid) return;
+      $('targetEditPanel').classList.add('hidden');
+      const delBox = $('targetDeleteConfirmBox');
+      delBox.dataset.tid = tid;
+      $('targetDeleteConfirmText').textContent =
+        `"${bar.dataset.tname || 'Hedef'}" (${bar.dataset.tip || 'İnternet'} • #${tid.slice(0, 4)} • Son: ${bar.dataset.tseen || '-'}) kaydını listeden silmek istiyor musunuz?`;
+      delBox.classList.remove('hidden');
+    };
+
+    $('btnConfirmDeleteTarget').onclick = () => {
+      const delBox = $('targetDeleteConfirmBox');
+      const tid = delBox.dataset.tid || $('targetManageBar').dataset.tid;
+      if (!tid) return;
+      const res = JSON.parse(N.removePairedTarget(tid));
+      delBox.classList.add('hidden');
+      $('targetEditPanel').classList.add('hidden');
+      delete $('targetEditPanel').dataset.loadedTid;
+      if (selectedTargetId === tid) selectedTargetId = 'ALL';
+      showToast(res.ok ? 'Hedef cihaz kaydı silindi' : (res.error || 'Silinemedi'));
+      loadState();
+    };
+
+    $('btnCancelDeleteTarget').onclick = () => {
+      $('targetDeleteConfirmBox').classList.add('hidden');
     };
 
     $('btnCopyPairCode').onclick = () => {
@@ -1034,6 +1131,21 @@
         box.textContent = txt;
       }
       showToast(txt);
+      loadState();
+    } catch (e) { }
+  };
+  window.onAilemRepairResult = (jsonStr) => {
+    $('btnRepairTarget').disabled = false;
+    try {
+      const r = JSON.parse(jsonStr);
+      const box = $('targetRepairResult');
+      const txt = r.ok ? (r.message || 'Bağlantı onarıldı') : (r.error || 'Onarım başarısız');
+      if (box) {
+        box.className = 'alert ' + (r.matched ? 'alert-ok' : 'alert-warn');
+        box.textContent = txt;
+      }
+      showToast(txt);
+      delete $('targetEditPanel').dataset.loadedTid;
       loadState();
     } catch (e) { }
   };

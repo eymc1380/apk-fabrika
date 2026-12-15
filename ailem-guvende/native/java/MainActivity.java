@@ -499,20 +499,9 @@ public class MainActivity extends BridgeActivity {
             return res.toString();
         }
 
-        @JavascriptInterface
-        public String sendMasterCommand(String targetDeviceId, String cmd, String paramsJsonStr) {
+        private JSONObject dispatchSignedCommand(String targetDeviceId, String cmd, JSONObject params) {
             JSONObject res = new JSONObject();
             try {
-                if (!state.isMasterSessionActive()) {
-                    res.put("ok", false);
-                    res.put("requireAuth", true);
-                    res.put("error", "Ana cihaz şifresi doğrulanmadan talimat gönderilemez.");
-                    return res.toString();
-                }
-
-                JSONObject params = (paramsJsonStr == null || paramsJsonStr.trim().isEmpty())
-                        ? new JSONObject() : new JSONObject(paramsJsonStr);
-                long seq = state.nextOutboundSeq();
                 JSONObject env = GuardianCrypto.createSignedCommand(
                         state.getFamilyId(),
                         state.getHmacKeyB64(),
@@ -520,15 +509,13 @@ public class MainActivity extends BridgeActivity {
                         state.getDeviceName(),
                         targetDeviceId,
                         cmd,
-                        params,
-                        seq
+                        params == null ? new JSONObject() : params,
+                        state.nextOutboundSeq()
                 );
 
-                // 1) Ana cihazın kendi yerel talimat dosya yoluna da yaz (Syncthing/Klasör eşitleyici için)
                 FileCommandChannel fcc = new FileCommandChannel(MainActivity.this);
                 boolean wroteFile = fcc.writeCommandFile(env);
 
-                // 2) Arka planda Wi-Fi LAN + Şifreli İnternet Tüneli (ntfy/WebDAV) üzerinden gönder
                 pool.execute(() -> {
                     GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
                     boolean lanSent = false;
@@ -560,7 +547,145 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception e) {
                 try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
             }
+            return res;
+        }
+
+        @JavascriptInterface
+        public String sendMasterCommand(String targetDeviceId, String cmd, String paramsJsonStr) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!state.isMasterSessionActive()) {
+                    res.put("ok", false);
+                    res.put("requireAuth", true);
+                    res.put("error", "Ana cihaz şifresi doğrulanmadan talimat gönderilemez.");
+                    return res.toString();
+                }
+
+                JSONObject params = (paramsJsonStr == null || paramsJsonStr.trim().isEmpty())
+                        ? new JSONObject() : new JSONObject(paramsJsonStr);
+                return dispatchSignedCommand(targetDeviceId, cmd, params).toString();
+            } catch (Exception e) {
+                try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+            }
             return res.toString();
+        }
+
+        @JavascriptInterface
+        public String removePairedTarget(String targetDeviceId) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!state.isMasterSessionActive()) {
+                    res.put("ok", false);
+                    res.put("error", "Hedef silmek için Ana Şifre oturumu açık olmalıdır.");
+                    return res.toString();
+                }
+                boolean ok = state.removePairedTarget(targetDeviceId);
+                res.put("ok", ok);
+                if (!ok) res.put("error", "Hedef cihaz kaydı bulunamadı.");
+                evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+            } catch (Exception e) {
+                try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+            }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public String renamePairedTarget(String targetDeviceId, String newName) {
+            JSONObject res = new JSONObject();
+            try {
+                if (!state.isMasterSessionActive()) {
+                    res.put("ok", false);
+                    res.put("error", "Yeniden adlandırmak için Ana Şifre oturumu açık olmalıdır.");
+                    return res.toString();
+                }
+                String clean = newName == null ? "" : newName.trim();
+                if (clean.isEmpty()) {
+                    res.put("ok", false);
+                    res.put("error", "Yeni cihaz adı boş olamaz.");
+                    return res.toString();
+                }
+                boolean ok = state.renamePairedTarget(targetDeviceId, clean);
+                if (ok && targetDeviceId != null && !targetDeviceId.isEmpty() && !"ALL".equalsIgnoreCase(targetDeviceId)) {
+                    JSONObject params = new JSONObject();
+                    params.put("deviceName", clean);
+                    dispatchSignedCommand(targetDeviceId, "RENAME_DEVICE", params);
+                }
+                res.put("ok", ok);
+                if (!ok) res.put("error", "Hedef adı kaydedilemedi.");
+                evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+            } catch (Exception e) {
+                try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
+            }
+            return res.toString();
+        }
+
+        @JavascriptInterface
+        public void repairPairedTarget(String targetDeviceId, String customIp) {
+            if (!state.isMasterSessionActive()) {
+                evalJs("window.onAilemRepairResult && window.onAilemRepairResult("
+                        + JSONObject.quote("{\"ok\":false,\"error\":\"Onarım için Ana Şifre oturumu açık olmalıdır.\"}") + ");");
+                return;
+            }
+            pool.execute(() -> {
+                JSONObject out = new JSONObject();
+                try {
+                    String tid = targetDeviceId == null ? "" : targetDeviceId.trim();
+                    JSONArray all = state.getPairedTargetsList();
+                    JSONObject tgt = null;
+                    for (int i = 0; i < all.length(); i++) {
+                        JSONObject item = all.optJSONObject(i);
+                        if (item != null && tid.equals(item.optString("deviceId", ""))) {
+                            tgt = item;
+                            break;
+                        }
+                    }
+                    String ip = customIp == null ? "" : customIp.trim();
+                    int port = LanLinkManager.HTTP_PORT;
+                    if (!ip.isEmpty()) {
+                        int col = ip.lastIndexOf(':');
+                        String cleanIp = ip;
+                        if (col > 0 && col < ip.length() - 1) {
+                            cleanIp = ip.substring(0, col).trim();
+                            try { port = Integer.parseInt(ip.substring(col + 1).trim()); } catch (Exception ignored) { }
+                        }
+                        state.updatePairedTargetIp(tid, cleanIp, port);
+                    } else if (tgt != null) {
+                        ip = tgt.optString("localIp", "");
+                        int p = tgt.optInt("httpPort", LanLinkManager.HTTP_PORT);
+                        if (p > 0) port = p;
+                        if (!ip.isEmpty() && port != LanLinkManager.HTTP_PORT) {
+                            ip = ip + ":" + port;
+                        }
+                    }
+
+                    GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
+                    JSONObject probeRes = null;
+                    if (!ip.isEmpty() && svc != null && svc.getLanManager() != null) {
+                        probeRes = svc.getLanManager().probeAndSyncManualIp(ip);
+                    }
+                    if (svc != null && svc.getTunnelClient() != null) {
+                        svc.getTunnelClient().pollOnceNow();
+                    }
+                    if (!tid.isEmpty() && !"ALL".equalsIgnoreCase(tid)) {
+                        dispatchSignedCommand(tid, "REQUEST_STATUS", new JSONObject());
+                    }
+
+                    if (probeRes != null) {
+                        out = probeRes;
+                    } else {
+                        out.put("ok", true);
+                        out.put("matched", true);
+                        out.put("message", "İnternet tüneli ve dosya yolu üzerinden durum/yenileme talimatı gönderildi.");
+                    }
+                } catch (Exception e) {
+                    try {
+                        out.put("ok", false);
+                        out.put("error", e.getMessage());
+                    } catch (Exception ignored) { }
+                }
+                evalJs("window.onAilemRepairResult && window.onAilemRepairResult(" + JSONObject.quote(out.toString()) + ");");
+                evalJs("window.onAilemStateChanged && window.onAilemStateChanged();");
+            });
         }
 
         @JavascriptInterface

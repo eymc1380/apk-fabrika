@@ -217,6 +217,14 @@ public class CommandProcessor {
                     state.addTamperLog("DURUM_ISTEK", "Ana cihaz güncel durum istedi (" + sourceChannel + ")");
                     break;
                 }
+                case "RENAME_DEVICE": {
+                    String newName = params.optString("deviceName", "").trim();
+                    if (!newName.isEmpty()) {
+                        state.setDeviceName(newName);
+                        state.addTamperLog("CIHAZ_ADI", "Cihaz adı güncellendi: " + newName);
+                    }
+                    break;
+                }
                 default:
                     res.put("ok", false);
                     res.put("error", "Bilinmeyen talimat: " + cmd);
