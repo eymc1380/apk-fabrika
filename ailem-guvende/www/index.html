@@ -102,6 +102,10 @@
           <label class="field">
             <span id="setupPass1Label">Başlangıç Ana Şifresi (En az 4 karakter)</span>
             <input id="setupPass1" type="password" placeholder="Yönetici şifresi…" />
+            <div class="kbd-pill-row">
+              <button type="button" id="btnSetupKbdNum" class="kbd-pill">🔢 Rakam Klavyesi</button>
+              <button type="button" id="btnSetupKbdText" class="kbd-pill active">⌨️ Harf + Rakam Klavyesi</button>
+            </div>
           </label>
 
           <label class="field" id="setupPass2Field">
@@ -133,7 +137,10 @@
         </div>
 
         <label class="field">
-          <span>Ana Yönetici Şifresi</span>
+          <div class="row-between">
+            <span>Ana Yönetici Şifresi</span>
+            <button type="button" id="btnGateKbdToggle" class="kbd-pill">⌨️ Harf/Rakam</button>
+          </div>
           <input id="gatePasswordInput" type="password" placeholder="Başlangıç şifresini girin…" />
         </label>
 
@@ -442,7 +449,13 @@
           </div>
 
           <div class="grid-2" style="margin-top:8px">
-            <input id="customAppPinInput" type="text" placeholder="Opsiyonel Özel Uygulama PIN'i (Boş = Ana Şifre)" />
+            <div>
+              <input id="customAppPinInput" type="text" placeholder="Özel Uygulama PIN'i (Opsiyonel)" />
+              <div class="kbd-pill-row">
+                <button type="button" id="btnAppPinKbdNum" class="kbd-pill">🔢 Rakam PIN</button>
+                <button type="button" id="btnAppPinKbdText" class="kbd-pill active">⌨️ Harf + Rakam</button>
+              </div>
+            </div>
             <input id="appDailyLimitInput" type="number" min="0" placeholder="Günlük Kota (dk, opsiyonel)" />
           </div>
           <div class="grid-2" style="margin-top:8px">
@@ -539,8 +552,19 @@
         <div class="card">
           <h3>Ana Şifre &amp; Rol Yönetimi</h3>
           <div class="grid-2">
-            <input id="chgOldPass" type="password" placeholder="Mevcut Ana Şifre" />
-            <input id="chgNewPass" type="password" placeholder="Yeni Ana Şifre" />
+            <div>
+              <input id="chgOldPass" type="password" placeholder="Mevcut Ana Şifre" />
+              <div class="kbd-pill-row">
+                <button type="button" id="btnChgOldKbdToggle" class="kbd-pill">⌨️ Harf/Rakam</button>
+              </div>
+            </div>
+            <div>
+              <input id="chgNewPass" type="password" placeholder="Yeni Ana Şifre" />
+              <div class="kbd-pill-row">
+                <button type="button" id="btnChgNewKbdNum" class="kbd-pill">🔢 Rakam</button>
+                <button type="button" id="btnChgNewKbdText" class="kbd-pill active">⌨️ Harf+Rakam</button>
+              </div>
+            </div>
           </div>
           <div class="btn-row">
             <button id="btnChangePass" class="btn btn-secondary flex-1">Ana Şifreyi Güncelle</button>
@@ -641,6 +665,22 @@ adb shell dumpsys deviceidle whitelist +com.erhan.ailemguvende</div>
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Uygulama İçi Rakam/Harf Uyumlu Şifre Penceresi -->
+  <div id="pinPromptModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="row-between">
+        <strong id="pinModalTitle">Ana Yönetici Şifresi</strong>
+        <button type="button" id="btnModalKbdToggle" class="kbd-pill">⌨️ Harf/Rakam</button>
+      </div>
+      <p id="pinModalMessage" class="muted small" style="margin:8px 0"></p>
+      <input id="pinModalInput" type="password" placeholder="Şifreyi girin…" />
+      <div class="btn-row" style="margin-top:12px">
+        <button type="button" id="btnPinModalOk" class="btn btn-primary flex-1">Doğrula</button>
+        <button type="button" id="btnPinModalCancel" class="btn btn-ghost flex-1">Vazgeç</button>
+      </div>
+    </div>
   </div>
 
   <script src="app.js"></script>

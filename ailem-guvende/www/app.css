@@ -294,3 +294,33 @@ input[type="range"] {
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .tabs { grid-template-columns: repeat(2, 1fr); }
 }
+
+.pin-masked {
+  -webkit-text-security: disc;
+  font-family: monospace;
+  letter-spacing: 3px;
+  font-size: 18px;
+  text-align: center;
+}
+.kbd-pill-row { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.kbd-pill {
+  background: var(--bg); color: var(--muted);
+  border: 1px solid #334155; border-radius: 8px;
+  padding: 5px 9px; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.kbd-pill.active {
+  background: rgba(56,189,248,0.16);
+  color: #7dd3fc;
+  border-color: var(--sky);
+}
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 120;
+  background: rgba(2, 6, 23, 0.84);
+  display: flex; align-items: center; justify-content: center; padding: 18px;
+}
+.modal-card {
+  width: 100%; max-width: 400px;
+  background: var(--card); border: 1px solid #334155;
+  border-radius: 16px; padding: 18px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+}

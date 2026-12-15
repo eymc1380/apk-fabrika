@@ -189,6 +189,7 @@ public class MainActivity extends BridgeActivity {
                 o.put("configured", configured);
                 o.put("role", state.getRole());
                 o.put("masterSessionActive", state.isMasterSessionActive());
+                o.put("masterPassNumericOnly", state.isMasterPasswordNumericOnly());
                 o.put("maintenanceActive", state.isMaintenanceWindowActive());
                 o.put("maintenanceRemainingSec", state.getMaintenanceRemainingSec());
                 o.put("pinCooldownSec", state.getPinCooldownRemainingSec());

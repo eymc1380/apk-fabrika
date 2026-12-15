@@ -66,6 +66,9 @@ public class LockScreenActivity extends AppCompatActivity {
     private TextView subtitleView;
     private TextView feedbackView;
     private EditText pinInput;
+    private Button keyboardModeToggleBtn;
+    private boolean numericInputMode = false;
+    private boolean manualKeyboardToggle = false;
     private LinearLayout whitelistContainer;
     private Button homeBtn;
 
@@ -113,6 +116,8 @@ public class LockScreenActivity extends AppCompatActivity {
                 | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
 
         buildUi();
+        manualKeyboardToggle = false;
+        applyPinKeyboardMode(state.isPinScreenNumericPreferred(mode, lockedPkg), false);
         registerDynamicReceiver();
         refreshUiTick();
         handler.post(timerTask);
@@ -125,6 +130,9 @@ public class LockScreenActivity extends AppCompatActivity {
         clearWhitelistedGrace();
         GuardianForegroundService svc = GuardianForegroundService.getActiveInstance();
         if (svc != null) svc.hideOverlayShieldFromUi();
+        if (!manualKeyboardToggle) {
+            applyPinKeyboardMode(state.isPinScreenNumericPreferred(mode, lockedPkg), false);
+        }
     }
 
     @Override
@@ -140,7 +148,44 @@ public class LockScreenActivity extends AppCompatActivity {
         readIntentExtras(intent);
         if (pinInput != null) pinInput.setText("");
         if (feedbackView != null) feedbackView.setText("");
+        manualKeyboardToggle = false;
+        applyPinKeyboardMode(state.isPinScreenNumericPreferred(mode, lockedPkg), false);
         refreshUiTick();
+    }
+
+    private void applyPinKeyboardMode(boolean numeric, boolean refocusIme) {
+        numericInputMode = numeric;
+        if (pinInput != null) {
+            int selStart = pinInput.getSelectionStart();
+            int selEnd = pinInput.getSelectionEnd();
+            if (numeric) {
+                pinInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+                pinInput.setHint("Rakam şifre veya kodu girin…");
+                pinInput.setTextSize(21f);
+            } else {
+                pinInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                pinInput.setHint("Şifre veya kodu girin…");
+                pinInput.setTextSize(17f);
+            }
+            pinInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+            if (selStart >= 0 && selEnd >= selStart && selEnd <= pinInput.length()) {
+                pinInput.setSelection(selStart, selEnd);
+            }
+            if (refocusIme) {
+                try {
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.restartInput(pinInput);
+                        pinInput.requestFocus();
+                        imm.showSoftInput(pinInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    }
+                } catch (Exception ignored) { }
+            }
+        }
+        if (keyboardModeToggleBtn != null) {
+            keyboardModeToggleBtn.setText(numeric ? "🔢 Rakam (Harfe Geç)" : "⌨️ Harf/Rakam (Rakama Geç)");
+        }
     }
 
     private void readIntentExtras(Intent intent) {
@@ -229,18 +274,54 @@ public class LockScreenActivity extends AppCompatActivity {
         cardLp.topMargin = dp(22);
         root.addView(card, cardLp);
 
+        LinearLayout pinHeader = new LinearLayout(this);
+        pinHeader.setOrientation(LinearLayout.HORIZONTAL);
+        pinHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView pinLbl = new TextView(this);
-        pinLbl.setText("Yönetici Şifresi veya 8 Haneli Çevrimdışı Kod");
+        pinLbl.setText("Şifre veya 8 Haneli Kod");
         pinLbl.setTextColor(Color.parseColor("#cbd5e1"));
         pinLbl.setTextSize(13f);
-        card.addView(pinLbl);
+        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        pinHeader.addView(pinLbl, lblLp);
+
+        keyboardModeToggleBtn = new Button(this);
+        keyboardModeToggleBtn.setAllCaps(false);
+        keyboardModeToggleBtn.setTextSize(11f);
+        keyboardModeToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        keyboardModeToggleBtn.setTextColor(Color.parseColor("#7dd3fc"));
+        GradientDrawable kbBg = new GradientDrawable();
+        kbBg.setColor(Color.parseColor("#112240"));
+        kbBg.setCornerRadius(dp(10));
+        kbBg.setStroke(dp(1), Color.parseColor("#1e3a5f"));
+        keyboardModeToggleBtn.setBackground(kbBg);
+        keyboardModeToggleBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        keyboardModeToggleBtn.setMinHeight(0);
+        keyboardModeToggleBtn.setMinimumHeight(0);
+        keyboardModeToggleBtn.setOnClickListener(v -> {
+            manualKeyboardToggle = true;
+            applyPinKeyboardMode(!numericInputMode, true);
+        });
+        pinHeader.addView(keyboardModeToggleBtn);
+        card.addView(pinHeader);
 
         pinInput = new EditText(this);
         pinInput.setHint("Şifre veya kodu girin…");
         pinInput.setHintTextColor(Color.parseColor("#64748b"));
         pinInput.setTextColor(Color.WHITE);
         pinInput.setTextSize(17f);
+        pinInput.setGravity(Gravity.CENTER);
         pinInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pinInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        pinInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    || (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                    && (event.getKeyCode() == KeyEvent.KEYCODE_ENTER || event.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER))) {
+                onUnlockAttempt();
+                return true;
+            }
+            return false;
+        });
         pinInput.setPadding(dp(14), dp(12), dp(14), dp(12));
         GradientDrawable inpBg = new GradientDrawable();
         inpBg.setColor(Color.parseColor("#07101e"));

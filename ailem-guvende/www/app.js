@@ -9,7 +9,62 @@
   let pollTick = 0;
   let toastTimer = null;
 
+  let setupNumericKbd = false;
+  let gateNumericManual = null;
+  let chgOldNumericManual = null;
+  let chgNewNumericKbd = false;
+  let appPinNumericKbd = false;
+  let modalNumericMode = false;
+  let modalOnConfirm = null;
+
   const $ = (id) => document.getElementById(id);
+
+  function applyKbdInputMode(el, numeric, masked = true, toggleBtn = null) {
+    if (!el) return;
+    const wantType = numeric ? 'tel' : (masked ? 'password' : 'text');
+    const hadMask = el.classList.contains('pin-masked');
+    const wantMask = !!(numeric && masked);
+    if (el.type !== wantType || hadMask !== wantMask) {
+      const wasFocused = document.activeElement === el;
+      const val = el.value;
+      el.type = wantType;
+      if (numeric) {
+        el.setAttribute('inputmode', 'numeric');
+        el.setAttribute('pattern', '[0-9]*');
+      } else {
+        el.removeAttribute('inputmode');
+        el.removeAttribute('pattern');
+      }
+      el.classList.toggle('pin-masked', wantMask);
+      el.value = val;
+      if (wasFocused) {
+        try { el.blur(); setTimeout(() => el.focus(), 40); } catch (e) { }
+      }
+    }
+    if (toggleBtn) {
+      toggleBtn.textContent = numeric ? '🔢 Rakam (Harfe Geç)' : '⌨️ Harf/Rakam (Rakama Geç)';
+      toggleBtn.classList.toggle('active', !!numeric);
+    }
+  }
+
+  function openPinPromptModal(title, message, onConfirm) {
+    const modal = $('pinPromptModal');
+    if (!modal) return;
+    $('pinModalTitle').textContent = title || 'Ana Yönetici Şifresi';
+    $('pinModalMessage').textContent = message || '';
+    $('pinModalInput').value = '';
+    modalNumericMode = !!(state && state.masterPassNumericOnly);
+    applyKbdInputMode($('pinModalInput'), modalNumericMode, true, $('btnModalKbdToggle'));
+    modalOnConfirm = onConfirm;
+    modal.classList.remove('hidden');
+    setTimeout(() => { try { $('pinModalInput').focus(); } catch (e) { } }, 60);
+  }
+
+  function closePinPromptModal() {
+    const modal = $('pinPromptModal');
+    if (modal) modal.classList.add('hidden');
+    modalOnConfirm = null;
+  }
 
   function showToast(msg) {
     const el = $('toast');
@@ -187,6 +242,9 @@
   }
 
   function renderMasterGate() {
+    const useNum = gateNumericManual !== null ? gateNumericManual : !!(state && state.masterPassNumericOnly);
+    applyKbdInputMode($('gatePasswordInput'), useNum, true, $('btnGateKbdToggle'));
+
     const reqs = state.inboundPairRequests || [];
     const notice = $('gatePairNotice');
     if (reqs.length > 0) {
@@ -737,6 +795,9 @@
   }
 
   function renderConnectionTab() {
+    const useOldNum = chgOldNumericManual !== null ? chgOldNumericManual : !!(state && state.masterPassNumericOnly);
+    applyKbdInputMode($('chgOldPass'), useOldNum, true, $('btnChgOldKbdToggle'));
+
     const conn = state.connectionConfig || {};
     if (!$('cfgLocalFolder').dataset.dirty) {
       $('cfgLocalFolder').value = conn.localFolderPath || '';
@@ -883,6 +944,29 @@
       };
     });
 
+    const syncSetupKbdUi = (num) => {
+      setupNumericKbd = !!num;
+      $('btnSetupKbdNum').classList.toggle('active', setupNumericKbd);
+      $('btnSetupKbdText').classList.toggle('active', !setupNumericKbd);
+      applyKbdInputMode($('setupPass1'), setupNumericKbd, true);
+      applyKbdInputMode($('setupPass2'), setupNumericKbd, true);
+    };
+    if ($('btnSetupKbdNum')) $('btnSetupKbdNum').onclick = () => syncSetupKbdUi(true);
+    if ($('btnSetupKbdText')) $('btnSetupKbdText').onclick = () => syncSetupKbdUi(false);
+
+    if ($('btnGateKbdToggle')) {
+      $('btnGateKbdToggle').onclick = () => {
+        const cur = gateNumericManual !== null ? gateNumericManual : !!(state && state.masterPassNumericOnly);
+        gateNumericManual = !cur;
+        applyKbdInputMode($('gatePasswordInput'), gateNumericManual, true, $('btnGateKbdToggle'));
+      };
+    }
+    if ($('gatePasswordInput')) {
+      $('gatePasswordInput').addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') $('btnUnlockMaster').click();
+      });
+    }
+
     $('btnFinishSetup').onclick = () => {
       const p1 = $('setupPass1').value;
       if (p1.length < 4) return showToast('Ana şifre en az 4 karakter olmalıdır.');
@@ -896,6 +980,8 @@
       }
       const res = JSON.parse(N.setupDevice(selectedRole, fam, p1, $('setupDeviceName').value.trim()));
       if (!res.ok) return showToast(res.error || 'Kurulum başarısız');
+      gateNumericManual = null;
+      chgOldNumericManual = null;
       showToast('Kurulum tamamlandı!');
       loadState();
     };
@@ -904,6 +990,7 @@
       const res = JSON.parse(N.unlockMasterSession($('gatePasswordInput').value));
       if (!res.ok) return showToast(res.error || 'Şifre hatalı');
       $('gatePasswordInput').value = '';
+      gateNumericManual = null;
       loadState();
     };
 
@@ -943,11 +1030,11 @@
         loadState();
         return;
       }
-      const pass = prompt('Yönetici Bakım İzni (5 dk) için Ana Şifreyi girin:');
-      if (!pass) return;
-      const res = JSON.parse(N.unlockMaintenance(pass, 5));
-      showToast(res.ok ? '5 dk bakım izni açıldı' : (res.error || 'Hatalı şifre'));
-      loadState();
+      openPinPromptModal('Yönetici Bakım İzni (5 dk)', 'Bakım izni açmak için Ana Yönetici şifresini girin:', (pass) => {
+        const res = JSON.parse(N.unlockMaintenance(pass, 5));
+        showToast(res.ok ? '5 dk bakım izni açıldı' : (res.error || 'Hatalı şifre'));
+        loadState();
+      });
     };
 
     $('btnTargetSyncNow').onclick = () => {
@@ -973,11 +1060,11 @@
       if (getLanMasters().length > 0) {
         return showToast('Ağda zaten başka bir Ana Cihaz var. İki yönetici kurulamaz.');
       }
-      const pass = prompt('Ana Cihaz moduna geçmek için Başlangıç Ana Şifresini girin:');
-      if (!pass) return;
-      const res = JSON.parse(N.switchRole('master', pass));
-      showToast(res.ok ? 'Ana Cihaz moduna geçildi' : (res.error || 'Şifre hatalı'));
-      loadState();
+      openPinPromptModal('Ana Cihaz Moduna Geçiş', 'Ana Cihaz moduna geçmek için Başlangıç Ana Şifresini girin:', (pass) => {
+        const res = JSON.parse(N.switchRole('master', pass));
+        showToast(res.ok ? 'Ana Cihaz moduna geçildi' : (res.error || 'Şifre hatalı'));
+        loadState();
+      });
     };
 
     // Ana cihaz üst & sekmeler
@@ -1243,6 +1330,32 @@
       showToast(ip + ' taranıyor…');
     };
 
+    const syncAppPinKbd = (num) => {
+      appPinNumericKbd = !!num;
+      if ($('btnAppPinKbdNum')) $('btnAppPinKbdNum').classList.toggle('active', appPinNumericKbd);
+      if ($('btnAppPinKbdText')) $('btnAppPinKbdText').classList.toggle('active', !appPinNumericKbd);
+      applyKbdInputMode($('customAppPinInput'), appPinNumericKbd, false);
+    };
+    if ($('btnAppPinKbdNum')) $('btnAppPinKbdNum').onclick = () => syncAppPinKbd(true);
+    if ($('btnAppPinKbdText')) $('btnAppPinKbdText').onclick = () => syncAppPinKbd(false);
+
+    if ($('btnChgOldKbdToggle')) {
+      $('btnChgOldKbdToggle').onclick = () => {
+        const cur = chgOldNumericManual !== null ? chgOldNumericManual : !!(state && state.masterPassNumericOnly);
+        chgOldNumericManual = !cur;
+        applyKbdInputMode($('chgOldPass'), chgOldNumericManual, true, $('btnChgOldKbdToggle'));
+      };
+    }
+
+    const syncChgNewKbd = (num) => {
+      chgNewNumericKbd = !!num;
+      if ($('btnChgNewKbdNum')) $('btnChgNewKbdNum').classList.toggle('active', chgNewNumericKbd);
+      if ($('btnChgNewKbdText')) $('btnChgNewKbdText').classList.toggle('active', !chgNewNumericKbd);
+      applyKbdInputMode($('chgNewPass'), chgNewNumericKbd, true);
+    };
+    if ($('btnChgNewKbdNum')) $('btnChgNewKbdNum').onclick = () => syncChgNewKbd(true);
+    if ($('btnChgNewKbdText')) $('btnChgNewKbdText').onclick = () => syncChgNewKbd(false);
+
     $('btnChangePass').onclick = () => {
       const o = $('chgOldPass').value;
       const n = $('chgNewPass').value;
@@ -1250,16 +1363,43 @@
       if (!res.ok) return showToast(res.error || 'Şifre değiştirilemedi');
       $('chgOldPass').value = '';
       $('chgNewPass').value = '';
+      chgOldNumericManual = null;
+      gateNumericManual = null;
       showToast('Ana şifre güncellendi (Hedef cihazlara yeni şifreyi de tanıtmayı unutmayın)');
+      loadState();
     };
 
     $('btnMasterToTarget').onclick = () => {
-      const pass = prompt('Bu cihazı Hedef Cihaza çevirmek için Ana Şifreyi girin:');
-      if (!pass) return;
-      const res = JSON.parse(N.switchRole('target', pass));
-      showToast(res.ok ? 'Hedef Cihaz moduna geçildi' : (res.error || 'Şifre hatalı'));
-      loadState();
+      openPinPromptModal('Hedef Cihaz Moduna Geçiş', 'Bu cihazı Hedef Cihaza çevirmek için Ana Şifreyi girin:', (pass) => {
+        const res = JSON.parse(N.switchRole('target', pass));
+        showToast(res.ok ? 'Hedef Cihaz moduna geçildi' : (res.error || 'Şifre hatalı'));
+        loadState();
+      });
     };
+
+    if ($('btnModalKbdToggle')) {
+      $('btnModalKbdToggle').onclick = () => {
+        modalNumericMode = !modalNumericMode;
+        applyKbdInputMode($('pinModalInput'), modalNumericMode, true, $('btnModalKbdToggle'));
+      };
+    }
+    if ($('btnPinModalCancel')) {
+      $('btnPinModalCancel').onclick = () => closePinPromptModal();
+    }
+    if ($('btnPinModalOk')) {
+      $('btnPinModalOk').onclick = () => {
+        const val = ($('pinModalInput') && $('pinModalInput').value) || '';
+        if (!val) return showToast('Şifre girin');
+        const cb = modalOnConfirm;
+        closePinPromptModal();
+        if (cb) cb(val);
+      };
+    }
+    if ($('pinModalInput')) {
+      $('pinModalInput').addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && $('btnPinModalOk')) $('btnPinModalOk').click();
+      });
+    }
 
     // OTA & Güvenlik sekmesi
     $('btnCheckGithub').onclick = () => {
@@ -1289,6 +1429,8 @@
 
     $('btnSelfUpdate').onclick = () => {
       const url = $('otaUrlInput').value.trim() || 'github';
+      $('btnSelfUpdate').disabled = true;
+      $('btnSelfUpdate').textContent = '⬇️ Hazırlanıyor…';
       $('otaProgressBox').textContent = 'Bu cihaz için güncelleme başlatılıyor…';
       N.selfUpdateApk(url);
     };
@@ -1418,12 +1560,19 @@
   };
   window.onAilemOtaProgress = (pct, msg) => {
     $('otaProgressBox').textContent = `%${pct} — ${msg}`;
+    if ($('btnSelfUpdate') && $('btnSelfUpdate').disabled) {
+      $('btnSelfUpdate').textContent = pct < 100 ? `⬇️ %${pct} İndiriliyor…` : '⏳ Kurulum Açılıyor…';
+    }
   };
   window.onAilemSelfUpdateResult = (jsonStr) => {
+    if ($('btnSelfUpdate')) {
+      $('btnSelfUpdate').disabled = false;
+      $('btnSelfUpdate').textContent = 'Bu Cihazı Güncelle';
+    }
     try {
       const r = JSON.parse(jsonStr);
       $('otaProgressBox').textContent = r.ok
-        ? (r.silent ? 'Sessiz kurulum tamamlanıyor…' : 'Kurulum penceresi açıldı')
+        ? (r.silent ? 'Sessiz kurulum tamamlanıyor…' : 'Kurulum penceresi açıldı (Erişilebilirlik açıksa 3 sn sonra otomatik onaylanır)')
         : ('Hata: ' + (r.error || 'Bilinmeyen hata'));
     } catch (e) { }
   };

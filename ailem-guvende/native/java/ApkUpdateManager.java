@@ -46,6 +46,7 @@ public class ApkUpdateManager {
         } else {
             ownInstallerAllowedUntilMs = System.currentTimeMillis() + durationMs;
             autoConfirmAttemptsLeft = 4;
+            GuardianAccessibilityService.startOtaWatcherFromAnyThread();
         }
     }
 

@@ -90,6 +90,13 @@ public class GuardianAccessibilityService extends AccessibilityService {
         }
     }
 
+    public static void startOtaWatcherFromAnyThread() {
+        GuardianAccessibilityService acc = activeInstance;
+        if (acc != null) {
+            acc.mainHandler.post(acc::startOtaWatchLoop);
+        }
+    }
+
     private long lastEnforceMs = 0L;
     private String lastPkg = "";
     private Set<String> cachedLaunchers;
@@ -106,9 +113,25 @@ public class GuardianAccessibilityService extends AccessibilityService {
     private TextView otaBannerTitle;
     private TextView otaBannerSub;
     private GradientDrawable otaBannerBg;
+    private TextView otaBtnBadgeView;
+    private Rect otaLastBtnRect;
 
     private final Runnable otaConfirmRunnable = this::executeOtaAutoConfirm;
     private final Runnable otaBannerHideRunnable = this::hideOtaBannerInternal;
+    private final Runnable otaWatchRunnable = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (!ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+                    return;
+                }
+                if (otaConfirmScheduledAtMs <= 0L) {
+                    maybeScheduleOtaAutoConfirm(GuardianState.get(GuardianAccessibilityService.this), "ota_watch");
+                }
+                mainHandler.postDelayed(this, 450L);
+            } catch (Exception ignored) { }
+        }
+    };
     private final Runnable otaCountdownTickRunnable = new Runnable() {
         @Override
         public void run() {
@@ -117,7 +140,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
                 hideOtaBannerInternal();
                 return;
             }
-            if (findBestOtaCandidate(getCandidateOtaRoots()) == null) {
+            OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots());
+            if (cand == null) {
                 mainHandler.removeCallbacks(otaConfirmRunnable);
                 otaConfirmScheduledAtMs = 0L;
                 otaConfirmScheduledPkg = "";
@@ -132,12 +156,20 @@ public class GuardianAccessibilityService extends AccessibilityService {
                         0xFFF59E0B,
                         5000L
                 );
+                updateButtonBadgeForCandidate(cand, otaCountdownSecondsLeft);
                 if (otaCountdownSecondsLeft > 1) {
                     mainHandler.postDelayed(this, 1000L);
                 }
             }
         }
     };
+
+    private void startOtaWatchLoop() {
+        mainHandler.removeCallbacks(otaWatchRunnable);
+        if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+            mainHandler.postDelayed(otaWatchRunnable, 250L);
+        }
+    }
 
     @Override
     protected void onServiceConnected() {
@@ -316,6 +348,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
     public boolean onUnbind(Intent intent) {
         activeInstance = null;
         serviceConnected = false;
+        mainHandler.removeCallbacks(otaWatchRunnable);
         mainHandler.removeCallbacks(otaConfirmRunnable);
         mainHandler.removeCallbacks(otaCountdownTickRunnable);
         hideOtaBannerInternal();
@@ -329,6 +362,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
     public void onDestroy() {
         activeInstance = null;
         serviceConnected = false;
+        mainHandler.removeCallbacks(otaWatchRunnable);
         mainHandler.removeCallbacks(otaConfirmRunnable);
         mainHandler.removeCallbacks(otaCountdownTickRunnable);
         hideOtaBannerInternal();
@@ -529,6 +563,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
         otaConfirmScheduledAtMs = now;
         otaConfirmScheduledPkg = pkg;
         otaCountdownSecondsLeft = 3;
+        mainHandler.removeCallbacks(otaWatchRunnable);
         mainHandler.removeCallbacks(otaConfirmRunnable);
         mainHandler.removeCallbacks(otaCountdownTickRunnable);
         mainHandler.postDelayed(otaConfirmRunnable, 3000L);
@@ -546,6 +581,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     0xFFF59E0B,
                     5000L
             );
+            updateButtonBadgeForCandidate(cand, 3);
             try {
                 Toast.makeText(
                         getApplicationContext(),
@@ -560,6 +596,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
         mainHandler.removeCallbacks(otaCountdownTickRunnable);
         otaConfirmScheduledAtMs = 0L;
         otaConfirmScheduledPkg = "";
+        hideOtaBtnBadgeInternal();
         try {
             if (!ApkUpdateManager.isOwnInstallerWindowAllowed()) {
                 hideOtaBannerInternal();
@@ -568,6 +605,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
             OtaNodeCandidate cand = findBestOtaCandidate(getCandidateOtaRoots());
             if (cand == null) {
                 hideOtaBannerInternal();
+                startOtaWatchLoop();
                 return;
             }
             if (!ApkUpdateManager.consumeAutoConfirmAttempt()) {
@@ -578,6 +616,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
             boolean clicked = clickNodeOrGesture(cand.node);
             if (!clicked) {
                 hideOtaBannerInternal();
+                startOtaWatchLoop();
                 return;
             }
 
@@ -604,6 +643,9 @@ public class GuardianAccessibilityService extends AccessibilityService {
                         0xFF10B981,
                         4000L
                 );
+                if (ApkUpdateManager.isOwnInstallerWindowAllowed()) {
+                    mainHandler.postDelayed(this::startOtaWatchLoop, 1800L);
+                }
             }
             Intent upd = new Intent(CommandProcessor.ACTION_STATUS_UPDATED);
             upd.setPackage(getPackageName());
@@ -686,7 +728,8 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     || lbl.contains("deny") || lbl.contains("kapat")
                     || lbl.contains("close") || lbl.contains("geri")
                     || lbl.contains("back") || lbl.contains("bitti")
-                    || lbl.contains("done") || "aç".equals(lbl) || "open".equals(lbl)) {
+                    || lbl.contains("done") || "aç".equals(lbl) || "open".equals(lbl)
+                    || lbl.contains("hatası") || lbl.contains("failed")) {
                 return 0;
             }
         }
@@ -701,6 +744,11 @@ public class GuardianAccessibilityService extends AccessibilityService {
                     || "yine de yükle".equals(lbl) || "yinede yükle".equals(lbl)
                     || "install anyway".equals(lbl) || "yine de güncelle".equals(lbl)) {
                 return 100;
+            }
+            if (lbl.startsWith("güncelle") || lbl.startsWith("guncelle")
+                    || lbl.startsWith("yükle") || lbl.startsWith("yukle")
+                    || lbl.startsWith("update") || lbl.startsWith("install")) {
+                return 92;
             }
             if ("onayla".equals(lbl) || "confirm".equals(lbl)
                     || "devam".equals(lbl) || "devam et".equals(lbl) || "continue".equals(lbl)
@@ -753,6 +801,68 @@ public class GuardianAccessibilityService extends AccessibilityService {
             } catch (Exception ignored) { }
         }
         return false;
+    }
+
+    private void updateButtonBadgeForCandidate(OtaNodeCandidate cand, int secs) {
+        if (cand == null || cand.node == null || cand.isUnknownSourcesSwitch) return;
+        try {
+            Rect r = new Rect();
+            cand.node.getBoundsInScreen(r);
+            if (r.isEmpty() || r.width() < 10 || r.height() < 10) return;
+            otaLastBtnRect = r;
+
+            if (windowManager == null) {
+                windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            }
+            if (windowManager == null) return;
+            float d = getResources().getDisplayMetrics().density;
+            int w = Math.max(r.width(), Math.round(112 * d));
+            int h = Math.max(r.height(), Math.round(36 * d));
+            int x = Math.max(0, r.centerX() - w / 2);
+            int y = Math.max(0, r.top);
+
+            int winType = Build.VERSION.SDK_INT >= 22
+                    ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_SYSTEM_ALERT;
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    w, h, winType,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.LEFT;
+            lp.x = x;
+            lp.y = y;
+
+            if (otaBtnBadgeView == null) {
+                otaBtnBadgeView = new TextView(this);
+                otaBtnBadgeView.setGravity(Gravity.CENTER);
+                otaBtnBadgeView.setTextColor(Color.parseColor("#07101E"));
+                otaBtnBadgeView.setTextSize(14f);
+                otaBtnBadgeView.setTypeface(Typeface.DEFAULT_BOLD);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(Color.parseColor("#F59E0B"));
+                bg.setCornerRadius(Math.round(10 * d));
+                bg.setStroke(Math.max(2, Math.round(2 * d)), Color.WHITE);
+                otaBtnBadgeView.setBackground(bg);
+                windowManager.addView(otaBtnBadgeView, lp);
+            } else {
+                windowManager.updateViewLayout(otaBtnBadgeView, lp);
+            }
+            otaBtnBadgeView.setText("⏳ Güncelle (" + secs + ")");
+        } catch (Exception ignored) { }
+    }
+
+    private void hideOtaBtnBadgeInternal() {
+        try {
+            if (otaBtnBadgeView != null && windowManager != null) {
+                windowManager.removeViewImmediate(otaBtnBadgeView);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            otaBtnBadgeView = null;
+            otaLastBtnRect = null;
+        }
     }
 
     private void showOtaBannerInternal(String title, String subtitle, int accentHex, long autoHideMs) {
@@ -826,6 +936,7 @@ public class GuardianAccessibilityService extends AccessibilityService {
     }
 
     private void hideOtaBannerInternal() {
+        hideOtaBtnBadgeInternal();
         try {
             mainHandler.removeCallbacks(otaBannerHideRunnable);
             if (otaBannerView != null && windowManager != null) {

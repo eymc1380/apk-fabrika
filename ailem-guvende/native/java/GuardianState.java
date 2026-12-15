@@ -66,11 +66,21 @@ public class GuardianState {
     private volatile long failedPinAttempts = 0L;
     private volatile long pinCooldownUntilMs = 0L;
 
+    public static boolean isDigitsOnly(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
     public static class AppLockRule {
         public String packageName;
         public String appName;
         public boolean locked;
         public String pinHash;       // Boş ise Ana Şifre ile açılır
+        public boolean pinNumericOnly;
         public long tempUnlockUntilMs;
         public int dailyLimitMin;    // 0 = günlük kota yok
         public long usedTodayMs;
@@ -85,6 +95,7 @@ public class GuardianState {
                 o.put("locked", locked);
                 o.put("pinHash", pinHash == null ? "" : pinHash);
                 o.put("hasCustomPin", pinHash != null && !pinHash.isEmpty());
+                o.put("pinNumericOnly", pinNumericOnly);
                 o.put("tempUnlockUntilMs", tempUnlockUntilMs);
                 o.put("dailyLimitMin", dailyLimitMin);
                 o.put("usedTodayMs", usedTodayMs);
@@ -100,6 +111,7 @@ public class GuardianState {
             r.appName = o.optString("appName", r.packageName);
             r.locked = o.optBoolean("locked", false);
             r.pinHash = o.optString("pinHash", "");
+            r.pinNumericOnly = o.optBoolean("pinNumericOnly", false);
             r.tempUnlockUntilMs = o.optLong("tempUnlockUntilMs", 0L);
             r.dailyLimitMin = o.optInt("dailyLimitMin", 0);
             r.usedTodayMs = o.optLong("usedTodayMs", 0L);
@@ -232,6 +244,7 @@ public class GuardianState {
             ed.putString("familyId", keys.familyId);
             ed.putString("masterSalt", salt);
             ed.putString("masterPassHash", passHash);
+            ed.putBoolean("masterPassNumericOnly", isDigitsOnly(masterPassword != null ? masterPassword.trim() : ""));
             ed.putString("aesKeyB64", keys.aesKeyB64);
             ed.putString("hmacKeyB64", keys.hmacKeyB64);
             ed.putString("topicPrefix", keys.topicPrefix);
@@ -260,6 +273,20 @@ public class GuardianState {
         }
     }
 
+    public boolean isMasterPasswordNumericOnly() {
+        return prefs.getBoolean("masterPassNumericOnly", false);
+    }
+
+    public boolean isPinScreenNumericPreferred(String mode, String lockedPkg) {
+        if (LockScreenActivity.MODE_APP_LOCK.equals(mode) && lockedPkg != null && !lockedPkg.isEmpty()) {
+            AppLockRule r = getAppLocks().get(lockedPkg);
+            if (r != null && r.pinHash != null && !r.pinHash.isEmpty()) {
+                return r.pinNumericOnly;
+            }
+        }
+        return isMasterPasswordNumericOnly();
+    }
+
     public long getMasterCreatedAtMs() {
         return prefs.getLong("masterCreatedAtMs", 0L);
     }
@@ -272,6 +299,7 @@ public class GuardianState {
                 o.put("familyId", getFamilyId());
                 o.put("masterSalt", prefs.getString("masterSalt", ""));
                 o.put("masterPassHash", prefs.getString("masterPassHash", ""));
+                o.put("masterPassNumericOnly", isMasterPasswordNumericOnly());
                 o.put("aesKeyB64", getAesKeyB64());
                 o.put("hmacKeyB64", getHmacKeyB64());
                 o.put("topicPrefix", getTopicPrefix());
@@ -303,6 +331,9 @@ public class GuardianState {
             ed.putString("familyId", fam);
             ed.putString("masterSalt", salt);
             ed.putString("masterPassHash", passHash);
+            if (bundle.has("masterPassNumericOnly")) {
+                ed.putBoolean("masterPassNumericOnly", bundle.optBoolean("masterPassNumericOnly", false));
+            }
             ed.putString("aesKeyB64", aes);
             ed.putString("hmacKeyB64", hmac);
             ed.putString("topicPrefix", topic);
@@ -341,6 +372,8 @@ public class GuardianState {
             if (ok) {
                 failedPinAttempts = 0;
                 pinCooldownUntilMs = 0;
+                prefs.edit().putBoolean("masterPassNumericOnly",
+                        isDigitsOnly(enteredPassword != null ? enteredPassword.trim() : "")).apply();
             } else {
                 failedPinAttempts++;
                 if (failedPinAttempts >= 3) {
@@ -675,9 +708,11 @@ public class GuardianState {
             if (appName != null && !appName.trim().isEmpty()) r.appName = appName.trim();
             r.locked = locked;
             if (plainPinOrEmpty != null) {
-                r.pinHash = plainPinOrEmpty.trim().isEmpty()
+                String trimmedPin = plainPinOrEmpty.trim();
+                r.pinHash = trimmedPin.isEmpty()
                         ? ""
-                        : GuardianCrypto.hashAppPin(getFamilyId(), plainPinOrEmpty.trim());
+                        : GuardianCrypto.hashAppPin(getFamilyId(), trimmedPin);
+                r.pinNumericOnly = !trimmedPin.isEmpty() && isDigitsOnly(trimmedPin);
             }
             if (dailyLimitMin >= 0) r.dailyLimitMin = dailyLimitMin;
             if (maxVolumePct >= -1) r.maxVolumePct = Math.min(100, maxVolumePct);
@@ -769,6 +804,12 @@ public class GuardianState {
         AppLockRule r = map.get(packageName);
         if (r != null && r.pinHash != null && !r.pinHash.isEmpty()) {
             if (GuardianCrypto.verifyAppPin(getFamilyId(), enteredPin, r.pinHash)) {
+                boolean num = isDigitsOnly(enteredPin != null ? enteredPin.trim() : "");
+                if (r.pinNumericOnly != num) {
+                    r.pinNumericOnly = num;
+                    map.put(packageName, r);
+                    saveAppLocks(map);
+                }
                 activeSessionUnlockedPkg = packageName;
                 return true;
             }
