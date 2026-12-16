@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.modemturbo",
+  "appName": "Modem Turbo",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

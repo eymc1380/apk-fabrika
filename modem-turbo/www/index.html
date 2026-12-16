@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Modem Turbo</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">⚡</div>
+        <div>
+          <div class="brand-title">Modem Turbo</div>
+          <div id="headerSub" class="brand-sub">Ağ taranıyor…</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="topBandBadge" class="pill pill-muted">Wi-Fi</span>
+        <button id="btnRefreshTop" class="icon-btn" title="Yenile">↻</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- 1. HIZLANDIR SEKMESİ -->
+    <main id="tabBoost" class="container tab-pane">
+      <!-- İzin Kartı (gerektiğinde görünür) -->
+      <section id="permCard" class="card card-warn hidden">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">ANDROID SİSTEM İZNİ</div>
+            <h3>Wi-Fi Kanal Taraması İzni</h3>
+          </div>
+          <button id="btnGrantPerm" class="btn btn-primary btn-sm">İzin Ver</button>
+        </div>
+        <p class="muted small">
+          Çevredeki komşu modemlerin hangi Wi-Fi kanallarını doldurduğunu ölçmek için Android konum/yakın Wi-Fi izni gerektirir. Konum veriniz cihaz dışına çıkmaz.
+        </p>
+      </section>
+
+      <!-- Canlı Wi-Fi Özeti -->
+      <section class="card hero-card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow" id="netTransportEyebrow">BAĞLI AĞ</div>
+            <h2 id="netSsid">Ölçülüyor…</h2>
+          </div>
+          <div id="signalRing" class="signal-pill">-- dBm</div>
+        </div>
+
+        <div class="metric-grid-4">
+          <div class="metric-box">
+            <span class="m-label">Bant / Kanal</span>
+            <strong id="mBandCh">-</strong>
+          </div>
+          <div class="metric-box">
+            <span class="m-label">Bağlantı Hızı</span>
+            <strong id="mLinkSpeed">-</strong>
+          </div>
+          <div class="metric-box">
+            <span class="m-label">Modem IP</span>
+            <strong id="mGatewayIp">-</strong>
+          </div>
+          <div class="metric-box">
+            <span class="m-label">Özel DNS</span>
+            <strong id="mPrivateDns">Kapalı</strong>
+          </div>
+        </div>
+
+        <!-- Tek Dokunuş Turbo Butonu -->
+        <div class="turbo-stage">
+          <button id="btnOneTapTurbo" class="turbo-btn" type="button">
+            <span class="turbo-ring"></span>
+            <span class="turbo-core">
+              <span class="turbo-bolt">⚡</span>
+              <span id="turboBtnTitle" class="turbo-title">TEK DOKUNUŞLA HIZLANDIR</span>
+              <span id="turboBtnSub" class="turbo-sub">Kanal • DNS • Gecikme • Modem</span>
+            </span>
+          </button>
+
+          <div id="turboProgressWrap" class="progress-wrap hidden">
+            <div class="progress-track">
+              <div id="turboProgressFill" class="progress-fill" style="width:0%"></div>
+            </div>
+            <div id="turboProgressText" class="muted small center-text">Hazırlanıyor…</div>
+          </div>
+
+          <div class="toggle-row">
+            <label class="chk-pill">
+              <input id="chkRefreshWifi" type="checkbox" checked />
+              <span>Wi-Fi bağlantısını tazele</span>
+            </label>
+            <label class="chk-pill">
+              <input id="chkApplyModem" type="checkbox" checked />
+              <span>Kayıtlı modeme uygula</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Öncesi vs Sonrası / Aksiyon Kartı -->
+      <section id="turboResultCard" class="card hidden">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">CANLI OPTİMİZASYON RAPORU</div>
+            <h3>Ölçüm &amp; Öneriler</h3>
+          </div>
+          <span id="turboResultBadge" class="pill pill-ok">Hazır</span>
+        </div>
+
+        <div id="beforeAfterGrid" class="compare-grid"></div>
+        <div id="turboModemActionNotice" class="alert alert-info"></div>
+
+        <div class="btn-stack">
+          <button id="btnResultOpenWebAssist" class="btn btn-primary btn-block" type="button">
+            🌐 Akıllı Modem Yardımcısını Aç (Ayarları Tek Tıkla Uygula)
+          </button>
+          <button id="btnResultOpenPrivateDns" class="btn btn-secondary btn-block" type="button">
+            🛡️ Telefonda En Hızlı Özel DNS'i (DoT) Aç
+          </button>
+        </div>
+      </section>
+
+      <!-- Anlık Teşhis İpuçları -->
+      <section class="card">
+        <div class="row-between">
+          <h3>Anlık Bağlantı Teşhisi</h3>
+          <button id="btnRunQuickLatency" class="btn btn-ghost btn-sm" type="button">Ping Ayırımı Ölç</button>
+        </div>
+        <div id="latencySplitBox" class="subcard hidden"></div>
+        <div id="diagHintsList" class="hint-list"></div>
+      </section>
+    </main>
+
+    <!-- 2. KANALLAR & HIZ SEKMESİ -->
+    <main id="tabAnalyze" class="container tab-pane hidden">
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">KOMŞU AĞ ÇAKIŞMA ANALİZİ</div>
+            <h3>Wi-Fi Kanal Yoğunluğu</h3>
+          </div>
+          <button id="btnScanChannels" class="btn btn-primary btn-sm" type="button">🔍 Kanalları Tara</button>
+        </div>
+
+        <p id="channelSummary" class="muted small">
+          Çevredeki 2.4 GHz ve 5 GHz ağları tarayarak en az çakışan altın kanalı hesaplayın.
+        </p>
+
+        <div class="subcard">
+          <div class="row-between">
+            <strong>2.4 GHz Kanalları (1 – 13)</strong>
+            <span id="best24Pill" class="pill pill-ok">Önerilen: -</span>
+          </div>
+          <div id="bars24Chart" class="channel-bars"></div>
+          <div class="legend-row">
+            <span><i class="dot dot-ok"></i> En Boş Önerilen</span>
+            <span><i class="dot dot-cur"></i> Şu Anki Kanal</span>
+            <span><i class="dot dot-busy"></i> Yoğun</span>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="row-between">
+            <strong>5 GHz Kanalları (Yüksek Hız)</strong>
+            <span id="best5Pill" class="pill pill-sky">Önerilen: -</span>
+          </div>
+          <div id="bars5Chart" class="channel-bars channel-bars-5"></div>
+        </div>
+
+        <div id="neighborToggleWrap" class="subcard hidden">
+          <strong>Yakındaki Ağlar (<span id="neighborCountLabel">0</span>)</strong>
+          <div id="neighborsList" class="mini-list"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">GECİKME YARIŞI</div>
+            <h3>Canlı DNS Hız Karşılaştırması</h3>
+          </div>
+          <button id="btnBenchDns" class="btn btn-secondary btn-sm" type="button">🏁 DNS Yarıştır</button>
+        </div>
+        <p class="muted small">
+          Gerçek UDP:53 sorgularıyla modeminizin mevcut DNS'i ve küresel hızlı DNS sunucularını ölçer.
+        </p>
+        <div id="dnsBenchList" class="mini-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">GERÇEK HAT &amp; BUFFERBLOAT</div>
+            <h3>Hız ve Yük Altında Ping Testi</h3>
+          </div>
+          <button id="btnRunSpeedTest" class="btn btn-primary btn-sm" type="button">🚀 Testi Başlat</button>
+        </div>
+        <div id="speedProgressLine" class="muted small hidden">Hazırlanıyor…</div>
+        <div id="speedMetricsGrid" class="metric-grid-4" style="margin-top:10px">
+          <div class="metric-box"><span class="m-label">İndirme</span><strong id="spDown">-</strong></div>
+          <div class="metric-box"><span class="m-label">Yükleme</span><strong id="spUp">-</strong></div>
+          <div class="metric-box"><span class="m-label">Boş / Yüklü</span><strong id="spPing">-</strong></div>
+          <div class="metric-box"><span class="m-label">Bufferbloat</span><strong id="spBloat">-</strong></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 3. MODEM KONTROL SEKMESİ -->
+    <main id="tabModem" class="container tab-pane hidden">
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">OTOMATİK PARMAK İZİ (UPnP + HTTP)</div>
+            <h2 id="modemBrandTitle">Modem Taranıyor…</h2>
+          </div>
+          <button id="btnDetectModem" class="btn btn-ghost btn-sm" type="button">🔍 Modemi Tanı</button>
+        </div>
+
+        <div id="modemMetaBox" class="kv-box">
+          <div class="kv"><span>Model / Başlık</span><strong id="modemModelVal">-</strong></div>
+          <div class="kv"><span>İSS Profili</span><strong id="modemIspVal">-</strong></div>
+          <div class="kv"><span>Arayüz Adresi</span><strong id="modemUrlVal">-</strong></div>
+          <div class="kv"><span>Kontrol Düzeyi</span><strong id="modemApiLevelVal">-</strong></div>
+        </div>
+
+        <div id="modemHintsAlert" class="alert alert-info hidden"></div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h3>Modem Giriş Bilgileri (Yerel Şifreli)</h3>
+          <span id="credSavedBadge" class="pill pill-muted">Kayıtlı Değil</span>
+        </div>
+        <p class="muted small">
+          Bilgileriniz yalnızca telefonunuzda Android Keystore AES-256 ile saklanır, asla dışarı gönderilmez.
+        </p>
+
+        <label class="field">
+          <span>Modem Arayüz Adresi</span>
+          <input id="inModemUrl" type="url" placeholder="http://192.168.1.1" />
+        </label>
+
+        <label class="field">
+          <span>Modem Sürücü Profili</span>
+          <select id="inModemDriver">
+            <option value="generic">Otomatik / Akıllı WebView (Tüm Modemler)</option>
+            <option value="keenetic">Keenetic (Tam RCI API)</option>
+            <option value="zyxel">ZyXEL (VMG3312 / VMG3625 / DX3200)</option>
+            <option value="tplink">TP-Link (TD-W9970 / VC220 / Archer / LuCI)</option>
+            <option value="huawei">Huawei (HG255s / HG658 / HG8245)</option>
+            <option value="zte">ZTE (ZXHN H168A / H298A / H3600)</option>
+            <option value="asus">ASUS (AsusWRT)</option>
+          </select>
+        </label>
+
+        <div class="row-2col">
+          <label class="field">
+            <span>Kullanıcı Adı</span>
+            <input id="inModemUser" type="text" placeholder="admin" value="admin" />
+          </label>
+          <label class="field">
+            <span>Modem Şifresi</span>
+            <input id="inModemPass" type="password" placeholder="Modem arayüz şifresi" />
+          </label>
+        </div>
+
+        <div class="btn-row" style="margin-top:12px">
+          <button id="btnTestSaveModem" class="btn btn-primary flex-1" type="button">🔐 Bağlantıyı Test Et ve Kaydet</button>
+          <button id="btnClearModemCreds" class="btn btn-ghost btn-sm" type="button">Sil</button>
+        </div>
+        <div id="modemTestFeedback" class="alert alert-info hidden"></div>
+      </section>
+
+      <section class="card">
+        <h3>Tek Dokunuş Modem İşlemleri</h3>
+        <div class="btn-stack">
+          <button id="btnApplyToModemNow" class="btn btn-primary btn-block" type="button">
+            ⚡ En Boş Kanal &amp; En Hızlı DNS'i Modeme Uygula
+          </button>
+          <button id="btnOpenWebAssist" class="btn btn-secondary btn-block" type="button">
+            🌐 Akıllı Modem Yardımcısı (Otomatik Doldurmalı Panel)
+          </button>
+          <button id="btnRebootModem" class="btn btn-danger btn-block" type="button">
+            🔄 Modemi Yeniden Başlat (NAT / RAM Tazele)
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- 4. CİHAZLAR & KAYIT SEKMESİ -->
+    <main id="tabDevices" class="container tab-pane hidden">
+      <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">YEREL AĞ KEŞFİ</div>
+            <h3>Ev Ağındaki Cihazlar</h3>
+          </div>
+          <button id="btnScanLan" class="btn btn-primary btn-sm" type="button">📡 Ağı Tara</button>
+        </div>
+        <p id="lanScanSub" class="muted small">
+          Modeminize bağlı aktif telefon, TV, bilgisayar ve akıllı cihazları listeler.
+        </p>
+        <div id="lanDevicesList" class="mini-list"></div>
+      </section>
+
+      <section class="card">
+        <h3>Optimizasyon Geçmişi</h3>
+        <div id="optLogsList" class="mini-list"></div>
+      </section>
+    </main>
+
+    <!-- ALT GEZİNTİ ÇUBUĞU -->
+    <nav class="bottom-nav" aria-label="Ana menü">
+      <button class="nav-item active" data-tab="tabBoost" type="button">
+        <span class="nav-ico">⚡</span>
+        <span>Hızlandır</span>
+      </button>
+      <button class="nav-item" data-tab="tabAnalyze" type="button">
+        <span class="nav-ico">📊</span>
+        <span>Kanallar</span>
+      </button>
+      <button class="nav-item" data-tab="tabModem" type="button">
+        <span class="nav-ico">🛠️</span>
+        <span>Modem</span>
+      </button>
+      <button class="nav-item" data-tab="tabDevices" type="button">
+        <span class="nav-ico">📡</span>
+        <span>Cihazlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#060d18</color>
+    <color name="mt_primary">#06b6d4</color>
+    <color name="mt_accent">#10b981</color>
+</resources>

@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dış Hız Kadranı Halkası -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#06b6d4"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M24,70 A34,34 0 1,1 84,70" />
+    <!-- İç Wi-Fi Dalgası -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#10b981"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M34,56 A23,23 0 0,1 74,56" />
+    <!-- Merkez Şimşek (Turbo) -->
+    <path
+        android:fillColor="#38bdf8"
+        android:pathData="M57,37 L44,57 L54,57 L50,74 L65,52 L55,52 Z" />
+</vector>
