@@ -294,12 +294,19 @@
       notice.innerHTML = '✅ ' + esc(modemApply.message)
         + (extraAdvice.length ? '<br/><br/>' + extraAdvice.map(esc).join('<br/>') : '');
     } else {
-      $('turboResultBadge').textContent = 'Modem İşlenmedi';
+      $('turboResultBadge').textContent = modemApply.authRejected ? 'Şifre Doğrulaması Gerekli' : 'Modem İşlenmedi';
       $('turboResultBadge').className = 'pill pill-warn';
       notice.className = 'alert alert-warn';
+      let extraAuthHint = '';
+      if (modemApply.authRejected) {
+        extraAuthHint = '<br/><br/>🔑 <strong>Çözüm:</strong> Kayıtlı şifre modeme uymadı. Aşağıdaki <em>Modem Arayüzünü Aç</em> butonundan 1 kez giriş yapmanız (otomatik kaydedilir) veya <strong>Modem</strong> sekmesinden şifreyi güncellemeniz yeterlidir.';
+      } else if (modemApply.duplicateSession) {
+        extraAuthHint = '<br/><br/>ℹ️ <strong>Bilgi:</strong> Modem arayüzünde başka bir oturum açık; tarayıcıdaki modem sekmesini kapatıp 5-10 sn sonra tekrar dokunun.';
+      }
       notice.innerHTML = '⚠️ <strong>Modem yanıtı:</strong> '
         + (modemInfo.brandName ? `${esc(modemInfo.brandName)} algılandı. ` : '')
         + esc(modemApply.message || 'Modem sekmesinden şifrenizi 1 kez kaydedip test edin.')
+        + extraAuthHint
         + (extraAdvice.length ? '<br/><br/>💡 ' + extraAdvice.map(esc).join('<br/>💡 ') : '');
     }
   }

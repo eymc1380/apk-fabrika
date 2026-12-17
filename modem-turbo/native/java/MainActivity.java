@@ -282,6 +282,8 @@ public class MainActivity extends BridgeActivity {
                     if (res.optBoolean("ok") || res.has("telemetry")) {
                         store.saveModemCredentials(resolvedUrl, resolvedDrv, u, p, true);
                         store.saveLastSnapshot("modem_proof", res.toString());
+                    } else if (res.optBoolean("authRejected", false)) {
+                        store.saveModemCredentials(resolvedUrl, resolvedDrv, u, p, false);
                     }
                 }
                 store.appendOptimizationLog(
@@ -383,6 +385,8 @@ public class MainActivity extends BridgeActivity {
                         if (modemApply.optBoolean("ok") || modemApply.has("telemetry")) {
                             store.saveModemCredentials(url, drv, u, p, true);
                             store.saveLastSnapshot("modem_proof", modemApply.toString());
+                        } else if (modemApply.optBoolean("authRejected", false)) {
+                            store.saveModemCredentials(url, drv, u, p, false);
                         }
                         if (modemApply.optBoolean("changed", false)) {
                             try { Thread.sleep(1000); } catch (InterruptedException ignored) { }

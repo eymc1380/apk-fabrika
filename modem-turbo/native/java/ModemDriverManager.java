@@ -403,16 +403,56 @@ public final class ModemDriverManager {
         return firstEnabled != null ? firstEnabled : firstMatch;
     }
 
-    static int resolveZyxelTargetChannel(int requestedCh, String possibleChannels, String band) {
-        java.util.List<Integer> allowed = new java.util.ArrayList<>();
-        if (possibleChannels != null && !possibleChannels.trim().isEmpty()) {
-            for (String tok : possibleChannels.split("[,\\s]+")) {
+    static java.util.List<Integer> parseChannelTokenList(String csv) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        if (csv != null && !csv.trim().isEmpty()) {
+            for (String tok : csv.split("[,\\s]+")) {
                 try {
                     int c = Integer.parseInt(tok.trim());
-                    if (c > 0 && !allowed.contains(c)) allowed.add(c);
+                    if (c > 0 && !out.contains(c)) out.add(c);
                 } catch (NumberFormatException ignored) { }
             }
         }
+        return out;
+    }
+
+    static int parseZyxelBandwidth(JSONObject currentObj, String band) {
+        boolean is5 = band != null && band.toLowerCase(Locale.US).contains("5");
+        int bw = -1;
+        if (currentObj != null && currentObj.has("bandwidth")) {
+            String raw = String.valueOf(currentObj.opt("bandwidth")).trim();
+            if ("0".equals(raw)) {
+                bw = 0;
+            } else {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(raw);
+                if (m.find()) {
+                    try {
+                        bw = Integer.parseInt(m.group(1));
+                    } catch (NumberFormatException ignored) { }
+                }
+            }
+        }
+        if (is5) {
+            if (bw == 160 && currentObj != null && !parseChannelTokenList(currentObj.optString("X_ZYXEL_AX160_Channels", "")).isEmpty()) {
+                return 160;
+            }
+            if (bw == 80 || bw == 40 || bw == 20) return bw;
+            if (currentObj != null && !parseChannelTokenList(currentObj.optString("X_ZYXEL_AC80_Channels", "")).isEmpty()) {
+                return 80;
+            }
+            String std = currentObj != null ? currentObj.optString("OperatingStandards", "a,n,ac").toLowerCase(Locale.US) : "ac";
+            if (std.contains("ac") || std.contains("ax")) return 80;
+            return std.contains("n") ? 40 : 20;
+        } else {
+            boolean obss = currentObj != null && currentObj.optBoolean("X_ZYXEL_OBSS_coex", false);
+            if (bw == 0 || (bw == 40 && obss)) return 0;
+            if (bw == 40 || bw == 20) return bw;
+            return 20;
+        }
+    }
+
+    static int resolveZyxelTargetChannel(int requestedCh, String possibleChannels, String band) {
+        java.util.List<Integer> allowed = parseChannelTokenList(possibleChannels);
         boolean is5 = band != null && band.toLowerCase(Locale.US).contains("5");
         if (is5) {
             boolean requestedIsDfs = requestedCh >= 52 && requestedCh <= 144;
@@ -437,12 +477,194 @@ public final class ModemDriverManager {
         }
     }
 
+    private static java.util.List<Integer> allowedChannelsForBandwidth(JSONObject currentObj, String band, int bw) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        if (currentObj == null) return out;
+        boolean is5 = band != null && band.toLowerCase(Locale.US).contains("5");
+        if (is5) {
+            if (bw == 160) {
+                out.addAll(parseChannelTokenList(currentObj.optString("X_ZYXEL_AX160_Channels", "")));
+            } else if (bw == 80) {
+                out.addAll(parseChannelTokenList(currentObj.optString("X_ZYXEL_AC80_Channels", "")));
+            } else if (bw == 40) {
+                out.addAll(parseChannelTokenList(currentObj.optString("X_ZYXEL_LowerChannels", "")));
+                for (int c : parseChannelTokenList(currentObj.optString("X_ZYXEL_UpperChannels", ""))) {
+                    if (!out.contains(c)) out.add(c);
+                }
+            }
+        } else if (bw == 40 || bw == 0) {
+            out.addAll(parseChannelTokenList(currentObj.optString("X_ZYXEL_LowerChannels", "")));
+            for (int c : parseChannelTokenList(currentObj.optString("X_ZYXEL_UpperChannels", ""))) {
+                if (!out.contains(c)) out.add(c);
+            }
+        }
+        if (out.isEmpty()) {
+            out.addAll(parseChannelTokenList(currentObj.optString("PossibleChannels", "")));
+        }
+        java.util.List<Integer> inactive = parseChannelTokenList(currentObj.optString("X_ZYXEL_InActiveChannels", ""));
+        if (!inactive.isEmpty()) {
+            out.removeAll(inactive);
+        }
+        return out;
+    }
+
+    static int[] resolveZyxelChannelAndBandwidth(JSONObject currentObj, int requestedCh, String band) {
+        boolean is5 = band != null && band.toLowerCase(Locale.US).contains("5");
+        int bw = parseZyxelBandwidth(currentObj, band);
+        java.util.List<Integer> allowed = allowedChannelsForBandwidth(currentObj, band, bw);
+
+        if (is5) {
+            boolean requestedIsDfs = requestedCh >= 52 && requestedCh <= 144;
+            if (requestedCh >= 36 && !requestedIsDfs && (allowed.isEmpty() || allowed.contains(requestedCh))) {
+                return new int[] { requestedCh, bw };
+            }
+            int[] preferredNonDfs = { 36, 40, 44, 48, 149, 153, 157, 161, 165 };
+            for (int c : preferredNonDfs) {
+                if (allowed.isEmpty() || allowed.contains(c)) {
+                    return new int[] { c, bw };
+                }
+            }
+            if (bw == 160) {
+                java.util.List<Integer> ac80 = allowedChannelsForBandwidth(currentObj, band, 80);
+                for (int c : preferredNonDfs) {
+                    if (ac80.isEmpty() || ac80.contains(c)) {
+                        return new int[] { c, 80 };
+                    }
+                }
+            }
+            if (bw != 20) {
+                java.util.List<Integer> bw20 = allowedChannelsForBandwidth(currentObj, band, 20);
+                for (int c : preferredNonDfs) {
+                    if (!bw20.isEmpty() && bw20.contains(c)) {
+                        return new int[] { c, 20 };
+                    }
+                }
+            }
+            return new int[] { allowed.isEmpty() ? 36 : allowed.get(0), bw };
+        } else {
+            if (requestedCh >= 1 && requestedCh <= 13 && (allowed.isEmpty() || allowed.contains(requestedCh))) {
+                return new int[] { requestedCh, bw };
+            }
+            int[] preferred24 = { 1, 6, 11 };
+            for (int c : preferred24) {
+                if (allowed.isEmpty() || allowed.contains(c)) {
+                    return new int[] { c, bw };
+                }
+            }
+            if ((bw == 40 || bw == 0) && currentObj != null) {
+                java.util.List<Integer> ch20 = allowedChannelsForBandwidth(currentObj, band, 20);
+                if (requestedCh >= 1 && requestedCh <= 13 && (ch20.isEmpty() || ch20.contains(requestedCh))) {
+                    return new int[] { requestedCh, 20 };
+                }
+                for (int c : preferred24) {
+                    if (ch20.isEmpty() || ch20.contains(c)) {
+                        return new int[] { c, 20 };
+                    }
+                }
+            }
+            if (!allowed.isEmpty()) return new int[] { allowed.get(0), bw };
+            return new int[] { (requestedCh >= 1 && requestedCh <= 13) ? requestedCh : 6, bw };
+        }
+    }
+
+    static String mapZyxelSecurityToWpaMode(String securityMode) {
+        if (securityMode == null) return "";
+        String m = securityMode.trim();
+        if ("None".equalsIgnoreCase(m)) return "None";
+        if ("WPA2-Personal".equalsIgnoreCase(m)) return "wpa2psk";
+        if ("WPA3-Personal-Transition".equalsIgnoreCase(m)) return "wpa2pskwpa3sae";
+        if ("WPA3-Personal".equalsIgnoreCase(m)) return "wpa3sae";
+        if ("WPA-WPA2-Personal".equalsIgnoreCase(m)) return "wpawpa2psk";
+        if ("WPA-Personal".equalsIgnoreCase(m)) return "wpapsk";
+        if ("WPA2-Enterprise".equalsIgnoreCase(m)) return "wpa2";
+        if ("WPA-Enterprise".equalsIgnoreCase(m)) return "wpa";
+        if ("DPP".equalsIgnoreCase(m)) return "dpp";
+        if ("DPP+WPA3-Personal".equalsIgnoreCase(m)) return "wpa3saedpp";
+        if ("DPP+WPA3-Personal-Transition".equalsIgnoreCase(m)) return "wpa2pskwpa3saedpp";
+        return "";
+    }
+
     static JSONObject buildZyxelWlanChannelPayload(int index, int channel) throws Exception {
+        return buildZyxelWlanChannelPayload(index, channel, channel >= 36 ? 80 : 20);
+    }
+
+    static JSONObject buildZyxelWlanChannelPayload(int index, int channel, int bandwidth) throws Exception {
         JSONObject p = new JSONObject();
         p.put("Index", index);
         p.put("channel", channel);
-        p.put("AutoChannelEnable", false);
+        p.put("bandwidth", bandwidth);
+        p.put("AutoChannelEnable", channel == 0);
         return p;
+    }
+
+    static JSONObject buildZyxelWlanEditPayload(JSONObject currentObj, int index, int channel, int bandwidth) throws Exception {
+        JSONObject p = buildZyxelWlanChannelPayload(index, channel, bandwidth);
+        if (currentObj == null) return p;
+
+        p.put("wlEnable", currentObj.optBoolean("wlEnable", true));
+        if (currentObj.has("oneSsidEnable")) {
+            p.put("oneSsidEnable", currentObj.optBoolean("oneSsidEnable", false));
+        }
+        String ssid = currentObj.optString("SSID", "");
+        if (!ssid.isEmpty()) p.put("SSID", ssid);
+        if (currentObj.has("X_ZYXEL_Multicast_Fwd")) {
+            p.put("X_ZYXEL_Multicast_Fwd", currentObj.optBoolean("X_ZYXEL_Multicast_Fwd", true));
+        }
+        if (currentObj.has("upRate")) p.put("upRate", Math.max(0, currentObj.optInt("upRate", 0)));
+        if (currentObj.has("downRate")) p.put("downRate", Math.max(0, currentObj.optInt("downRate", 0)));
+        p.put("MaxAssociatedDevices", Math.max(1, currentObj.optInt("MaxAssociatedDevices", 32)));
+        p.put("wlHide", currentObj.optBoolean("wlHide", false));
+        p.put("div_wifiAdvance", true);
+        p.put("div_wifiSubnet", false);
+        p.put("subnetObjAction", "");
+
+        String secMode = currentObj.optString("SecurityMode", "");
+        String wpaMode = mapZyxelSecurityToWpaMode(secMode);
+        String psk = currentObj.optString("PskDisplay", "");
+        if ("None".equalsIgnoreCase(wpaMode)) {
+            p.put("securityLevel", "NoSecurity");
+            p.put("secMode", 43);
+        } else if (!wpaMode.isEmpty() && (!psk.isEmpty() && !"N/A".equals(psk) || currentObj.optBoolean("AutoGenPSK", false))) {
+            boolean autoGenPsk = currentObj.optBoolean("AutoGenPSK", false);
+            p.put("securityLevel", "MoreSecure");
+            p.put("secMode", 255);
+            p.put("wpaMode", wpaMode);
+            p.put("AutoGenPSK", autoGenPsk);
+            if (!psk.isEmpty() && !"N/A".equals(psk)) {
+                p.put("psk_value", psk);
+            }
+            String enc = currentObj.optString("encryp", "aes").trim();
+            if (!enc.isEmpty()) p.put("encryp", enc);
+            int rekey = currentObj.optInt("RekeyingInterval", 3600);
+            p.put("RekeyingInterval", rekey > 0 ? rekey : 3600);
+            if ("wpa2".equals(wpaMode) || "wpa".equals(wpaMode)) {
+                if (currentObj.has("RadiusServerIPAddr")) p.put("RadiusServerIPAddr", currentObj.optString("RadiusServerIPAddr", "0.0.0.0"));
+                if (currentObj.has("RadiusServerPort")) p.put("RadiusServerPort", currentObj.optInt("RadiusServerPort", 1812));
+                if (currentObj.has("RadiusSecret")) p.put("RadiusSecret", currentObj.optString("RadiusSecret", ""));
+            }
+        }
+        return p;
+    }
+
+    private static void sanitizeZyxelEnumField(JSONObject obj, String key, String... allowed) {
+        if (!obj.has(key)) return;
+        String val = obj.optString(key, "").trim();
+        if ("EUI-64".equalsIgnoreCase(val) && ("IPv6_IdentifierType".equals(key) || "IPv6_LinkLocalAddressType".equals(key))) {
+            try { obj.put(key, "EUI64"); } catch (Exception ignored) { }
+            return;
+        }
+        for (String a : allowed) {
+            if (a.equals(val)) return;
+        }
+        obj.remove(key);
+    }
+
+    private static String defaultDhcpPoolIp(String lanIp, int lastOctetFallback) {
+        if (lanIp != null) {
+            int dot = lanIp.lastIndexOf('.');
+            if (dot > 0) return lanIp.substring(0, dot + 1) + lastOctetFallback;
+        }
+        return "192.168.1." + lastOctetFallback;
     }
 
     static JSONObject buildZyxelLanDnsPayload(JSONObject lanObj, String dns1, String dns2) throws Exception {
@@ -454,14 +676,61 @@ public final class ModemDriverManager {
         if (!dhcpEnabled) return null;
         JSONObject clone = new JSONObject(lanObj.toString());
         clone.put("EnableDHCP", true);
+        clone.put("DHCPType", "DHCPServer");
+        String lanIp = clone.optString("IPAddress", "192.168.1.1");
+        if (clone.optString("DHCP_MinAddress", "").trim().isEmpty()) {
+            clone.put("DHCP_MinAddress", defaultDhcpPoolIp(lanIp, 2));
+        }
+        if (clone.optString("DHCP_MaxAddress", "").trim().isEmpty()) {
+            clone.put("DHCP_MaxAddress", defaultDhcpPoolIp(lanIp, 254));
+        }
+        if (clone.optInt("DHCP_LeaseTime", 0) <= 0) {
+            clone.put("DHCP_LeaseTime", 86400);
+        }
         clone.put("DNS_Type", "Static");
         clone.put("DNS_Servers1", dns1);
         clone.put("DNS_Servers2", (dns2 != null && !dns2.trim().isEmpty()) ? dns2.trim() : dns1);
+
+        sanitizeZyxelEnumField(clone, "IPv6_IdentifierType", "EUI64", "Manual");
+        sanitizeZyxelEnumField(clone, "IPv6_LinkLocalAddressType", "EUI64", "Manual");
+        sanitizeZyxelEnumField(clone, "IPv6_PrefixType", "Static", "DelegateFromWan");
+        sanitizeZyxelEnumField(clone, "IPv6_LanAddrAssign", "Stateless", "Stateful");
+        sanitizeZyxelEnumField(clone, "IPv6_DNSAssign", "RA", "DHCP", "RA_DHCP");
+        sanitizeZyxelEnumField(clone, "DNSQueryScenario", "IPv4IPv6", "IPv6Only", "IPv4Only", "IPv6First", "IPv4First");
+        sanitizeZyxelEnumField(clone, "IGMPSnoopingMode", "Disabled", "Standard", "Blocking");
+        sanitizeZyxelEnumField(clone, "MLDSnoopingMode", "Disabled", "Standard", "Blocking");
+        for (String optEmpty : new String[] { "IPv6_PrefixWan", "IPv6_Prefix", "IPv6_LinkLocalAddress", "IPv6_Identifier", "DHCP_RelayAddr" }) {
+            if (clone.has(optEmpty) && clone.optString(optEmpty, "").trim().isEmpty()) {
+                clone.remove(optEmpty);
+            }
+        }
         return clone;
     }
 
+    static JSONObject buildZyxelMinimalLanDnsPayload(JSONObject lanObj, String dns1, String dns2) throws Exception {
+        if (lanObj == null) return null;
+        JSONObject p = new JSONObject();
+        p.put("Name", lanObj.optString("Name", "Default"));
+        String lanIp = lanObj.optString("IPAddress", "192.168.1.1");
+        p.put("IPAddress", lanIp);
+        p.put("SubnetMask", lanObj.optString("SubnetMask", "255.255.255.0"));
+        p.put("EnableDHCP", true);
+        p.put("DHCPType", "DHCPServer");
+        String minAdr = lanObj.optString("DHCP_MinAddress", "").trim();
+        String maxAdr = lanObj.optString("DHCP_MaxAddress", "").trim();
+        p.put("DHCP_MinAddress", minAdr.isEmpty() ? defaultDhcpPoolIp(lanIp, 2) : minAdr);
+        p.put("DHCP_MaxAddress", maxAdr.isEmpty() ? defaultDhcpPoolIp(lanIp, 254) : maxAdr);
+        p.put("DHCP_AutoReserveLanIp", lanObj.optBoolean("DHCP_AutoReserveLanIp", false));
+        int lease = lanObj.optInt("DHCP_LeaseTime", 86400);
+        p.put("DHCP_LeaseTime", lease > 0 ? lease : 86400);
+        p.put("DNS_Type", "Static");
+        p.put("DNS_Servers1", dns1);
+        p.put("DNS_Servers2", (dns2 != null && !dns2.trim().isEmpty()) ? dns2.trim() : dns1);
+        return p;
+    }
+
     private static final class ZyxelSession {
-        final String base;
+        String base;
         final java.util.Map<String, String> cookies = new java.util.LinkedHashMap<>();
         byte[] aesKeyBytes;
         String csrfToken = "";
@@ -550,10 +819,33 @@ public final class ModemDriverManager {
             return resp;
         }
 
+        private void maybeUpgradeToHttps(HttpResp r) {
+            if (base == null || !base.startsWith("http://")) return;
+            String loc = r != null ? r.header("Location") : "";
+            if ((r != null && (r.code == 301 || r.code == 302 || r.code == 307 || r.code == 308) && loc.startsWith("https://"))
+                || r == null || r.code == 0) {
+                try {
+                    URL oldU = new URL(base);
+                    if (ModemDetector.isPrivateLanHost(oldU.getHost())) {
+                        base = "https://" + oldU.getHost();
+                        cookies.clear();
+                        errorDetail = "";
+                    }
+                } catch (Throwable ignored) { }
+            }
+        }
+
         boolean login(String user, String pass) {
             try {
                 // 1. Model, yazılım sürümü ve dil bilgisini şifresiz uçtan al
                 HttpResp basicR = http("/getBasicInformation", "GET", null, null, false, 3000);
+                if (basicR.code == 0 || basicR.code == 301 || basicR.code == 302 || basicR.code == 307 || basicR.code == 308) {
+                    String prevBase = base;
+                    maybeUpgradeToHttps(basicR);
+                    if (!base.equals(prevBase)) {
+                        basicR = http("/getBasicInformation", "GET", null, null, false, 3000);
+                    }
+                }
                 if (basicR.code == 200 && basicR.body.trim().startsWith("{")) {
                     try {
                         JSONObject bj = new JSONObject(basicR.body);
@@ -633,7 +925,8 @@ public final class ModemDriverManager {
                         + (!reply.isEmpty() ? " (" + reply + ")" : "") + ".";
                     return false;
                 }
-                if (lowRes.contains("duplicated") || lowRes.contains("maxium") || lowRes.contains("maximum")) {
+                if (lowRes.contains("duplicated") || lowRes.contains("maxium") || lowRes.contains("maximum")
+                    || lowRes.contains("a user exist") || lowRes.contains("already")) {
                     duplicateSession = true;
                     errorDetail = "Modem arayüzünde başka bir oturum açık; açık oturumu kapatıp 5-10 sn sonra tekrar deneyin.";
                     return false;
@@ -888,20 +1181,39 @@ public final class ModemDriverManager {
     }
 
     private static JSONObject putZyxelWlanChannelWithFallback(
-            ZyxelSession sess, JSONObject currentObj, int index, int destChannel, int timeoutMs) throws Exception {
-        JSONObject minimal = buildZyxelWlanChannelPayload(index, destChannel);
-        JSONObject resp = sess.dalPut("wlan", minimal, timeoutMs);
+            ZyxelSession sess, JSONObject currentObj, int index, int destChannel, int bandwidth, String band, int timeoutMs) throws Exception {
+        JSONObject primary = buildZyxelWlanEditPayload(currentObj, index, destChannel, bandwidth);
+        JSONObject resp = sess.dalPut("wlan", primary, timeoutMs);
         if (resp != null && !"ZCFG_SUCCESS".equals(resp.optString("result"))) {
-            JSONObject rich = buildZyxelWlanChannelPayload(index, destChannel);
-            if (currentObj != null) {
-                rich.put("wlEnable", currentObj.optBoolean("wlEnable", true));
-                String ssid = currentObj.optString("SSID", "");
-                if (!ssid.isEmpty()) rich.put("SSID", ssid);
-                if (currentObj.has("wlHide")) rich.put("wlHide", currentObj.optBoolean("wlHide", false));
-                if (currentObj.has("oneSsidEnable")) rich.put("oneSsidEnable", currentObj.optBoolean("oneSsidEnable", false));
+            boolean is5 = band != null && band.toLowerCase(Locale.US).contains("5");
+            int safeBw = is5 ? (bandwidth == 160 ? 80 : 20) : 20;
+            java.util.List<Integer> safeAllowed = allowedChannelsForBandwidth(currentObj, band, safeBw);
+            int safeChannel = destChannel;
+            if (!safeAllowed.isEmpty() && !safeAllowed.contains(destChannel)) {
+                StringBuilder csv = new StringBuilder();
+                for (int i = 0; i < safeAllowed.size(); i++) {
+                    if (i > 0) csv.append(',');
+                    csv.append(safeAllowed.get(i));
+                }
+                safeChannel = resolveZyxelTargetChannel(destChannel, csv.toString(), band);
             }
-            JSONObject retryResp = sess.dalPut("wlan", rich, timeoutMs);
-            if (retryResp != null) return retryResp;
+
+            JSONObject retry = buildZyxelWlanEditPayload(currentObj, index, safeChannel, safeBw);
+            if (retry.has("encryp")) retry.put("encryp", "aes");
+            retry.put("extcha", 0);
+            JSONObject retryResp = sess.dalPut("wlan", retry, timeoutMs);
+            if (retryResp != null && "ZCFG_SUCCESS".equals(retryResp.optString("result"))) {
+                return retryResp;
+            }
+
+            JSONObject cliFallback = buildZyxelWlanChannelPayload(index, safeChannel, safeBw);
+            cliFallback.put("cmdtype", "CLI");
+            cliFallback.put("extcha", 0);
+            JSONObject cliResp = sess.dalPut("wlan", cliFallback, timeoutMs);
+            if (cliResp != null && "ZCFG_SUCCESS".equals(cliResp.optString("result"))) {
+                return cliResp;
+            }
+            return retryResp != null ? retryResp : resp;
         }
         return resp;
     }
@@ -969,6 +1281,11 @@ public final class ModemDriverManager {
                             dnsWriteNote = "Modem DHCP sunucusu kapalı olduğu için atlandı";
                         } else {
                             JSONObject lwr = sess.dalPut("lan", lanPayload, 14000);
+                            if (lwr == null || !"ZCFG_SUCCESS".equals(lwr.optString("result"))) {
+                                JSONObject minLan = buildZyxelMinimalLanDnsPayload(lanObj, dns1.trim(), dns2);
+                                JSONObject lwr2 = minLan != null ? sess.dalPut("lan", minLan, 14000) : null;
+                                if (lwr2 != null) lwr = lwr2;
+                            }
                             if (lwr != null && "ZCFG_SUCCESS".equals(lwr.optString("result"))) {
                                 dnsWritten = true;
                                 dnsWriteNote = "Modeme yazıldı";
@@ -992,12 +1309,16 @@ public final class ModemDriverManager {
                         int idx24 = w24.optInt("Index", -1);
                         int beforeCh24 = w24.optInt("channel", 0);
                         boolean auto24 = w24.optBoolean("AutoChannelEnable", false);
-                        expectedCh24 = resolveZyxelTargetChannel(targetCh24, w24.optString("PossibleChannels", ""), "2.4GHz");
+                        int[] plan24 = resolveZyxelChannelAndBandwidth(w24, targetCh24, "2.4GHz");
+                        expectedCh24 = plan24[0];
+                        int bw24 = plan24[1];
                         if (idx24 > 0) {
-                            if (!auto24 && beforeCh24 == expectedCh24) {
+                            if (!w24.optBoolean("wlEnable", true)) {
+                                ch24WriteNote = "2.4 GHz Wi-Fi kapalı olduğu için atlandı";
+                            } else if (!auto24 && beforeCh24 == expectedCh24) {
                                 ch24WriteNote = "Zaten en boş kanalda";
                             } else {
-                                JSONObject wr24 = putZyxelWlanChannelWithFallback(sess, w24, idx24, expectedCh24, 16000);
+                                JSONObject wr24 = putZyxelWlanChannelWithFallback(sess, w24, idx24, expectedCh24, bw24, "2.4GHz", 16000);
                                 if (wr24 != null && "ZCFG_SUCCESS".equals(wr24.optString("result"))) {
                                     wifiWritten = true;
                                     ch24WriteNote = "Güncellendi";
@@ -1013,12 +1334,16 @@ public final class ModemDriverManager {
                         int idx5 = w5.optInt("Index", -1);
                         int beforeCh5 = w5.optInt("channel", 0);
                         boolean auto5 = w5.optBoolean("AutoChannelEnable", false);
-                        expectedCh5 = resolveZyxelTargetChannel(targetCh5, w5.optString("PossibleChannels", ""), "5GHz");
+                        int[] plan5 = resolveZyxelChannelAndBandwidth(w5, targetCh5, "5GHz");
+                        expectedCh5 = plan5[0];
+                        int bw5 = plan5[1];
                         if (idx5 > 0) {
-                            if (!auto5 && beforeCh5 == expectedCh5) {
+                            if (!w5.optBoolean("wlEnable", true)) {
+                                ch5WriteNote = "5 GHz Wi-Fi kapalı olduğu için atlandı";
+                            } else if (!auto5 && beforeCh5 == expectedCh5) {
                                 ch5WriteNote = "Zaten DFS dışı en ideal kanalda";
                             } else {
-                                JSONObject wr5 = putZyxelWlanChannelWithFallback(sess, w5, idx5, expectedCh5, 18000);
+                                JSONObject wr5 = putZyxelWlanChannelWithFallback(sess, w5, idx5, expectedCh5, bw5, "5GHz", 18000);
                                 if (wr5 != null && "ZCFG_SUCCESS".equals(wr5.optString("result"))) {
                                     wifiWritten = true;
                                     ch5WriteNote = "Güncellendi (DFS dışı)";
@@ -1035,11 +1360,24 @@ public final class ModemDriverManager {
             }
 
             // 3. Değişikliklerin modem tarafından kalıcı işlendiğini CANLI geri okuma ile doğrula
-            try { Thread.sleep(wifiWritten ? 2000 : 350); } catch (InterruptedException ignored) { }
+            try { Thread.sleep(wifiWritten ? 2200 : 350); } catch (InterruptedException ignored) { }
             JSONObject telAfter = readZyxelOpalTelemetry(sess);
-            if (!telAfter.optBoolean("hasWlan", false) && wifiWritten) {
-                try { Thread.sleep(1600); } catch (InterruptedException ignored) { }
+            if ((!telAfter.optBoolean("hasWlan", false) || !telAfter.optBoolean("hasLan", false)) && wifiWritten) {
+                try { Thread.sleep(2000); } catch (InterruptedException ignored) { }
                 telAfter = readZyxelOpalTelemetry(sess);
+                if (!telAfter.optBoolean("hasWlan", false)) {
+                    ZyxelSession reSess = new ZyxelSession(sess.base);
+                    if (reSess.login(user, pass)) {
+                        try {
+                            JSONObject retryTel = readZyxelOpalTelemetry(reSess);
+                            if (retryTel.optBoolean("hasWlan", false) || retryTel.optBoolean("hasLan", false)) {
+                                telAfter = retryTel;
+                            }
+                        } finally {
+                            reSess.logout();
+                        }
+                    }
+                }
             }
 
             JSONArray proofItems = new JSONArray();

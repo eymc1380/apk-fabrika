@@ -271,21 +271,28 @@ public class ModemWebActivity extends AppCompatActivity {
             + "try{if(k&&String(k).toLowerCase()==='csrftoken'&&v){window.__mtLastCsrf=v;window.ModemWebBridge&&window.ModemWebBridge.onCsrfObserved(String(v));}}catch(e){}"
             + "return origSetHdr.apply(this,arguments);};"
             + "var cap=function(){try{"
-            + "var pws=Array.from(document.querySelectorAll('input[type=password]'));"
-            + "var p=pws.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
-            + "var us=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return !x.disabled&&!x.readOnly;});"
-            + "var u=us.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
+            + "var pws=Array.from(document.querySelectorAll('input[type=password]')).filter(function(e){return e.offsetParent!==null;});"
+            + "if(!pws.length)pws=Array.from(document.querySelectorAll('input[type=password]'));"
+            + "var pwEl=pws.find(function(x){return (x.value||'').length>0;})||pws[0];"
+            + "var p=pwEl?(pwEl.value||''):'';"
+            + "var scope=(pwEl&&pwEl.closest&&pwEl.closest('form'))||document;"
+            + "var us=Array.from(scope.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return x.offsetParent!==null&&!x.disabled&&!x.readOnly;});"
+            + "if(!us.length)us=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return x.offsetParent!==null&&!x.disabled&&!x.readOnly;});"
+            + "var u=us.map(function(x){return (x.value||'').trim();}).find(function(v){return v.length>0;})||'';"
             + "if(p&&window.ModemWebBridge){window.ModemWebBridge.onCredsInput(u,p);window.__mtPendingU=u;window.__mtPendingP=p;}"
             + "}catch(e){}};"
             + "var chkDone=function(){try{"
             + "if(!window.__mtPendingP)return;"
-            + "setTimeout(function(){try{"
+            + "var runCheck=function(){try{"
             + "var visPw=Array.from(document.querySelectorAll('input[type=password]')).filter(function(e){return e.offsetParent!==null;});"
-            + "if(!visPw.length||window.__mtLastCsrf){window.ModemWebBridge&&window.ModemWebBridge.saveWebLoginVerified(window.__mtPendingU||'admin',window.__mtPendingP);}"
-            + "}catch(e){}},2200);"
+            + "var sk=window.__mtLastCsrf||(window.localStorage&&localStorage.getItem('zySessionKey'))||'';"
+            + "if(!visPw.length||sk){window.ModemWebBridge&&window.ModemWebBridge.saveWebLoginVerified(window.__mtPendingU||'admin',window.__mtPendingP);}"
+            + "}catch(e){}};"
+            + "setTimeout(runCheck,900);setTimeout(runCheck,2400);"
             + "}catch(e){}};"
             + "document.addEventListener('input',cap,true);"
             + "document.addEventListener('change',cap,true);"
+            + "document.addEventListener('keydown',function(ev){if(ev&&(ev.key==='Enter'||ev.keyCode===13)){cap();chkDone();}},true);"
             + "document.addEventListener('submit',function(){cap();chkDone();},true);"
             + "document.addEventListener('click',function(ev){var t=ev&&ev.target;if(t&&(t.type==='submit'||t.tagName==='BUTTON'||(t.closest&&t.closest('button')))){cap();chkDone();}},true);"
             + "}"
@@ -307,7 +314,7 @@ public class ModemWebActivity extends AppCompatActivity {
         String snapJs = "(function(){"
             + "var pws=Array.from(document.querySelectorAll('input[type=password]'));"
             + "var p=pws.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
-            + "var us=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return !x.disabled&&!x.readOnly;});"
+            + "var us=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return x.offsetParent!==null&&!x.disabled&&!x.readOnly;});"
             + "var u=us.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
             + "var sk=window.__mtLastCsrf||localStorage.getItem('zySessionKey')||'';"
             + "return JSON.stringify({u:u,p:p,sk:sk});"
@@ -349,7 +356,7 @@ public class ModemWebActivity extends AppCompatActivity {
             webView.evaluateJavascript(logoutJs, null);
 
             pool.execute(() -> {
-                try { Thread.sleep(300); } catch (InterruptedException ignored) { }
+                try { Thread.sleep(600); } catch (InterruptedException ignored) { }
                 String activeUrl = webView != null && webView.getUrl() != null && webView.getUrl().startsWith("http")
                     ? webView.getUrl() : gatewayUrl;
                 String baseGateway = gatewayUrl;
