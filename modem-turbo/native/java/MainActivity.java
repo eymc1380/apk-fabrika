@@ -186,15 +186,19 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void testModemLoginAsync(String gatewayUrl, String brandDriver, String username, String password) {
             pool.execute(() -> {
-                String u = username == null ? "admin" : username.trim();
+                String u = username == null || username.trim().isEmpty() ? "admin" : username.trim();
                 String p = password == null ? "" : password;
+                JSONObject saved = store.loadModemCredentials();
                 if (p.isEmpty()) {
-                    JSONObject saved = store.loadModemCredentials();
                     p = saved.optString("password", "");
                 }
-                JSONObject res = ModemDriverManager.testConnection(gatewayUrl, brandDriver, u, p);
+                String resolvedUrl = (gatewayUrl == null || gatewayUrl.trim().isEmpty())
+                    ? saved.optString("gatewayUrl", "http://192.168.1.1")
+                    : gatewayUrl.trim();
+                String resolvedDrv = resolveEffectiveDriver(resolvedUrl, brandDriver);
+                JSONObject res = ModemDriverManager.testConnection(resolvedUrl, resolvedDrv, u, p);
                 if (res.optBoolean("ok") && !p.isEmpty()) {
-                    store.saveModemCredentials(gatewayUrl, brandDriver, u, p);
+                    store.saveModemCredentials(resolvedUrl, resolvedDrv, u, p);
                 }
                 evalJs("window.onModemTurboLoginTest && window.onModemTurboLoginTest(" + JSONObject.quote(res.toString()) + ");");
             });
@@ -209,10 +213,17 @@ public class MainActivity extends BridgeActivity {
                 JSONObject saved = store.loadModemCredentials();
                 String u = saved.optString("username", "admin");
                 String p = saved.optString("password", "");
+                String resolvedUrl = (gatewayUrl == null || gatewayUrl.trim().isEmpty())
+                    ? saved.optString("gatewayUrl", "http://192.168.1.1")
+                    : gatewayUrl.trim();
+                String resolvedDrv = resolveEffectiveDriver(resolvedUrl, brandDriver);
                 JSONObject res = ModemDriverManager.applyOptimization(
-                    gatewayUrl, brandDriver, u, p, ch24, ch5, dns1, dns2, applyChannel, applyDns);
+                    resolvedUrl, resolvedDrv, u, p, ch24, ch5, dns1, dns2, applyChannel, applyDns);
+                if (res.optBoolean("ok") && !p.isEmpty()) {
+                    store.saveModemCredentials(resolvedUrl, resolvedDrv, u, p);
+                }
                 store.appendOptimizationLog(
-                    "Modem Ayar Uygulama (" + brandDriver + ")",
+                    "Modem Ayar Uygulama (" + resolvedDrv + ")",
                     res.optString("message", ""),
                     res.optBoolean("ok", false)
                 );
@@ -226,10 +237,31 @@ public class MainActivity extends BridgeActivity {
                 JSONObject saved = store.loadModemCredentials();
                 String u = saved.optString("username", "admin");
                 String p = saved.optString("password", "");
-                JSONObject res = ModemDriverManager.rebootModem(gatewayUrl, brandDriver, u, p);
-                store.appendOptimizationLog("Modem Yeniden Başlatma", res.optString("message", ""), res.optBoolean("ok", false));
+                String resolvedUrl = (gatewayUrl == null || gatewayUrl.trim().isEmpty())
+                    ? saved.optString("gatewayUrl", "http://192.168.1.1")
+                    : gatewayUrl.trim();
+                String resolvedDrv = resolveEffectiveDriver(resolvedUrl, brandDriver);
+                JSONObject res = ModemDriverManager.rebootModem(resolvedUrl, resolvedDrv, u, p);
+                store.appendOptimizationLog("Modem Yeniden Başlatma (" + resolvedDrv + ")", res.optString("message", ""), res.optBoolean("ok", false));
                 evalJs("window.onModemTurboRebootResult && window.onModemTurboRebootResult(" + JSONObject.quote(res.toString()) + ");");
             });
+        }
+
+        private String resolveEffectiveDriver(String gatewayUrl, String rawDriver) {
+            String drv = rawDriver == null ? "" : rawDriver.trim();
+            if (drv.isEmpty() || "generic".equals(drv)) {
+                try {
+                    String host = android.net.Uri.parse(gatewayUrl).getHost();
+                    if (host == null || host.isEmpty()) {
+                        host = NetworkInspector.getNetworkSnapshot(MainActivity.this).optString("gatewayIp", "");
+                    }
+                    String detected = ModemDetector.detectModem(host).optString("driverId", "");
+                    if (!detected.isEmpty() && !"generic".equals(detected)) {
+                        return detected;
+                    }
+                } catch (Throwable ignored) { }
+            }
+            return drv.isEmpty() ? "generic" : drv;
         }
 
         /**
@@ -266,39 +298,50 @@ public class MainActivity extends BridgeActivity {
                     String dnsName = winner != null ? winner.optString("name", "Cloudflare Turbo") : "Cloudflare Turbo";
                     String dotHost = PrivateDnsAndWifiOptimizer.mapIpToDotHost(dns1);
 
-                    emitTurboStep(72, "Modem algılanıyor ve uygun optimizasyon uygulanıyor…");
+                    emitTurboStep(70, "Modem algılanıyor ve uygun optimizasyon uygulanıyor…");
                     JSONObject modemInfo = ModemDetector.detectModem(gw);
                     JSONObject modemApply = new JSONObject();
                     JSONObject creds = store.loadModemCredentials();
                     if (tryModemApi && modemInfo.optBoolean("reachable", false) && !creds.optString("password", "").isEmpty()) {
-                        String drv = creds.optString("brandDriver", modemInfo.optString("driverId", "generic"));
-                        String url = creds.optString("gatewayUrl", modemInfo.optString("gatewayUrl", "http://" + gw));
+                        String detectedDrv = modemInfo.optString("driverId", "generic");
+                        String drv = creds.optString("brandDriver", "");
+                        if (drv.isEmpty() || ("generic".equals(drv) && !"generic".equals(detectedDrv))) {
+                            drv = detectedDrv;
+                        }
+                        String url = creds.optString("gatewayUrl", "");
+                        if (url.isEmpty()) url = modemInfo.optString("gatewayUrl", "http://" + gw);
                         modemApply = ModemDriverManager.applyOptimization(
                             url, drv,
                             creds.optString("username", "admin"),
                             creds.optString("password", ""),
                             best24, best5, dns1, dns2, true, true);
+                        if (modemApply.optBoolean("changed", false)) {
+                            try { Thread.sleep(1000); } catch (InterruptedException ignored) { }
+                        }
                     } else {
                         modemApply.put("ok", false);
                         modemApply.put("apiAutomated", false);
                         modemApply.put("needsWebAssist", modemInfo.optBoolean("reachable", false));
                         modemApply.put("message", creds.optString("password", "").isEmpty()
-                            ? "Modem şifresi kaydedilmediği için modem içi değişiklik atlandı; cihaz içi hızlandırma ve tek dokunuşlu modem rehberi hazırlandı."
+                            ? "Modem şifresi kaydedilmediği için modem içi değişiklik atlandı; Akıllı Modem Paneli içinden de tek tuşla uygulayabilirsiniz."
                             : "Modem sürücüsü üzerinden Akıllı WebView hazır.");
                     }
 
                     emitTurboStep(86, "Telefon Wi-Fi ve DNS önbelleği tazeleniyor…");
                     JSONObject phoneOpt = PrivateDnsAndWifiOptimizer.runPhoneSideQuickOptimize(MainActivity.this, refreshWifiLink);
                     if (refreshWifiLink) {
-                        try { Thread.sleep(900); } catch (InterruptedException ignored) { }
+                        try { Thread.sleep(1100); } catch (InterruptedException ignored) { }
                     }
 
-                    emitTurboStep(95, "İyileştirme sonrası gecikme doğrulanıyor…");
+                    emitTurboStep(95, "İyileştirme sonrası gecikme ve kanal doğrulanıyor…");
+                    JSONObject netAfter = NetworkInspector.getNetworkSnapshot(MainActivity.this);
                     JSONObject latAfter = SpeedAndLatencyTester.measureLatencyProfile(gw);
                     JSONObject pdns = PrivateDnsAndWifiOptimizer.getPrivateDnsStatus(MainActivity.this);
 
                     report.put("ok", true);
-                    report.put("network", netBefore);
+                    report.put("network", netAfter.optBoolean("connectedWifi", false) ? netAfter : netBefore);
+                    report.put("networkBefore", netBefore);
+                    report.put("networkAfter", netAfter);
                     report.put("latencyBefore", latBefore);
                     report.put("latencyAfter", latAfter);
                     report.put("channels", chScan);
@@ -310,7 +353,9 @@ public class MainActivity extends BridgeActivity {
                     report.put("modemApply", modemApply);
                     report.put("phoneOptimize", phoneOpt);
 
-                    String logSummary = "Önerilen DNS: " + dnsName + " (" + dns1 + ") • En temiz kanal: 2.4GHz=" + best24 + " / 5GHz=" + best5;
+                    String logSummary = modemApply.optBoolean("apiAutomated", false)
+                        ? modemApply.optString("message", "").replace('\n', ' ')
+                        : ("Önerilen DNS: " + dnsName + " (" + dns1 + ") • En temiz kanal: 2.4GHz=" + best24 + " / 5GHz=" + best5);
                     store.appendOptimizationLog("Tek Dokunuşla Turbo", logSummary, true);
                     emitTurboStep(100, "Optimizasyon tamamlandı!");
                 } catch (Throwable e) {
@@ -331,9 +376,11 @@ public class MainActivity extends BridgeActivity {
         public void openModemWebAssistant(String url, String title, int ch24, int ch5, String dns1, String dns2) {
             runOnUiThread(() -> {
                 try {
+                    JSONObject saved = store.loadModemCredentials();
                     Intent i = new Intent(MainActivity.this, ModemWebActivity.class);
                     i.putExtra(ModemWebActivity.EXTRA_URL, url);
                     i.putExtra(ModemWebActivity.EXTRA_TITLE, title);
+                    i.putExtra(ModemWebActivity.EXTRA_DRIVER, saved.optString("brandDriver", ""));
                     i.putExtra(ModemWebActivity.EXTRA_BEST_CH24, ch24);
                     i.putExtra(ModemWebActivity.EXTRA_BEST_CH5, ch5);
                     i.putExtra(ModemWebActivity.EXTRA_DNS_PRIMARY, dns1);

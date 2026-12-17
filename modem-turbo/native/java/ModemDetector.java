@@ -84,7 +84,22 @@ public final class ModemDetector {
                 activeUrl = "https://" + gw;
             }
 
+            // 2b. ZyXEL OPAL (/getBasicInformation) kimliksiz model ve yazılım sorgusu
+            String zyxelModel = "";
+            String zyxelFw = "";
+            String zyxelLang = "";
+            String basicJson = fetchLocalUrlText(activeUrl + "/getBasicInformation", 1500);
+            if (!basicJson.isEmpty() && basicJson.trim().startsWith("{")) {
+                try {
+                    JSONObject bj = new JSONObject(basicJson);
+                    zyxelModel = bj.optString("ModelName", "").trim();
+                    zyxelFw = bj.optString("SoftwareVersion", "").trim();
+                    zyxelLang = bj.optString("CurrentLanguage", "").trim();
+                } catch (Throwable ignored) { }
+            }
+
             String combined = (upnpBrand + " " + upnpModel + " " + upnpFriendly + " "
+                + zyxelModel + " " + zyxelFw + " "
                 + best.serverHeader + " " + best.title + " " + best.body).toLowerCase(Locale.ROOT);
 
             String driverId = "generic";
@@ -92,9 +107,11 @@ public final class ModemDetector {
             if (combined.contains("keenetic") || combined.contains("ndm")) {
                 driverId = "keenetic";
                 brandName = "Keenetic";
-            } else if (combined.contains("zyxel") || combined.contains("vmg3312") || combined.contains("vmg3625")
-                || combined.contains("vmg8623") || combined.contains("dx3200") || combined.contains("dx3301")
-                || combined.contains("zhttpd")) {
+            } else if (!zyxelModel.isEmpty() || combined.contains("zyxel") || combined.contains("vmg3312")
+                || combined.contains("vmg3625") || combined.contains("vmg8623") || combined.contains("vmg8825")
+                || combined.contains("dx3200") || combined.contains("dx3300") || combined.contains("dx3301")
+                || combined.contains("ex3301") || combined.contains("ex3501") || combined.contains("ex5601")
+                || combined.contains("ax7501") || combined.contains("zhttpd")) {
                 driverId = "zyxel";
                 brandName = "ZyXEL";
             } else if (combined.contains("tp-link") || combined.contains("tplink") || combined.contains("archer")
@@ -134,16 +151,26 @@ public final class ModemDetector {
                 ispHint = "TurkNet";
             }
 
-            String modelDisplay = !upnpModel.isEmpty() ? upnpModel
-                : (!best.title.isEmpty() ? best.title : (brandName + " Router"));
+            String modelDisplay;
+            if (!zyxelModel.isEmpty()) {
+                modelDisplay = zyxelModel + (!zyxelFw.isEmpty() ? " (" + zyxelFw + ")" : "");
+            } else if (!upnpModel.isEmpty()) {
+                modelDisplay = upnpModel;
+            } else if (!best.title.isEmpty()) {
+                modelDisplay = best.title;
+            } else {
+                modelDisplay = brandName + " Router";
+            }
 
             out.put("ok", true);
-            out.put("reachable", best.reachable || !ssdpLocation.isEmpty());
+            out.put("reachable", best.reachable || !ssdpLocation.isEmpty() || !zyxelModel.isEmpty());
             out.put("gatewayIp", gw);
             out.put("gatewayUrl", activeUrl);
             out.put("driverId", driverId);
             out.put("brandName", brandName);
             out.put("modelName", modelDisplay);
+            if (!zyxelFw.isEmpty()) out.put("firmwareVersion", zyxelFw);
+            if (!zyxelLang.isEmpty()) out.put("routerLanguage", zyxelLang);
             out.put("ispHint", ispHint);
             out.put("httpStatus", best.statusCode);
             out.put("serverHeader", best.serverHeader);
@@ -161,7 +188,8 @@ public final class ModemDetector {
 
     private static String supportsDirectApiLevel(String driverId) {
         if ("keenetic".equals(driverId) || "asus".equals(driverId)) return "Tam API Otomasyonu";
-        if ("zyxel".equals(driverId) || "tplink".equals(driverId)
+        if ("zyxel".equals(driverId)) return "Tam API (ZyXEL OPAL Şifreli) + WebView";
+        if ("tplink".equals(driverId)
             || "huawei".equals(driverId) || "zte".equals(driverId)) return "Hibrit API + Akıllı Arayüz";
         return "Akıllı WebView Asistanı";
     }

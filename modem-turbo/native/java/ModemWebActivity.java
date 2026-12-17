@@ -15,6 +15,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
@@ -22,7 +23,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /**
@@ -34,14 +38,26 @@ public class ModemWebActivity extends AppCompatActivity {
 
     public static final String EXTRA_URL = "gatewayUrl";
     public static final String EXTRA_TITLE = "modemTitle";
+    public static final String EXTRA_DRIVER = "modemDriver";
     public static final String EXTRA_BEST_CH24 = "bestCh24";
     public static final String EXTRA_BEST_CH5 = "bestCh5";
     public static final String EXTRA_DNS_PRIMARY = "dnsPrimary";
     public static final String EXTRA_DNS_SECONDARY = "dnsSecondary";
 
+    private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private WebView webView;
+    private LocalCryptoStore store;
+    private String gatewayUrl = "http://192.168.1.1";
+    private String savedDriver = "";
     private String savedUser = "admin";
     private String savedPass = "";
+    private volatile String sessionUser = "";
+    private volatile String sessionPass = "";
+    private volatile String observedCsrf = "";
+    private int targetCh24 = 6;
+    private int targetCh5 = 36;
+    private String targetDns1 = "1.1.1.1";
+    private String targetDns2 = "1.0.0.1";
     private boolean initialAutoFillDone = false;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -52,20 +68,23 @@ public class ModemWebActivity extends AppCompatActivity {
         Intent i = getIntent();
         String url = i.getStringExtra(EXTRA_URL);
         if (url == null || url.trim().isEmpty()) url = "http://192.168.1.1";
+        gatewayUrl = url.trim();
         String title = i.getStringExtra(EXTRA_TITLE);
         if (title == null || title.trim().isEmpty()) title = "Modem Arayüzü";
 
-        int ch24 = i.getIntExtra(EXTRA_BEST_CH24, 6);
-        int ch5 = i.getIntExtra(EXTRA_BEST_CH5, 36);
+        targetCh24 = i.getIntExtra(EXTRA_BEST_CH24, 6);
+        targetCh5 = i.getIntExtra(EXTRA_BEST_CH5, 36);
         String dns1 = i.getStringExtra(EXTRA_DNS_PRIMARY);
-        if (dns1 == null || dns1.isEmpty()) dns1 = "1.1.1.1";
+        targetDns1 = (dns1 == null || dns1.isEmpty()) ? "1.1.1.1" : dns1.trim();
         String dns2 = i.getStringExtra(EXTRA_DNS_SECONDARY);
-        if (dns2 == null || dns2.isEmpty()) dns2 = "1.0.0.1";
+        targetDns2 = (dns2 == null || dns2.isEmpty()) ? "1.0.0.1" : dns2.trim();
 
-        LocalCryptoStore store = new LocalCryptoStore(this);
+        store = new LocalCryptoStore(this);
         JSONObject creds = store.loadModemCredentials();
         savedUser = creds.optString("username", "admin");
         savedPass = creds.optString("password", "");
+        String extraDrv = i.getStringExtra(EXTRA_DRIVER);
+        savedDriver = (extraDrv != null && !extraDrv.isEmpty()) ? extraDrv : creds.optString("brandDriver", "");
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -86,7 +105,7 @@ public class ModemWebActivity extends AppCompatActivity {
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         topBar.addView(titleTv, titleLp);
 
-        Button fillBtn = makePillButton("🔑 Girişi Doldur", "#10b981", "#052e16");
+        Button fillBtn = makePillButton("🔑 Doldur", "#10b981", "#052e16");
         fillBtn.setOnClickListener(v -> injectAutoFill());
         topBar.addView(fillBtn);
 
@@ -100,6 +119,27 @@ public class ModemWebActivity extends AppCompatActivity {
         topBar.addView(closeBtn);
         root.addView(topBar);
 
+        // Tek Dokunuş Doğrudan Kanal & DNS Uygulama Çubuğu
+        LinearLayout quickActionBar = new LinearLayout(this);
+        quickActionBar.setOrientation(LinearLayout.HORIZONTAL);
+        quickActionBar.setGravity(Gravity.CENTER_VERTICAL);
+        quickActionBar.setPadding(dp(10), dp(6), dp(10), dp(6));
+        quickActionBar.setBackgroundColor(Color.parseColor("#08263a"));
+
+        TextView targetHintTv = new TextView(this);
+        targetHintTv.setText("Hedef: 2.4G Knl " + targetCh24 + " • 5G Knl " + targetCh5 + " • DNS " + targetDns1);
+        targetHintTv.setTextColor(Color.parseColor("#bae6fd"));
+        targetHintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        hintLp.setMargins(0, 0, dp(8), 0);
+        quickActionBar.addView(targetHintTv, hintLp);
+
+        Button applyDirectBtn = makePillButton("⚡ Kanal & DNS Uygula", "#22d3ee", "#042f2e");
+        applyDirectBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+        applyDirectBtn.setOnClickListener(v -> startDirectApplyFromWeb());
+        quickActionBar.addView(applyDirectBtn);
+        root.addView(quickActionBar);
+
         // Sabit Önerilen Ayar Çipleri
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -108,10 +148,10 @@ public class ModemWebActivity extends AppCompatActivity {
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setPadding(dp(10), dp(6), dp(10), dp(8));
 
-        chips.addView(makeCopyChip("2.4GHz En Boş Kanal: " + ch24, String.valueOf(ch24)));
-        chips.addView(makeCopyChip("5GHz En Boş Kanal: " + ch5, String.valueOf(ch5)));
-        chips.addView(makeCopyChip("DNS 1: " + dns1, dns1));
-        chips.addView(makeCopyChip("DNS 2: " + dns2, dns2));
+        chips.addView(makeCopyChip("2.4GHz En Boş Kanal: " + targetCh24, String.valueOf(targetCh24)));
+        chips.addView(makeCopyChip("5GHz En Boş Kanal: " + targetCh5, String.valueOf(targetCh5)));
+        chips.addView(makeCopyChip("DNS 1: " + targetDns1, targetDns1));
+        chips.addView(makeCopyChip("DNS 2: " + targetDns2, targetDns2));
         chips.addView(makeCopyChip("Kanal Genişliği: 80 MHz", "80"));
         scroll.addView(chips);
         root.addView(scroll);
@@ -126,12 +166,19 @@ public class ModemWebActivity extends AppCompatActivity {
         ws.setLoadWithOverviewMode(true);
         ws.setUseWideViewPort(true);
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        webView.addJavascriptInterface(new WebBridge(), "ModemWebBridge");
 
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String loadedUrl) {
                 super.onPageFinished(view, loadedUrl);
+                try {
+                    String host = Uri.parse(loadedUrl).getHost();
+                    if (ModemDetector.isPrivateLanHost(host)) {
+                        injectSessionHooksJs();
+                    }
+                } catch (Throwable ignored) { }
                 if (!initialAutoFillDone && !savedPass.isEmpty()) {
                     initialAutoFillDone = true;
                     view.postDelayed(() -> injectAutoFillQuiet(), 450);
@@ -159,7 +206,7 @@ public class ModemWebActivity extends AppCompatActivity {
         reloadBtn.setOnClickListener(v -> webView.reload());
         root.addView(webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
-        webView.loadUrl(url);
+        webView.loadUrl(gatewayUrl);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -174,9 +221,155 @@ public class ModemWebActivity extends AppCompatActivity {
         });
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        pool.shutdownNow();
+    }
+
+    public class WebBridge {
+        @JavascriptInterface
+        public void onCredsInput(String user, String pass) {
+            if (user != null && !user.trim().isEmpty()) sessionUser = user.trim();
+            if (pass != null && !pass.isEmpty()) sessionPass = pass;
+        }
+
+        @JavascriptInterface
+        public void onCsrfObserved(String csrf) {
+            if (csrf != null && !csrf.trim().isEmpty()) observedCsrf = csrf.trim();
+        }
+    }
+
+    private void injectSessionHooksJs() {
+        String js = "(function(){"
+            + "try{"
+            + "if(!window.__mtHooked){window.__mtHooked=true;"
+            + "var origSetHdr=XMLHttpRequest.prototype.setRequestHeader;"
+            + "XMLHttpRequest.prototype.setRequestHeader=function(k,v){"
+            + "try{if(k&&String(k).toLowerCase()==='csrftoken'&&v){window.__mtLastCsrf=v;window.ModemWebBridge&&window.ModemWebBridge.onCsrfObserved(String(v));}}catch(e){}"
+            + "return origSetHdr.apply(this,arguments);};"
+            + "var cap=function(){try{"
+            + "var pws=Array.from(document.querySelectorAll('input[type=password]'));"
+            + "var p=pws.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
+            + "var us=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return !x.disabled&&!x.readOnly;});"
+            + "var u=us.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
+            + "if(p&&window.ModemWebBridge){window.ModemWebBridge.onCredsInput(u,p);}"
+            + "}catch(e){}};"
+            + "document.addEventListener('input',cap,true);"
+            + "document.addEventListener('change',cap,true);"
+            + "document.addEventListener('submit',cap,true);"
+            + "}"
+            + "}catch(e){}"
+            + "})();";
+        webView.evaluateJavascript(js, null);
+    }
+
+    private void startDirectApplyFromWeb() {
+        String snapJs = "(function(){"
+            + "var pws=Array.from(document.querySelectorAll('input[type=password]'));"
+            + "var p=pws.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
+            + "var us=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return !x.disabled&&!x.readOnly;});"
+            + "var u=us.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
+            + "var sk=window.__mtLastCsrf||localStorage.getItem('zySessionKey')||'';"
+            + "return JSON.stringify({u:u,p:p,sk:sk});"
+            + "})();";
+
+        webView.evaluateJavascript(snapJs, rawVal -> {
+            try {
+                if (rawVal != null && !"null".equals(rawVal)) {
+                    String unquoted = new JSONObject("{\"v\":" + rawVal + "}").getString("v");
+                    JSONObject obj = new JSONObject(unquoted);
+                    if (!obj.optString("u").trim().isEmpty()) sessionUser = obj.optString("u").trim();
+                    if (!obj.optString("p").isEmpty()) sessionPass = obj.optString("p");
+                    if (!obj.optString("sk").isEmpty()) observedCsrf = obj.optString("sk");
+                }
+            } catch (Throwable ignored) { }
+
+            String effUser = !sessionUser.isEmpty() ? sessionUser : (!savedUser.isEmpty() ? savedUser : "admin");
+            String effPass = !sessionPass.isEmpty() ? sessionPass : savedPass;
+            if (effPass.isEmpty()) {
+                new AlertDialog.Builder(this)
+                    .setTitle("Modem Şifresi Gerekli")
+                    .setMessage("Önce modem arayüzündeki şifre kutusuna şifrenizi yazıp Giriş Yap'a basın (veya Modem Kontrol sekmesinde kaydedin). Şifreniz girildiğinde bu buton ayarları tek dokunuşla yazar.")
+                    .setPositiveButton("Tamam", null)
+                    .show();
+                return;
+            }
+
+            AlertDialog progressDlg = new AlertDialog.Builder(this)
+                .setTitle("⚡ Modeme Uygulanıyor…")
+                .setMessage("En temiz kanal (2.4G: " + targetCh24 + " / 5G: " + targetCh5 + ") ve LAN DHCP DNS (" + targetDns1 + ") modeme yazılıyor…")
+                .setCancelable(false)
+                .show();
+
+            // Eğer WebView oturumu açıksa ZyXEL 'Duplicated login' kilidini önlemek için WebView oturumunu nazikçe kapat
+            String logoutJs = "(function(){try{"
+                + "var k=" + JSONObject.quote(observedCsrf) + "||window.__mtLastCsrf||localStorage.getItem('zySessionKey')||'';"
+                + "if(k){fetch('/cgi-bin/UserLogout?sessionkey='+encodeURIComponent(k),{method:'POST',headers:{'CSRFToken':k}}).catch(function(){});}"
+                + "}catch(e){}})();";
+            webView.evaluateJavascript(logoutJs, null);
+
+            pool.execute(() -> {
+                try { Thread.sleep(350); } catch (InterruptedException ignored) { }
+                String activeUrl = webView != null && webView.getUrl() != null && webView.getUrl().startsWith("http")
+                    ? webView.getUrl() : gatewayUrl;
+                String baseGateway = gatewayUrl;
+                try {
+                    Uri u = Uri.parse(activeUrl);
+                    if (u.getScheme() != null && u.getHost() != null) {
+                        baseGateway = u.getScheme() + "://" + u.getHost() + (u.getPort() > 0 ? (":" + u.getPort()) : "");
+                    }
+                } catch (Throwable ignored) { }
+
+                String drv = savedDriver;
+                try {
+                    String host = Uri.parse(baseGateway).getHost();
+                    JSONObject detected = ModemDetector.detectModem(host);
+                    String detDrv = detected.optString("driverId", "");
+                    if (drv == null || drv.isEmpty() || ("generic".equals(drv) && !detDrv.isEmpty() && !"generic".equals(detDrv))) {
+                        drv = detDrv;
+                    }
+                } catch (Throwable ignored) { }
+                if (drv == null || drv.isEmpty()) drv = "generic";
+
+                JSONObject res = ModemDriverManager.applyOptimization(
+                    baseGateway, drv, effUser, effPass,
+                    targetCh24, targetCh5, targetDns1, targetDns2, true, true);
+                boolean ok = res.optBoolean("ok", false);
+                String msg = res.optString("message", ok ? "Başarılı" : "Uygulanamadı");
+
+                boolean newlySaved = false;
+                try {
+                    String h = Uri.parse(baseGateway).getHost();
+                    if (ok && ModemDetector.isPrivateLanHost(h) && !effPass.equals(savedPass)) {
+                        store.saveModemCredentials(baseGateway, drv, effUser, effPass);
+                        savedPass = effPass;
+                        savedUser = effUser;
+                        savedDriver = drv;
+                        newlySaved = true;
+                    }
+                    store.appendOptimizationLog("Akıllı Panel Tek Dokunuş (" + drv + ")", msg, ok);
+                } catch (Throwable ignored) { }
+
+                final String finalMsg = msg + (newlySaved ? "\n\n✅ Şifreniz ana ekrandaki Tek Dokunuş butonu için şifreli kaydedildi." : "");
+                runOnUiThread(() -> {
+                    if (progressDlg.isShowing()) progressDlg.dismiss();
+                    new AlertDialog.Builder(this)
+                        .setTitle(ok ? "✅ Modem Güncellendi" : "⚠️ Bilgilendirme")
+                        .setMessage(finalMsg)
+                        .setPositiveButton(ok ? "Paneli Yenile" : "Tamam", (d, w) -> {
+                            if (ok && webView != null) webView.reload();
+                        })
+                        .setNegativeButton("Ana Ekrana Dön", (d, w) -> finish())
+                        .show();
+                });
+            });
+        });
+    }
+
     private void injectAutoFill() {
         if (savedPass.isEmpty()) {
-            Toast.makeText(this, "Kayıtlı modem şifresi yok; Modem Kontrol sekmesinden kaydedebilirsiniz.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Kayıtlı modem şifresi yok; bu ekranda doğrudan yazıp '⚡ Kanal & DNS Uygula'ya basabilirsiniz.", Toast.LENGTH_LONG).show();
             return;
         }
         injectAutoFillJs(true);

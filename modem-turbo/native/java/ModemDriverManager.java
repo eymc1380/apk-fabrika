@@ -51,7 +51,7 @@ public final class ModemDriverManager {
             } else if ("asus".equals(drv)) {
                 return asusAuthAndStatus(base, user, pass);
             } else if ("zyxel".equals(drv)) {
-                return zyxelAuthAndStatus(base, user, pass);
+                return zyxelOpalAuthAndStatus(base, user, pass);
             } else if ("tplink".equals(drv)) {
                 return tplinkAuthAndStatus(base, user, pass);
             } else if ("huawei".equals(drv)) {
@@ -100,7 +100,7 @@ public final class ModemDriverManager {
             } else if ("asus".equals(drv)) {
                 return asusApply(base, user, pass, targetCh24, targetCh5, dnsPrimary, dnsSecondary, applyChannel, applyDns);
             } else if ("zyxel".equals(drv)) {
-                return zyxelApply(base, user, pass, targetCh24, dnsPrimary, dnsSecondary, applyChannel, applyDns);
+                return zyxelOpalApply(base, user, pass, targetCh24, targetCh5, dnsPrimary, dnsSecondary, applyChannel, applyDns);
             } else if ("tplink".equals(drv)) {
                 return tplinkApply(base, user, pass, targetCh24, dnsPrimary, dnsSecondary, applyChannel, applyDns);
             }
@@ -148,16 +148,7 @@ public final class ModemDriverManager {
                     : "Komut reddedildi; Web arayüzünden yeniden başlatabilirsiniz.");
                 return out;
             } else if ("zyxel".equals(drv)) {
-                String cookie = zyxelLoginCookie(base, user, pass);
-                if (cookie != null) {
-                    HttpResp r = request(base + "/cgi-bin/DAL?oid=sys_reboot", "POST", "{\"Reboot\":true}", cookie, "application/json");
-                    if (r.code >= 200 && r.code < 300) {
-                        out.put("ok", true);
-                        out.put("apiAutomated", true);
-                        out.put("message", "ZyXEL modem yeniden başlatılıyor…");
-                        return out;
-                    }
-                }
+                return zyxelOpalReboot(base, user, pass);
             } else if ("tplink".equals(drv)) {
                 String basic = "Basic " + Base64.encodeToString((user + ":" + pass).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
                 String cookie = "Authorization=" + URLEncoder.encode(basic, "UTF-8");
@@ -325,6 +316,667 @@ public final class ModemDriverManager {
         HttpResp r = request(base + "/login.cgi", "POST", body, null, "application/x-www-form-urlencoded");
         if (r.cookies.contains("asus_token")) return r.cookies;
         return null;
+    }
+
+    // ==================== ZYXEL OPAL ŞİFRELİ SÜRÜCÜ (EX3501-T0 / AX / VMG) ====================
+
+    static JSONObject encryptZyxelEnvelope(byte[] aesKeyBytes, byte[] rsaKeyEncBytes, String plainJson, byte[] fixedIv32) throws Exception {
+        byte[] ivBytes;
+        if (fixedIv32 != null && fixedIv32.length >= 16) {
+            ivBytes = fixedIv32;
+        } else {
+            ivBytes = new byte[32];
+            new java.security.SecureRandom().nextBytes(ivBytes);
+        }
+        byte[] iv16 = java.util.Arrays.copyOf(ivBytes, 16);
+        javax.crypto.Cipher aes = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");
+        aes.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            new javax.crypto.spec.SecretKeySpec(aesKeyBytes, "AES"),
+            new javax.crypto.spec.IvParameterSpec(iv16));
+        byte[] cipherBytes = aes.doFinal(plainJson.getBytes(StandardCharsets.UTF_8));
+        JSONObject env = new JSONObject();
+        env.put("content", Base64.encodeToString(cipherBytes, Base64.NO_WRAP));
+        env.put("key", rsaKeyEncBytes != null ? Base64.encodeToString(rsaKeyEncBytes, Base64.NO_WRAP) : "");
+        env.put("iv", Base64.encodeToString(ivBytes, Base64.NO_WRAP));
+        return env;
+    }
+
+    static JSONObject decryptZyxelEnvelope(byte[] aesKeyBytes, String rawBody) throws Exception {
+        if (rawBody == null) return new JSONObject();
+        String trimmed = rawBody.trim();
+        if (trimmed.isEmpty()) return new JSONObject();
+        JSONObject raw = new JSONObject(trimmed);
+        if (aesKeyBytes != null && raw.has("iv") && raw.has("content")) {
+            String ivStr = raw.optString("iv", "");
+            String contentStr = raw.optString("content", "");
+            if (!ivStr.isEmpty() && !contentStr.isEmpty()) {
+                byte[] ivRaw = Base64.decode(ivStr, Base64.DEFAULT);
+                byte[] cipherBytes = Base64.decode(contentStr, Base64.DEFAULT);
+                if (ivRaw.length < 16) {
+                    throw new IllegalArgumentException("ZyXEL IV uzunluğu geçersiz (" + ivRaw.length + ")");
+                }
+                javax.crypto.Cipher aes = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding");
+                aes.init(
+                    javax.crypto.Cipher.DECRYPT_MODE,
+                    new javax.crypto.spec.SecretKeySpec(aesKeyBytes, "AES"),
+                    new javax.crypto.spec.IvParameterSpec(java.util.Arrays.copyOf(ivRaw, 16)));
+                String plain = new String(aes.doFinal(cipherBytes), StandardCharsets.UTF_8);
+                return new JSONObject(plain);
+            }
+        }
+        return raw;
+    }
+
+    static byte[] rsaEncryptZyxelAesKey(String rsaPem, String aesKeyB64) throws Exception {
+        String clean = rsaPem
+            .replace("-----BEGIN PUBLIC KEY-----", "")
+            .replace("-----END PUBLIC KEY-----", "")
+            .replace("\\n", "")
+            .replaceAll("\\s+", "");
+        byte[] keyBytes = Base64.decode(clean, Base64.DEFAULT);
+        java.security.PublicKey pub = java.security.KeyFactory.getInstance("RSA")
+            .generatePublic(new java.security.spec.X509EncodedKeySpec(keyBytes));
+        javax.crypto.Cipher rsa = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding");
+        rsa.init(javax.crypto.Cipher.ENCRYPT_MODE, pub);
+        return rsa.doFinal(aesKeyB64.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static JSONObject pickZyxelWlanEntry(JSONArray objects, String targetBand) {
+        if (objects == null || objects.length() == 0) return null;
+        JSONObject firstEnabled = null;
+        JSONObject firstMatch = null;
+        String want = targetBand.toLowerCase(Locale.US);
+        String shortBand = want.startsWith("2.4") ? "2.4" : "5";
+        for (int i = 0; i < objects.length(); i++) {
+            JSONObject obj = objects.optJSONObject(i);
+            if (obj == null) continue;
+            if (obj.optInt("X_ZYXEL_Attribute", 0) == 2) continue; // Mesh backhaul SSID atlanır
+            String band = obj.optString("band", "").trim().toLowerCase(Locale.US);
+            if (!(band.equals(want) || band.startsWith(shortBand))) continue;
+            if (obj.optBoolean("MainSSID", false)) return obj;
+            if (firstEnabled == null && obj.optBoolean("wlEnable", true)) firstEnabled = obj;
+            if (firstMatch == null) firstMatch = obj;
+        }
+        return firstEnabled != null ? firstEnabled : firstMatch;
+    }
+
+    static int resolveZyxelTargetChannel(int requestedCh, String possibleChannels, String band) {
+        java.util.List<Integer> allowed = new java.util.ArrayList<>();
+        if (possibleChannels != null && !possibleChannels.trim().isEmpty()) {
+            for (String tok : possibleChannels.split("[,\\s]+")) {
+                try {
+                    int c = Integer.parseInt(tok.trim());
+                    if (c > 0 && !allowed.contains(c)) allowed.add(c);
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        boolean is5 = band != null && band.toLowerCase(Locale.US).contains("5");
+        if (is5) {
+            boolean requestedIsDfs = requestedCh >= 52 && requestedCh <= 144;
+            if (requestedCh >= 36 && !requestedIsDfs && (allowed.isEmpty() || allowed.contains(requestedCh))) {
+                return requestedCh;
+            }
+            int[] preferredNonDfs = { 36, 40, 44, 48, 149, 153, 157, 161, 165 };
+            for (int c : preferredNonDfs) {
+                if (allowed.isEmpty() || allowed.contains(c)) return c;
+            }
+            return allowed.isEmpty() ? 36 : allowed.get(0);
+        } else {
+            if (requestedCh >= 1 && requestedCh <= 13 && (allowed.isEmpty() || allowed.contains(requestedCh))) {
+                return requestedCh;
+            }
+            int[] preferred24 = { 1, 6, 11 };
+            for (int c : preferred24) {
+                if (allowed.isEmpty() || allowed.contains(c)) return c;
+            }
+            if (!allowed.isEmpty()) return allowed.get(0);
+            return (requestedCh >= 1 && requestedCh <= 13) ? requestedCh : 6;
+        }
+    }
+
+    static JSONObject buildZyxelWlanChannelPayload(int index, int channel) throws Exception {
+        JSONObject p = new JSONObject();
+        p.put("Index", index);
+        p.put("channel", channel);
+        p.put("AutoChannelEnable", false);
+        return p;
+    }
+
+    static JSONObject buildZyxelLanDnsPayload(JSONObject lanObj, String dns1, String dns2) throws Exception {
+        if (lanObj == null) return null;
+        Object dhcpVal = lanObj.opt("EnableDHCP");
+        boolean dhcpEnabled = (dhcpVal instanceof Boolean)
+            ? (Boolean) dhcpVal
+            : "true".equalsIgnoreCase(String.valueOf(dhcpVal));
+        if (!dhcpEnabled) return null;
+        JSONObject clone = new JSONObject(lanObj.toString());
+        clone.put("EnableDHCP", true);
+        clone.put("DNS_Type", "Static");
+        clone.put("DNS_Servers1", dns1);
+        clone.put("DNS_Servers2", (dns2 != null && !dns2.trim().isEmpty()) ? dns2.trim() : dns1);
+        return clone;
+    }
+
+    private static final class ZyxelSession {
+        final String base;
+        final java.util.Map<String, String> cookies = new java.util.LinkedHashMap<>();
+        byte[] aesKeyBytes;
+        String csrfToken = "";
+        String modelName = "";
+        String softwareVersion = "";
+        String language = "en";
+        boolean opalDetected;
+        boolean rsaEncrypted;
+        boolean authenticated;
+        boolean authRejected;
+        boolean authLocked;
+        boolean duplicateSession;
+        String errorDetail = "";
+
+        ZyxelSession(String base) {
+            this.base = base;
+        }
+
+        HttpResp http(String pathOrUrl, String method, String body, String contentType, boolean sendCsrf, int readTimeoutMs) {
+            HttpResp resp = new HttpResp();
+            HttpURLConnection conn = null;
+            try {
+                String urlStr = pathOrUrl.startsWith("http") ? pathOrUrl : (base + pathOrUrl);
+                conn = ModemDetector.openLocalConnection(new URL(urlStr), Math.max(4000, readTimeoutMs));
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(readTimeoutMs);
+                conn.setRequestMethod(method);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("If-Modified-Since", "Thu, 01 Jun 1970 00:00:00 GMT");
+                conn.setRequestProperty("Referer", base + "/");
+                if (!cookies.isEmpty()) {
+                    StringBuilder ck = new StringBuilder();
+                    for (java.util.Map.Entry<String, String> e : cookies.entrySet()) {
+                        if (ck.length() > 0) ck.append("; ");
+                        ck.append(e.getKey()).append('=').append(e.getValue());
+                    }
+                    conn.setRequestProperty("Cookie", ck.toString());
+                }
+                if (sendCsrf && csrfToken != null && !csrfToken.isEmpty()) {
+                    conn.setRequestProperty("CSRFToken", csrfToken);
+                }
+                if (contentType != null && !contentType.isEmpty()) {
+                    conn.setRequestProperty("Content-Type", contentType);
+                }
+                if (body != null) {
+                    conn.setDoOutput(true);
+                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(bytes);
+                    }
+                }
+                resp.code = conn.getResponseCode();
+                resp.headers = conn.getHeaderFields();
+                if (resp.headers != null) {
+                    for (java.util.Map.Entry<String, List<String>> e : resp.headers.entrySet()) {
+                        if (e.getKey() != null && e.getKey().equalsIgnoreCase("Set-Cookie") && e.getValue() != null) {
+                            for (String sc : e.getValue()) {
+                                String pair = sc.split(";")[0].trim();
+                                int eq = pair.indexOf('=');
+                                if (eq > 0) {
+                                    cookies.put(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
+                                }
+                            }
+                        }
+                    }
+                }
+                InputStream is = resp.code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                if (is != null) {
+                    StringBuilder sb = new StringBuilder();
+                    char[] buf = new char[4096];
+                    try (InputStreamReader isr = new InputStreamReader(is, StandardCharsets.UTF_8)) {
+                        int n;
+                        while ((n = isr.read(buf)) != -1 && sb.length() < 512000) {
+                            sb.append(buf, 0, n);
+                        }
+                    }
+                    resp.body = sb.toString();
+                }
+            } catch (Throwable e) {
+                if (errorDetail.isEmpty() && e.getMessage() != null) {
+                    errorDetail = e.getMessage();
+                }
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+            return resp;
+        }
+
+        boolean login(String user, String pass) {
+            try {
+                // 1. Model, yazılım sürümü ve dil bilgisini şifresiz uçtan al
+                HttpResp basicR = http("/getBasicInformation", "GET", null, null, false, 3000);
+                if (basicR.code == 200 && basicR.body.trim().startsWith("{")) {
+                    try {
+                        JSONObject bj = new JSONObject(basicR.body);
+                        opalDetected = true;
+                        modelName = bj.optString("ModelName", "").trim();
+                        softwareVersion = bj.optString("SoftwareVersion", "").trim();
+                        String lang = bj.optString("CurrentLanguage", "").trim();
+                        if (!lang.isEmpty()) language = lang;
+                    } catch (Throwable ignored) { }
+                }
+
+                // Bazı OPAL sürümleri oturum çerezini önce GetInfoNoLogin ile verir
+                http("/GetInfoNoLogin", "GET", null, null, false, 2000);
+
+                // 2. RSA genel anahtarını al
+                String rsaPem = "";
+                HttpResp keyResp = http("/getRSAPublickKey", "GET", null, null, false, 4000);
+                if (keyResp.code == 200 && keyResp.body.trim().startsWith("{")) {
+                    opalDetected = true;
+                    try {
+                        rsaPem = new JSONObject(keyResp.body).optString("RSAPublicKey", "");
+                    } catch (Throwable ignored) { }
+                }
+
+                if (!opalDetected) {
+                    return false;
+                }
+
+                JSONObject loginPlain = new JSONObject();
+                loginPlain.put("Input_Account", user);
+                loginPlain.put("Input_Passwd", Base64.encodeToString(pass.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
+                loginPlain.put("currLang", !language.isEmpty() ? language : "en");
+                loginPlain.put("RememberPassword", 0);
+                loginPlain.put("SHA512_password", false);
+
+                String postBody;
+                if (rsaPem.contains("BEGIN PUBLIC KEY")) {
+                    rsaEncrypted = true;
+                    aesKeyBytes = new byte[32];
+                    new java.security.SecureRandom().nextBytes(aesKeyBytes);
+                    String aesKeyB64 = Base64.encodeToString(aesKeyBytes, Base64.NO_WRAP);
+                    byte[] encKey = rsaEncryptZyxelAesKey(rsaPem, aesKeyB64);
+                    postBody = encryptZyxelEnvelope(aesKeyBytes, encKey, loginPlain.toString(), null).toString();
+                } else {
+                    rsaEncrypted = false;
+                    aesKeyBytes = null;
+                    postBody = loginPlain.toString();
+                }
+
+                HttpResp loginResp = http(
+                    "/UserLogin",
+                    "POST",
+                    postBody,
+                    "application/x-www-form-urlencoded; charset=UTF-8",
+                    false,
+                    8000);
+
+                if (loginResp.code == 0 || loginResp.body.trim().isEmpty()) {
+                    if (errorDetail.isEmpty()) errorDetail = "Modemden giriş yanıtı alınamadı.";
+                    return false;
+                }
+
+                JSONObject dec = decryptZyxelEnvelope(aesKeyBytes, loginResp.body);
+                String result = dec.optString("result", "");
+                String sk = dec.optString("sessionkey", "");
+                if (!sk.isEmpty()) csrfToken = sk;
+
+                String lowRes = result.toLowerCase(Locale.US);
+                if ("ZCFG_SUCCESS".equals(result) || (loginResp.code == 200 && !csrfToken.isEmpty() && result.isEmpty())) {
+                    authenticated = true;
+                    return true;
+                }
+                if (lowRes.contains("locked")) {
+                    authLocked = true;
+                    String reply = dec.optString("replyMsg", "");
+                    errorDetail = "Çok fazla hatalı deneme sonrası modem girişi geçici kilitli"
+                        + (!reply.isEmpty() ? " (" + reply + ")" : "") + ".";
+                    return false;
+                }
+                if (lowRes.contains("duplicated") || lowRes.contains("maxium") || lowRes.contains("maximum")) {
+                    duplicateSession = true;
+                    errorDetail = "Modem arayüzünde başka bir oturum açık; açık web/sekme oturumundan çıkış yapıp tekrar deneyin.";
+                    return false;
+                }
+                if (loginResp.code == 401 || loginResp.code == 403
+                    || lowRes.contains("invalid") || lowRes.contains("denied") || lowRes.contains("incorrect")) {
+                    authRejected = true;
+                    errorDetail = "Kullanıcı adı veya şifre ZyXEL modem tarafından reddedildi (" + result + ").";
+                    return false;
+                }
+                errorDetail = !result.isEmpty() ? result : ("HTTP " + loginResp.code);
+            } catch (Throwable e) {
+                if (errorDetail.isEmpty()) {
+                    errorDetail = e.getMessage() != null ? e.getMessage() : "ZyXEL şifreli oturum hatası";
+                }
+            }
+            return false;
+        }
+
+        JSONObject dalGet(String oid, int timeoutMs) throws Exception {
+            String path = "/cgi-bin/DAL?oid=" + oid
+                + (csrfToken != null && !csrfToken.isEmpty() ? ("&sessionkey=" + URLEncoder.encode(csrfToken, "UTF-8")) : "");
+            HttpResp r = http(path, "GET", null, null, false, timeoutMs);
+            if (r.code == 401 || r.code == 403 || r.body.trim().isEmpty()) return null;
+            JSONObject dec = decryptZyxelEnvelope(aesKeyBytes, r.body);
+            String sk = dec.optString("sessionkey", "");
+            if (!sk.isEmpty()) csrfToken = sk;
+            return dec;
+        }
+
+        JSONObject dalPut(String oid, JSONObject payload, int timeoutMs) throws Exception {
+            String path = "/cgi-bin/DAL?oid=" + oid
+                + (csrfToken != null && !csrfToken.isEmpty() ? ("&sessionkey=" + URLEncoder.encode(csrfToken, "UTF-8")) : "");
+            String wireBody = (aesKeyBytes != null)
+                ? encryptZyxelEnvelope(aesKeyBytes, null, payload.toString(), null).toString()
+                : payload.toString();
+            HttpResp r = http(path, "PUT", wireBody, "application/x-www-form-urlencoded; charset=UTF-8", true, timeoutMs);
+            if (r.code == 401 || r.code == 403 || r.body.trim().isEmpty()) return null;
+            JSONObject dec = decryptZyxelEnvelope(aesKeyBytes, r.body);
+            String sk = dec.optString("sessionkey", "");
+            if (!sk.isEmpty()) csrfToken = sk;
+            return dec;
+        }
+
+        boolean reboot() {
+            HttpResp r = http("/cgi-bin/Reboot", "POST", "", "application/x-www-form-urlencoded; charset=UTF-8", true, 8000);
+            if (r.code >= 200 && r.code < 300) {
+                try {
+                    if (!r.body.trim().isEmpty()) {
+                        JSONObject dec = decryptZyxelEnvelope(aesKeyBytes, r.body);
+                        String res = dec.optString("result", "");
+                        if (!res.isEmpty() && !"ZCFG_SUCCESS".equals(res)) return false;
+                    }
+                } catch (Throwable ignored) { }
+                return true;
+            }
+            return false;
+        }
+
+        void logout() {
+            if (!authenticated && cookies.isEmpty()) return;
+            try {
+                String q = csrfToken != null && !csrfToken.isEmpty()
+                    ? ("?sessionkey=" + URLEncoder.encode(csrfToken, "UTF-8"))
+                    : "";
+                http("/cgi-bin/UserLogout" + q, "POST", "", "application/x-www-form-urlencoded; charset=UTF-8", true, 2500);
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    private static JSONObject zyxelOpalAuthAndStatus(String base, String user, String pass) throws Exception {
+        JSONObject out = new JSONObject();
+        ZyxelSession sess = new ZyxelSession(base);
+        try {
+            boolean ok = sess.login(user, pass);
+            if (!sess.opalDetected) {
+                // Eski nesil (2015 öncesi OPAL dışı) ZyXEL modemlerde mevcut yedek akış
+                return zyxelAuthAndStatus(base, user, pass);
+            }
+            if (!ok) {
+                out.put("ok", false);
+                out.put("apiAutomated", false);
+                out.put("needsWebAssist", !sess.authRejected && !sess.authLocked);
+                out.put("message", !sess.errorDetail.isEmpty()
+                    ? sess.errorDetail
+                    : "ZyXEL girişi başarısız; kullanıcı adı ve şifrenizi kontrol edin.");
+                return out;
+            }
+
+            StringBuilder summary = new StringBuilder();
+            summary.append(sess.modelName.isEmpty() ? "ZyXEL OPAL" : ("ZyXEL " + sess.modelName));
+            if (!sess.softwareVersion.isEmpty()) {
+                summary.append(" (").append(sess.softwareVersion).append(")");
+            }
+            summary.append(" API oturumu doğrulandı!");
+
+            try {
+                JSONObject wlan = sess.dalGet("wlan", 8000);
+                if (wlan != null && "ZCFG_SUCCESS".equals(wlan.optString("result"))) {
+                    JSONArray arr = wlan.optJSONArray("Object");
+                    JSONObject w24 = pickZyxelWlanEntry(arr, "2.4GHz");
+                    JSONObject w5 = pickZyxelWlanEntry(arr, "5GHz");
+                    if (w24 != null) {
+                        String ch = w24.optBoolean("AutoChannelEnable") ? ("Auto(" + w24.optInt("channel", 0) + ")") : String.valueOf(w24.optInt("channel", 0));
+                        summary.append(" | 2.4G Knl: ").append(ch);
+                    }
+                    if (w5 != null) {
+                        int c5 = w5.optInt("channel", 0);
+                        String ch = w5.optBoolean("AutoChannelEnable") ? ("Auto(" + c5 + ")") : String.valueOf(c5);
+                        if (c5 >= 52 && c5 <= 144) ch += " DFS";
+                        summary.append(" | 5G Knl: ").append(ch);
+                    }
+                }
+            } catch (Throwable ignored) { }
+
+            try {
+                JSONObject lan = sess.dalGet("lan", 8000);
+                if (lan != null && "ZCFG_SUCCESS".equals(lan.optString("result"))) {
+                    JSONArray arr = lan.optJSONArray("Object");
+                    JSONObject l0 = (arr != null && arr.length() > 0) ? arr.optJSONObject(0) : null;
+                    if (l0 != null) {
+                        String dnsType = l0.optString("DNS_Type", "DNSProxy");
+                        String d1 = l0.optString("DNS_Servers1", "");
+                        summary.append(" | LAN DNS: ").append("Static".equalsIgnoreCase(dnsType) && !d1.isEmpty() ? d1 : dnsType);
+                    }
+                }
+            } catch (Throwable ignored) { }
+
+            out.put("ok", true);
+            out.put("apiAutomated", true);
+            if (!sess.modelName.isEmpty()) out.put("modelDetected", sess.modelName);
+            out.put("message", summary.toString());
+            return out;
+        } finally {
+            sess.logout();
+        }
+    }
+
+    private static JSONObject putZyxelWlanChannelWithFallback(
+            ZyxelSession sess, JSONObject currentObj, int index, int destChannel, int timeoutMs) throws Exception {
+        JSONObject minimal = buildZyxelWlanChannelPayload(index, destChannel);
+        JSONObject resp = sess.dalPut("wlan", minimal, timeoutMs);
+        if (resp != null && !"ZCFG_SUCCESS".equals(resp.optString("result"))) {
+            JSONObject rich = buildZyxelWlanChannelPayload(index, destChannel);
+            if (currentObj != null) {
+                rich.put("wlEnable", currentObj.optBoolean("wlEnable", true));
+                String ssid = currentObj.optString("SSID", "");
+                if (!ssid.isEmpty()) rich.put("SSID", ssid);
+                if (currentObj.has("wlHide")) rich.put("wlHide", currentObj.optBoolean("wlHide", false));
+                if (currentObj.has("oneSsidEnable")) rich.put("oneSsidEnable", currentObj.optBoolean("oneSsidEnable", false));
+            }
+            JSONObject retryResp = sess.dalPut("wlan", rich, timeoutMs);
+            if (retryResp != null) return retryResp;
+        }
+        return resp;
+    }
+
+    private static JSONObject zyxelOpalApply(
+            String base, String user, String pass,
+            int targetCh24, int targetCh5,
+            String dns1, String dns2,
+            boolean applyChannel, boolean applyDns) throws Exception {
+        JSONObject out = new JSONObject();
+        ZyxelSession sess = new ZyxelSession(base);
+        try {
+            boolean loggedIn = sess.login(user, pass);
+            if (!sess.opalDetected) {
+                return zyxelApply(base, user, pass, targetCh24, dns1, dns2, applyChannel, applyDns);
+            }
+            if (!loggedIn) {
+                if (sess.authRejected || sess.authLocked || sess.duplicateSession) {
+                    out.put("ok", false);
+                    out.put("apiAutomated", false);
+                    out.put("needsWebAssist", true);
+                    out.put("message", sess.errorDetail + " (Ayrıca alttaki Akıllı Modem Yardımcısı sekmesi açıksa içinden tek tuşla uygulayabilirsiniz.)");
+                    return out;
+                }
+                return failWebAssist(!sess.errorDetail.isEmpty() ? sess.errorDetail : "ZyXEL API girişi sağlanamadı.");
+            }
+
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            boolean anyChanged = false;
+            boolean anyAlreadyOptimal = false;
+            boolean anyAttempted = false;
+
+            // 1. Önce LAN DHCP DNS optimizasyonu (Wi-Fi radyosunu kesmeden tüm ağa hızlı DNS dağıtır)
+            if (applyDns && dns1 != null && !dns1.trim().isEmpty()) {
+                JSONObject lanResp = sess.dalGet("lan", 9000);
+                JSONArray lanArr = lanResp != null ? lanResp.optJSONArray("Object") : null;
+                JSONObject lanObj = null;
+                if (lanArr != null) {
+                    for (int i = 0; i < lanArr.length(); i++) {
+                        JSONObject item = lanArr.optJSONObject(i);
+                        if (item != null && "Default".equalsIgnoreCase(item.optString("Name", ""))) {
+                            lanObj = item;
+                            break;
+                        }
+                    }
+                    if (lanObj == null && lanArr.length() > 0) lanObj = lanArr.optJSONObject(0);
+                }
+                if (lanObj != null) {
+                    anyAttempted = true;
+                    String beforeType = lanObj.optString("DNS_Type", "");
+                    String beforeD1 = lanObj.optString("DNS_Servers1", "");
+                    if ("Static".equalsIgnoreCase(beforeType) && dns1.trim().equals(beforeD1.trim())) {
+                        anyAlreadyOptimal = true;
+                        lines.add("LAN DHCP DNS zaten en hızlı sunucuda (" + dns1.trim() + ")");
+                    } else {
+                        JSONObject lanPayload = buildZyxelLanDnsPayload(lanObj, dns1.trim(), dns2);
+                        if (lanPayload == null) {
+                            lines.add("Modem DHCP sunucusu kapalı olduğu için LAN DNS atlandı.");
+                        } else {
+                            JSONObject lwr = sess.dalPut("lan", lanPayload, 14000);
+                            if (lwr != null && "ZCFG_SUCCESS".equals(lwr.optString("result"))) {
+                                anyChanged = true;
+                                String prev = beforeD1.isEmpty() ? beforeType : (beforeType + " / " + beforeD1);
+                                lines.add("LAN DHCP DNS: " + prev + " -> " + dns1.trim()
+                                    + (dns2 != null && !dns2.trim().isEmpty() ? " / " + dns2.trim() : ""));
+                            } else {
+                                lines.add("LAN DHCP DNS modem/İSS kuralıyla kısıtlandı ("
+                                    + (lwr != null ? lwr.optString("result", "reddedildi") : "yanıt yok") + ")");
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Kablosuz kanal optimizasyonu (önce 2.4 GHz, en son 5 GHz - DFS dışı kanal!)
+            if (applyChannel) {
+                JSONObject wlanBefore = sess.dalGet("wlan", 9000);
+                JSONArray objs = wlanBefore != null ? wlanBefore.optJSONArray("Object") : null;
+                if (objs != null && objs.length() > 0) {
+                    JSONObject w24 = pickZyxelWlanEntry(objs, "2.4GHz");
+                    JSONObject w5 = pickZyxelWlanEntry(objs, "5GHz");
+
+                    if (w24 != null) {
+                        int idx24 = w24.optInt("Index", -1);
+                        int beforeCh24 = w24.optInt("channel", 0);
+                        boolean auto24 = w24.optBoolean("AutoChannelEnable", false);
+                        int dest24 = resolveZyxelTargetChannel(targetCh24, w24.optString("PossibleChannels", ""), "2.4GHz");
+                        if (idx24 > 0) {
+                            anyAttempted = true;
+                            if (!auto24 && beforeCh24 == dest24) {
+                                anyAlreadyOptimal = true;
+                                lines.add("2.4 GHz kanal zaten ideal (Knl " + dest24 + ")");
+                            } else {
+                                JSONObject wr24 = putZyxelWlanChannelWithFallback(sess, w24, idx24, dest24, 16000);
+                                if (wr24 != null && "ZCFG_SUCCESS".equals(wr24.optString("result"))) {
+                                    anyChanged = true;
+                                    lines.add("2.4 GHz Kanal: " + (auto24 ? "Oto(" + beforeCh24 + ")" : beforeCh24) + " -> " + dest24);
+                                    try { Thread.sleep(600); } catch (InterruptedException ignored) { }
+                                } else {
+                                    lines.add("2.4 GHz kanal yazılamadı (" + (wr24 != null ? wr24.optString("result", "reddedildi") : "zaman aşımı") + ")");
+                                }
+                            }
+                        }
+                    }
+
+                    if (w5 != null) {
+                        int idx5 = w5.optInt("Index", -1);
+                        int beforeCh5 = w5.optInt("channel", 0);
+                        boolean auto5 = w5.optBoolean("AutoChannelEnable", false);
+                        int dest5 = resolveZyxelTargetChannel(targetCh5, w5.optString("PossibleChannels", ""), "5GHz");
+                        if (idx5 > 0) {
+                            anyAttempted = true;
+                            if (!auto5 && beforeCh5 == dest5) {
+                                anyAlreadyOptimal = true;
+                                lines.add("5 GHz kanal zaten ideal DFS-dışı (Knl " + dest5 + ")");
+                            } else {
+                                JSONObject wr5 = putZyxelWlanChannelWithFallback(sess, w5, idx5, dest5, 18000);
+                                if (wr5 != null && "ZCFG_SUCCESS".equals(wr5.optString("result"))) {
+                                    anyChanged = true;
+                                    lines.add("5 GHz Kanal: " + (auto5 ? "Oto(" + beforeCh5 + ")" : beforeCh5) + " -> " + dest5 + " (DFS dışı)");
+                                    try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
+                                } else if (wr5 == null) {
+                                    try { Thread.sleep(2400); } catch (InterruptedException ignored) { }
+                                    JSONObject verify = sess.dalGet("wlan", 8000);
+                                    JSONObject v5 = verify != null ? pickZyxelWlanEntry(verify.optJSONArray("Object"), "5GHz") : null;
+                                    if (v5 != null && v5.optInt("channel", 0) == dest5) {
+                                        anyChanged = true;
+                                        lines.add("5 GHz Kanal: " + beforeCh5 + " -> " + dest5 + " (radyo yenilenerek doğrulandı)");
+                                    } else {
+                                        lines.add("5 GHz kanal güncellenemedi (bağlantı kesintisi/zaman aşımı).");
+                                    }
+                                } else {
+                                    lines.add("5 GHz kanal reddedildi (" + wr5.optString("result", "hata") + ")");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (anyChanged || anyAlreadyOptimal) {
+                out.put("ok", true);
+                out.put("apiAutomated", true);
+                out.put("changed", anyChanged);
+                out.put("modelDetected", sess.modelName);
+                out.put("message", (sess.modelName.isEmpty() ? "ZyXEL" : ("ZyXEL " + sess.modelName))
+                    + (anyChanged ? " doğrudan API ile güncellendi:\n• " : " kontrol edildi:\n• ")
+                    + String.join("\n• ", lines));
+                return out;
+            }
+            return failWebAssist(anyAttempted && !lines.isEmpty()
+                ? ("ZyXEL ayarları değiştirilemedi (" + String.join("; ", lines) + "). Akıllı WebView ile deneyebilirsiniz.")
+                : "ZyXEL modeme yazılacak uygun kanal/DNS nesnesi bulunamadı; Akıllı WebView kullanın.");
+        } finally {
+            sess.logout();
+        }
+    }
+
+    private static JSONObject zyxelOpalReboot(String base, String user, String pass) throws Exception {
+        JSONObject out = new JSONObject();
+        ZyxelSession sess = new ZyxelSession(base);
+        boolean rebootSent = false;
+        try {
+            boolean ok = sess.login(user, pass);
+            if (!sess.opalDetected) {
+                String cookie = zyxelLoginCookie(base, user, pass);
+                if (cookie != null) {
+                    HttpResp r = request(base + "/cgi-bin/DAL?oid=sys_reboot", "POST", "{\"Reboot\":true}", cookie, "application/json");
+                    if (r.code >= 200 && r.code < 300) {
+                        out.put("ok", true);
+                        out.put("apiAutomated", true);
+                        out.put("message", "ZyXEL modem yeniden başlatılıyor…");
+                        return out;
+                    }
+                }
+                return failWebAssist("Bu ZyXEL sürümü doğrudan yeniden başlatmayı kabul etmedi; WebView kullanabilirsiniz.");
+            }
+            if (!ok) {
+                return failWebAssist(!sess.errorDetail.isEmpty() ? sess.errorDetail : "ZyXEL oturumu açılamadı; şifreyi kontrol edin.");
+            }
+            rebootSent = sess.reboot();
+            if (rebootSent) {
+                out.put("ok", true);
+                out.put("apiAutomated", true);
+                out.put("message", "ZyXEL " + (sess.modelName.isEmpty() ? "" : (sess.modelName + " "))
+                    + "yeniden başlatılıyor (60-90 sn içinde Wi-Fi geri gelir).");
+                return out;
+            }
+            return failWebAssist("Modem /cgi-bin/Reboot isteğini reddetti; WebView içinden yeniden başlatabilirsiniz.");
+        } finally {
+            if (!rebootSent) sess.logout();
+        }
     }
 
     // ==================== ZYXEL SÜRÜCÜSÜ ====================
