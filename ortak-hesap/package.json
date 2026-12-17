@@ -1,0 +1,10 @@
+{
+  "name": "ortak-hesap",
+  "version": "1.0.0",
+  "description": "Ortak Hesap — Kişi sayısına göre malzeme harcamalarını anlık toplayıp kişi başı ödeme tutarını hesaplayan mobil uygulama",
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  }
+}

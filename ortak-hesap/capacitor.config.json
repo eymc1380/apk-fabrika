@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.ortakhesap",
+  "appName": "Ortak Hesap",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

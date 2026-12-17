@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#07101e" />
+  <title>Ortak Hesap</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <!-- Üst Çubuk -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">₺</div>
+      <div>
+        <div class="brand-title">Ortak Hesap</div>
+        <div class="brand-sub" id="topbarSub">Kişi başı harcama hesaplayıcı</div>
+      </div>
+    </div>
+    <div class="step-pills" aria-label="Adımlar">
+      <span class="step-dot active" id="dotStep1">1</span>
+      <span class="step-line" id="line12"></span>
+      <span class="step-dot" id="dotStep2">2</span>
+      <span class="step-line" id="line23"></span>
+      <span class="step-dot" id="dotStep3">3</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ADIM 1: KAÇ KİŞİSİNİZ? -->
+    <section id="screenPeople" class="screen">
+      <div class="card hero-card">
+        <div class="badge-pill">ADIM 1 / 3</div>
+        <h1 class="hero-title">Kaç kişisiniz?</h1>
+        <p class="hero-desc">
+          Toplam harcamalar girdiğiniz kişi sayısına eşit olarak bölünecektir.
+        </p>
+
+        <div class="stepper-row">
+          <button type="button" class="stepper-btn" id="btnPeopleMinus" aria-label="Kişi sayısını azalt">−</button>
+          <div class="people-input-wrap">
+            <input
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              id="inputPeople"
+              class="people-input"
+              placeholder="0"
+              autocomplete="off"
+              maxlength="4"
+              aria-label="Kişi sayısı"
+            />
+            <span class="people-unit">kişi</span>
+          </div>
+          <button type="button" class="stepper-btn" id="btnPeoplePlus" aria-label="Kişi sayısını artır">+</button>
+        </div>
+
+        <div class="quick-chips" role="group" aria-label="Hızlı kişi sayısı seçimi">
+          <button type="button" class="chip" data-people="2">2</button>
+          <button type="button" class="chip" data-people="3">3</button>
+          <button type="button" class="chip" data-people="4">4</button>
+          <button type="button" class="chip" data-people="5">5</button>
+          <button type="button" class="chip" data-people="6">6</button>
+          <button type="button" class="chip" data-people="8">8</button>
+          <button type="button" class="chip" data-people="10">10</button>
+        </div>
+
+        <div id="peopleError" class="inline-error hidden" role="alert"></div>
+
+        <button type="button" id="btnPeopleNext" class="btn btn-primary btn-lg btn-block">
+          <span>Devam</span>
+          <span class="btn-arrow" aria-hidden="true">→</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ADIM 2: MALZEME HARCAMALARI GİRİŞİ -->
+    <section id="screenExpenses" class="screen hidden">
+      <!-- Anlık Hesap Özeti -->
+      <div class="card live-summary-card">
+        <div class="live-summary-top">
+          <div>
+            <div class="summary-label">ANLIK KİŞİ BAŞI ORTALAMA</div>
+            <div class="summary-per-person" id="livePerPerson">0,00 ₺</div>
+          </div>
+          <button type="button" class="people-badge-btn" id="btnEditPeople" title="Kişi sayısını değiştir">
+            <span class="people-badge-icon" aria-hidden="true">👥</span>
+            <span id="livePeopleLabel">1 Kişi</span>
+            <span class="edit-hint">Düzenle</span>
+          </button>
+        </div>
+
+        <div class="live-stats-row">
+          <div class="stat-box">
+            <span class="stat-label">Toplam Harcama</span>
+            <span class="stat-value" id="liveTotal">0,00 ₺</span>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-box">
+            <span class="stat-label">Girilen Kalem</span>
+            <span class="stat-value" id="liveCount">0</span>
+          </div>
+        </div>
+
+        <div id="livePreviewBar" class="live-preview-bar hidden">
+          <span>Bu tutar eklenince kişi başı:</span>
+          <strong id="livePreviewValue">0,00 ₺</strong>
+        </div>
+      </div>
+
+      <!-- Harcama Giriş Formu -->
+      <div class="card entry-card">
+        <div class="entry-header">
+          <div>
+            <h2 class="section-title">Malzemeler için ne harcandı?</h2>
+            <p class="section-sub">Rakamı girin; yeni giriş için <strong>Devam</strong>, bitirmek için <strong>Tamam</strong>'a basın.</p>
+          </div>
+          <span class="entry-counter-badge" id="entryNumberBadge">1. Harcama</span>
+        </div>
+
+        <div class="form-group">
+          <label for="inputAmount" class="field-label">Harcama Tutarı</label>
+          <div class="amount-input-wrap">
+            <input
+              type="text"
+              inputmode="decimal"
+              id="inputAmount"
+              class="amount-input"
+              placeholder="0,00"
+              autocomplete="off"
+              aria-label="Harcama tutarı"
+            />
+            <span class="currency-suffix">₺</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="inputDesc" class="field-label">
+            Açıklama <span class="optional-tag">(isteğe bağlı)</span>
+          </label>
+          <input
+            type="text"
+            id="inputDesc"
+            class="text-input"
+            placeholder="Örn: Ekmek, kömür, içecek, market..."
+            autocomplete="off"
+            maxlength="80"
+          />
+        </div>
+
+        <div id="expenseError" class="inline-error hidden" role="alert"></div>
+
+        <div class="action-grid">
+          <button type="button" id="btnAddContinue" class="btn btn-primary btn-lg">
+            <span>Devam</span>
+            <span class="btn-sub-hint">Ekle &amp; Yeni Gir</span>
+          </button>
+          <button type="button" id="btnFinishExpenses" class="btn btn-success btn-lg">
+            <span>Tamam</span>
+            <span class="btn-sub-hint">Hesabı Bitir</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Girilen Harcamalar Listesi -->
+      <div class="card list-card">
+        <div class="list-header">
+          <h3 class="list-title">Girilen Harcamalar</h3>
+          <span class="list-count-pill" id="listCountPill">0 kayıt</span>
+        </div>
+        <div id="expenseListEmpty" class="empty-state">
+          Henüz harcama girilmedi. İlk rakamı yukarıdan girip <strong>Devam</strong> veya <strong>Tamam</strong>'a basın.
+        </div>
+        <ul id="expenseList" class="expense-list hidden"></ul>
+      </div>
+    </section>
+
+    <!-- ADIM 3: SONUÇ / KİŞİ BAŞI ÖDEME EKRANI -->
+    <section id="screenResult" class="screen hidden">
+      <div class="card result-hero-card">
+        <div class="badge-pill badge-emerald">HESAP TAMAMLANDI</div>
+        <div class="result-label">Kişi Başı Ödeme Tutarı</div>
+        <div class="result-amount" id="resultPerPerson">0,00 ₺</div>
+
+        <div class="result-meta-grid">
+          <div class="meta-tile">
+            <span class="meta-tile-label">Toplam Harcama</span>
+            <strong class="meta-tile-value" id="resultTotal">0,00 ₺</strong>
+          </div>
+          <div class="meta-tile">
+            <span class="meta-tile-label">Kişi Sayısı</span>
+            <strong class="meta-tile-value" id="resultPeople">1 Kişi</strong>
+          </div>
+          <div class="meta-tile">
+            <span class="meta-tile-label">Kalem Sayısı</span>
+            <strong class="meta-tile-value" id="resultItemCount">0</strong>
+          </div>
+        </div>
+
+        <div id="roundingNote" class="rounding-note hidden"></div>
+      </div>
+
+      <!-- Paylaşım ve Düzenleme Aksiyonları -->
+      <div class="utility-row">
+        <button type="button" id="btnShareSummary" class="btn btn-secondary">
+          <span>Paylaş</span>
+        </button>
+        <button type="button" id="btnCopySummary" class="btn btn-secondary">
+          <span>Kopyala</span>
+        </button>
+        <button type="button" id="btnBackToExpenses" class="btn btn-secondary">
+          <span>Harcama Ekle</span>
+        </button>
+      </div>
+
+      <!-- Detaylı Harcama Dökümü -->
+      <div class="card list-card">
+        <div class="list-header">
+          <h3 class="list-title">Harcama Dökümü</h3>
+          <span class="list-count-pill" id="resultListCount">0 kalem</span>
+        </div>
+        <ul id="resultList" class="expense-list"></ul>
+      </div>
+
+      <!-- Görev Tamamlandı: Sıfırla ve En Başa Dön -->
+      <div class="complete-wrap">
+        <button type="button" id="btnTaskComplete" class="btn btn-complete btn-lg btn-block">
+          <span>✓ Görev Tamamlandı</span>
+          <span class="btn-complete-sub">Tüm verileri temizle ve en başa dön</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#07101e</color>
+    <color name="hesap_primary">#10b981</color>
+    <color name="hesap_primary_dark">#07101e</color>
+    <color name="hesap_accent">#0ea5e9</color>
+</resources>
