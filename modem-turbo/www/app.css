@@ -149,12 +149,12 @@ h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: #e2e8f0; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 0 4px;
+  padding: 12px 0 2px;
 }
 .turbo-btn {
   position: relative;
-  width: 214px;
-  height: 214px;
+  width: 176px;
+  height: 176px;
   border-radius: 50%;
   border: none;
   background: transparent;
@@ -172,7 +172,7 @@ h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: #e2e8f0; }
   border-radius: 50%;
   background: conic-gradient(from 0deg, #06b6d4, #10b981, #38bdf8, #06b6d4);
   padding: 4px;
-  box-shadow: 0 0 36px rgba(6,182,212,0.35), 0 0 64px rgba(16,185,129,0.18);
+  box-shadow: 0 0 32px rgba(6,182,212,0.35), 0 0 56px rgba(16,185,129,0.18);
   animation: slowSpin 9s linear infinite;
 }
 .turbo-btn.running .turbo-ring {
@@ -182,8 +182,8 @@ h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: #e2e8f0; }
 .turbo-core {
   position: relative;
   z-index: 2;
-  width: 196px;
-  height: 196px;
+  width: 160px;
+  height: 160px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 25%, #122a47, #07111f 78%);
   border: 1px solid rgba(56,189,248,0.28);
@@ -191,7 +191,7 @@ h3 { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: #e2e8f0; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: 12px;
   text-align: center;
 }
 .turbo-bolt { font-size: 36px; line-height: 1; margin-bottom: 6px; }

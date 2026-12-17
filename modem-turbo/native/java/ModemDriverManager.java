@@ -9,10 +9,17 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
 import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -322,11 +329,18 @@ public final class ModemDriverManager {
 
     // ==================== ZYXEL SÜRÜCÜSÜ ====================
 
+    private static final class ZyxelAuthResult {
+        String cookie;
+        boolean authRejected;
+        boolean rsaDetected;
+        String detail = "";
+    }
+
     private static JSONObject zyxelAuthAndStatus(String base, String user, String pass) throws Exception {
         JSONObject out = new JSONObject();
-        String cookie = zyxelLoginCookie(base, user, pass);
-        if (cookie != null) {
-            HttpResp wifi = request(base + "/cgi-bin/DAL?oid=wifi_basics", "GET", null, cookie, null);
+        ZyxelAuthResult auth = zyxelLoginAttempt(base, user, pass);
+        if (auth.cookie != null) {
+            HttpResp wifi = request(base + "/cgi-bin/DAL?oid=wifi_basics", "GET", null, auth.cookie, null);
             out.put("ok", true);
             out.put("apiAutomated", wifi.code == 200);
             out.put("needsWebAssist", wifi.code != 200);
@@ -335,10 +349,19 @@ public final class ModemDriverManager {
                 : "ZyXEL oturumu açıldı; bu yazılım sürümü için Akıllı WebView önerilir.");
             return out;
         }
-        out.put("ok", true);
+        if (auth.authRejected) {
+            out.put("ok", false);
+            out.put("apiAutomated", false);
+            out.put("needsWebAssist", true);
+            out.put("message", "ZyXEL modem kullanıcı adı veya şifreyi reddetti (" + auth.detail + "). Şifreyi kontrol edin veya Reset sonrası Akıllı Modem Yardımcısı ile deneyin.");
+            return out;
+        }
+        out.put("ok", false);
         out.put("apiAutomated", false);
         out.put("needsWebAssist", true);
-        out.put("message", "Bu ZyXEL sürümü (RSA/İSS korumalı giriş) için Akıllı Modem Yardımcısı ile otomatik doldurma hazırdır.");
+        out.put("message", auth.rsaDetected
+            ? "Bu ZyXEL İSS sürümü tarayıcı RSA şifrelemesi kullanıyor. Ayarları uygulamak için Akıllı Modem Yardımcısını kullanın."
+            : "ZyXEL API oturumu doğrulanamadı; Akıllı Modem Yardımcısı üzerinden giriş yapabilirsiniz.");
         return out;
     }
 
@@ -346,17 +369,21 @@ public final class ModemDriverManager {
             String base, String user, String pass,
             int ch24, String dns1, String dns2,
             boolean applyChannel, boolean applyDns) throws Exception {
-        String cookie = zyxelLoginCookie(base, user, pass);
-        if (cookie == null) {
-            return failWebAssist("Bu ZyXEL İSS yazılımı RSA token gerektiriyor; Akıllı Modem Yardımcısı ile tek dokunuşta uygulayın.");
+        ZyxelAuthResult auth = zyxelLoginAttempt(base, user, pass);
+        if (auth.cookie == null) {
+            if (auth.authRejected) {
+                return failWebAssist("ZyXEL şifresi modem tarafından reddedildi (" + auth.detail + "); doğru şifreyi girin veya Akıllı Modem Yardımcısını açın.");
+            }
+            return failWebAssist("Bu ZyXEL İSS yazılımı tarayıcı RSA oturumu gerektiriyor; Akıllı Modem Yardımcısı ile tek dokunuşta uygulayın.");
         }
+        String cookie = auth.cookie;
         StringBuilder msg = new StringBuilder();
         boolean anyOk = false;
         if (applyChannel && ch24 >= 1) {
             JSONObject payload = new JSONObject();
             payload.put("Channel", ch24);
             HttpResp rw = request(base + "/cgi-bin/DAL?oid=wifi_basics", "PUT", payload.toString(), cookie, "application/json");
-            if (rw.code >= 200 && rw.code < 300) {
+            if (rw.code >= 200 && rw.code < 300 && !rw.body.contains("Error")) {
                 anyOk = true;
                 msg.append("2.4GHz Kanal ").append(ch24).append(" ayarlandı. ");
             }
@@ -365,7 +392,7 @@ public final class ModemDriverManager {
             JSONObject dnsPayload = new JSONObject();
             dnsPayload.put("DNSServer", dns2 != null && !dns2.isEmpty() ? (dns1 + "," + dns2) : dns1);
             HttpResp rd = request(base + "/cgi-bin/DAL?oid=lan_dhcp", "PUT", dnsPayload.toString(), cookie, "application/json");
-            if (rd.code >= 200 && rd.code < 300) {
+            if (rd.code >= 200 && rd.code < 300 && !rd.body.contains("Error")) {
                 anyOk = true;
                 msg.append("DHCP DNS ").append(dns1).append(" uygulandı. ");
             }
@@ -381,18 +408,101 @@ public final class ModemDriverManager {
     }
 
     private static String zyxelLoginCookie(String base, String user, String pass) {
+        return zyxelLoginAttempt(base, user, pass).cookie;
+    }
+
+    private static ZyxelAuthResult zyxelLoginAttempt(String base, String user, String pass) {
+        ZyxelAuthResult res = new ZyxelAuthResult();
         try {
-            JSONObject body = new JSONObject();
-            body.put("Input_Account", user);
-            body.put("Input_Passwd", Base64.encodeToString(pass.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
-            body.put("RememberPassword", 0);
-            body.put("showQuickStart", 0);
-            HttpResp r = request(base + "/UserLogin", "POST", body.toString(), null, "application/json");
-            if (r.code == 200 && (r.cookies.contains("Session") || r.body.contains("\"result\":\"ZCFG_SUCCESS\""))) {
-                return r.cookies;
+            JSONObject plainBody = new JSONObject();
+            plainBody.put("Input_Account", user);
+            plainBody.put("Input_Passwd", Base64.encodeToString(pass.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
+            plainBody.put("RememberPassword", 0);
+            plainBody.put("showQuickStart", 0);
+
+            // 1. Modern ZyXEL RSA+AES kontrolü (/getRSAPublickKey)
+            HttpResp keyResp = request(base + "/getRSAPublickKey", "GET", null, null, null);
+            String pem = "";
+            if (keyResp.code == 200 && keyResp.body.contains("BEGIN PUBLIC KEY")) {
+                res.rsaDetected = true;
+                try {
+                    JSONObject kj = new JSONObject(keyResp.body);
+                    pem = kj.optString("RSAPublicKey", "");
+                } catch (Throwable ignored) { }
             }
-        } catch (Throwable ignored) { }
-        return null;
+
+            if (!pem.isEmpty()) {
+                try {
+                    String cleanPem = pem
+                        .replace("-----BEGIN PUBLIC KEY-----", "")
+                        .replace("-----END PUBLIC KEY-----", "")
+                        .replaceAll("\\s+", "");
+                    byte[] der = Base64.decode(cleanPem, Base64.DEFAULT);
+                    PublicKey pub = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(der));
+
+                    SecureRandom sr = new SecureRandom();
+                    byte[] aesKeyBytes = new byte[32];
+                    byte[] ivBytes = new byte[16];
+                    sr.nextBytes(aesKeyBytes);
+                    sr.nextBytes(ivBytes);
+                    String aesKeyB64 = Base64.encodeToString(aesKeyBytes, Base64.NO_WRAP);
+                    String ivB64 = Base64.encodeToString(ivBytes, Base64.NO_WRAP);
+
+                    Cipher aes = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                    aes.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(aesKeyBytes, "AES"), new IvParameterSpec(ivBytes));
+                    byte[] ct = aes.doFinal(plainBody.toString().getBytes(StandardCharsets.UTF_8));
+
+                    Cipher rsa = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+                    rsa.init(Cipher.ENCRYPT_MODE, pub);
+                    byte[] encKey = rsa.doFinal(aesKeyB64.getBytes(StandardCharsets.UTF_8));
+
+                    JSONObject encBody = new JSONObject();
+                    encBody.put("content", Base64.encodeToString(ct, Base64.NO_WRAP));
+                    encBody.put("key", Base64.encodeToString(encKey, Base64.NO_WRAP));
+                    encBody.put("iv", ivB64);
+
+                    HttpResp rEnc = request(base + "/UserLogin", "POST", encBody.toString(), keyResp.cookies, "application/json");
+                    if (isZyxelLoginSuccess(rEnc)) {
+                        res.cookie = !rEnc.cookies.isEmpty() ? rEnc.cookies : keyResp.cookies;
+                        return res;
+                    }
+                    if (isZyxelAuthRejected(rEnc)) {
+                        res.authRejected = true;
+                        res.detail = "HTTP " + rEnc.code;
+                        return res;
+                    }
+                } catch (Throwable ignored) { }
+            }
+
+            // 2. Standart ZyXEL /UserLogin denemesi
+            HttpResp r = request(base + "/UserLogin", "POST", plainBody.toString(), null, "application/json");
+            if (isZyxelLoginSuccess(r)) {
+                res.cookie = r.cookies;
+                return res;
+            }
+            if (isZyxelAuthRejected(r)) {
+                res.authRejected = true;
+                res.detail = "HTTP " + r.code;
+            }
+        } catch (Throwable e) {
+            res.detail = e.getMessage() != null ? e.getMessage() : "";
+        }
+        return res;
+    }
+
+    private static boolean isZyxelLoginSuccess(HttpResp r) {
+        if (r == null || r.code != 200) return false;
+        String b = r.body == null ? "" : r.body;
+        return r.cookies.contains("Session") || b.contains("\"result\":\"ZCFG_SUCCESS\"");
+    }
+
+    private static boolean isZyxelAuthRejected(HttpResp r) {
+        if (r == null) return false;
+        if (r.code == 401 || r.code == 403) return true;
+        String low = r.body == null ? "" : r.body.toLowerCase(Locale.US);
+        return low.contains("authentication") || low.contains("zcfg_auth")
+            || low.contains("invalid") || low.contains("incorrect")
+            || low.contains("locked") || low.contains("login fail");
     }
 
     // ==================== TP-LINK SÜRÜCÜSÜ ====================

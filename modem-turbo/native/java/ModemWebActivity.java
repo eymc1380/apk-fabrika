@@ -42,6 +42,7 @@ public class ModemWebActivity extends AppCompatActivity {
     private WebView webView;
     private String savedUser = "admin";
     private String savedPass = "";
+    private boolean initialAutoFillDone = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -131,7 +132,8 @@ public class ModemWebActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String loadedUrl) {
                 super.onPageFinished(view, loadedUrl);
-                if (!savedPass.isEmpty()) {
+                if (!initialAutoFillDone && !savedPass.isEmpty()) {
+                    initialAutoFillDone = true;
                     view.postDelayed(() -> injectAutoFillQuiet(), 450);
                 }
             }

@@ -145,6 +145,7 @@
     $('btnOneTapTurbo').classList.add('running');
     $('turboBtnTitle').textContent = 'OPTİMİZE EDİLİYOR…';
     $('turboProgressWrap').classList.remove('hidden');
+    $('turboMiniSummary').classList.add('hidden');
     $('turboProgressFill').style.width = '5%';
     $('turboProgressText').textContent = 'Ağ taraması başlatılıyor…';
 
@@ -185,6 +186,12 @@
       }
       renderBoostReport(r);
       refreshQuickSnapshot();
+      setTimeout(() => {
+        const card = $('turboResultCard');
+        if (card && !card.classList.contains('hidden')) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 120);
     } catch (e) {
       toast('Rapor işlenemedi: ' + e.message);
     }
@@ -200,11 +207,23 @@
     const dns = r.recommendedDns || {};
     const modemApply = r.modemApply || {};
     const modemInfo = r.modemInfo || {};
+    const pdns = r.privateDns || {};
+    const net = r.network || {};
 
     const lanB = lb.lanAvgMs >= 0 ? lb.lanAvgMs + ' ms' : '-';
     const lanA = la.lanAvgMs >= 0 ? la.lanAvgMs + ' ms' : '-';
     const wanB = lb.wanAvgMs >= 0 ? lb.wanAvgMs + ' ms' : '-';
     const wanA = la.wanAvgMs >= 0 ? la.wanAvgMs + ' ms' : '-';
+
+    const mini = $('turboMiniSummary');
+    mini.classList.remove('hidden');
+    if (modemApply.apiAutomated && modemApply.ok) {
+      mini.className = 'alert alert-ok';
+      mini.textContent = `✅ Modeme uygulandı • Ping: ${wanA} • En hızlı DNS: ${dns.name || 'Cloudflare'} (${state.bestDns1})`;
+    } else {
+      mini.className = 'alert alert-warn';
+      mini.textContent = `⚠️ Modem ayarı şifre/RSA nedeniyle henüz uygulanmadı • En hızlı DNS: ${dns.name || 'Cloudflare'} (${dns.avgMs || '-'} ms) — Aşağıdan uygulayın ↓`;
+    }
 
     $('beforeAfterGrid').innerHTML = `
       <div class="cmp-card">
@@ -229,18 +248,32 @@
       </div>
     `;
 
+    const extraAdvice = [];
+    if (pdns.active && pdns.serverName && r.recommendedDotHost && pdns.serverName !== r.recommendedDotHost) {
+      extraAdvice.push(`Telefonunuzda şu an "${pdns.serverName}" Özel DNS aktif; testte "${r.recommendedDotHost}" (${state.bestDns1}) daha hızlı yanıt verdi.`);
+    }
+    if (net.band === '5 GHz' && net.linkSpeedMbps >= 400 && net.signalPct >= 80) {
+      extraAdvice.push(`Wi-Fi bağlantınız zaten ${net.linkSpeedMbps} Mbps (%${net.signalPct}) ile tam kapasitede; hız düşüklüğü varsa DNS, Bufferbloat veya İSS hattı etkilidir.`);
+    }
+    if (net.band === '5 GHz' && net.channel >= 52 && net.channel <= 144) {
+      extraAdvice.push(`Kanal ${net.channel} DFS radar kanalıdır; modemde ${state.bestCh5} (36/40/44/48) kanalına geçmek kopmaları azaltır.`);
+    }
+
     const notice = $('turboModemActionNotice');
     if (modemApply.apiAutomated && modemApply.ok) {
       $('turboResultBadge').textContent = 'Modeme Uygulandı';
       $('turboResultBadge').className = 'pill pill-ok';
       notice.className = 'alert alert-ok';
-      notice.textContent = '✅ ' + modemApply.message;
+      notice.innerHTML = '✅ ' + esc(modemApply.message)
+        + (extraAdvice.length ? '<br/><br/>' + extraAdvice.map(esc).join('<br/>') : '');
     } else {
-      $('turboResultBadge').textContent = 'Telefon + Rehber Hazır';
-      $('turboResultBadge').className = 'pill pill-sky';
-      notice.className = 'alert alert-info';
-      notice.textContent = (modemInfo.brandName ? `${modemInfo.brandName} algılandı. ` : '')
-        + (modemApply.message || 'Modem arayüzünü alttaki Akıllı Modem Yardımcısı ile açıp tek dokunuşta uygulayabilirsiniz.');
+      $('turboResultBadge').textContent = 'Modeme Uygulanmadı';
+      $('turboResultBadge').className = 'pill pill-warn';
+      notice.className = 'alert alert-warn';
+      notice.innerHTML = '⚠️ <strong>Modem içi değişiklik henüz yapılmadı:</strong> '
+        + (modemInfo.brandName ? `${esc(modemInfo.brandName)} algılandı. ` : '')
+        + esc(modemApply.message || 'Modem şifresi doğrulanamadığı için modeme kanal/DNS yazılamadı; alttaki Akıllı Modem Yardımcısını kullanın.')
+        + (extraAdvice.length ? '<br/><br/>💡 ' + extraAdvice.map(esc).join('<br/>💡 ') : '');
     }
   }
 
@@ -531,6 +564,14 @@
       if (!N) return;
       N.prepareAndOpenPrivateDns(state.bestDns1);
       toast('Önerilen Özel DNS panoya kopyalandı, ağ ayarları açılıyor…');
+    });
+    $('btnResultQuickSpeed').addEventListener('click', () => {
+      switchTab('tabAnalyze');
+      setTimeout(() => {
+        const el = $('speedMetricsGrid');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('btnRunSpeedTest').click();
+      }, 120);
     });
 
     $('btnScanChannels').addEventListener('click', () => triggerChannelScan(true));

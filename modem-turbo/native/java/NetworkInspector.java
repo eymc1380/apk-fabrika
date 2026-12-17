@@ -227,6 +227,10 @@ public final class NetworkInspector {
                     hints.put(makeHint("warn",
                         "2.4 GHz Bandındasınız",
                         "Telefonunuz şu an daha kalabalık 2.4 GHz bandında bağlı. Modeminiz 5 GHz destekliyorsa 5 GHz SSID'ye geçmek hızı ciddi ölçüde artırır."));
+                } else if ("5 GHz".equals(band) && channel >= 52 && channel <= 144) {
+                    hints.put(makeHint("warn",
+                        "5 GHz DFS Radar Kanalı (Kanal " + channel + ")",
+                        "52–144 arası kanallar radar kontrolü nedeniyle anlık takılma veya kopma yapabilir. Modemden DFS dışı 36, 40, 44 veya 48 kanallarını seçmek daha kararlıdır."));
                 }
                 if (rssi > -120 && rssi < -72) {
                     hints.put(makeHint("warn",
@@ -235,7 +239,9 @@ public final class NetworkInspector {
                 } else if (rssi >= -60) {
                     hints.put(makeHint("ok",
                         "Sinyal Kalitesi Güçlü (" + rssi + " dBm)",
-                        "Modemle fiziksel sinyal bağlantınız yüksek hız için uygun."));
+                        linkMbps >= 400
+                            ? ("Modemle Wi-Fi bağlantınız (" + linkMbps + " Mbps) zaten çok hızlı; yavaşlık varsa DNS gecikmesi, Bufferbloat veya İSS hattı belirleyicidir.")
+                            : "Modemle fiziksel sinyal bağlantınız yüksek hız için uygun."));
                 }
                 if (linkMbps > 0 && linkMbps < 65) {
                     hints.put(makeHint("warn",
@@ -454,12 +460,26 @@ public final class NetworkInspector {
         return out;
     }
 
-    @SuppressWarnings("deprecation")
     public static boolean reassociateWifi(Context ctx) {
         try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) {
+                    for (Network n : cm.getAllNetworks()) {
+                        NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                        if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                            cm.reportNetworkConnectivity(n, true);
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
             WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wm != null) {
-                return wm.reassociate();
+                @SuppressWarnings("deprecation")
+                boolean ok = wm.reassociate();
+                return ok;
             }
         } catch (Throwable ignored) { }
         return false;
