@@ -58,6 +58,7 @@ public class ModemWebActivity extends AppCompatActivity {
     private int targetCh5 = 36;
     private String targetDns1 = "1.1.1.1";
     private String targetDns2 = "1.0.0.1";
+    private boolean savedVerified = false;
     private boolean initialAutoFillDone = false;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -83,6 +84,7 @@ public class ModemWebActivity extends AppCompatActivity {
         JSONObject creds = store.loadModemCredentials();
         savedUser = creds.optString("username", "admin");
         savedPass = creds.optString("password", "");
+        savedVerified = creds.optBoolean("verifiedOk", false);
         String extraDrv = i.getStringExtra(EXTRA_DRIVER);
         savedDriver = (extraDrv != null && !extraDrv.isEmpty()) ? extraDrv : creds.optString("brandDriver", "");
 
@@ -105,8 +107,8 @@ public class ModemWebActivity extends AppCompatActivity {
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         topBar.addView(titleTv, titleLp);
 
-        Button fillBtn = makePillButton("🔑 Doldur", "#10b981", "#052e16");
-        fillBtn.setOnClickListener(v -> injectAutoFill());
+        Button fillBtn = makePillButton("🔑 Giriş Yap", "#10b981", "#052e16");
+        fillBtn.setOnClickListener(v -> injectAutoFill(true));
         topBar.addView(fillBtn);
 
         Button reloadBtn = makePillButton("↻", "#1e293b", "#e2e8f0");
@@ -175,14 +177,14 @@ public class ModemWebActivity extends AppCompatActivity {
                 super.onPageFinished(view, loadedUrl);
                 try {
                     String host = Uri.parse(loadedUrl).getHost();
-                    if (ModemDetector.isPrivateLanHost(host)) {
-                        injectSessionHooksJs();
+                    if (!ModemDetector.isPrivateLanHost(host)) return;
+                    injectSessionHooksJs();
+                    if (!savedPass.isEmpty() && !initialAutoFillDone) {
+                        view.postDelayed(() -> attemptAutoFillOnce(view, savedVerified), 350);
+                        view.postDelayed(() -> attemptAutoFillOnce(view, savedVerified), 950);
+                        view.postDelayed(() -> attemptAutoFillOnce(view, savedVerified), 1900);
                     }
                 } catch (Throwable ignored) { }
-                if (!initialAutoFillDone && !savedPass.isEmpty()) {
-                    initialAutoFillDone = true;
-                    view.postDelayed(() -> injectAutoFillQuiet(), 450);
-                }
             }
 
             @Override
@@ -203,7 +205,10 @@ public class ModemWebActivity extends AppCompatActivity {
             }
         });
 
-        reloadBtn.setOnClickListener(v -> webView.reload());
+        reloadBtn.setOnClickListener(v -> {
+            initialAutoFillDone = false;
+            webView.reload();
+        });
         root.addView(webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         webView.loadUrl(gatewayUrl);
@@ -238,6 +243,23 @@ public class ModemWebActivity extends AppCompatActivity {
         public void onCsrfObserved(String csrf) {
             if (csrf != null && !csrf.trim().isEmpty()) observedCsrf = csrf.trim();
         }
+
+        @JavascriptInterface
+        public void saveWebLoginVerified(String user, String pass) {
+            try {
+                if (pass == null || pass.isEmpty()) return;
+                String u = (user == null || user.trim().isEmpty()) ? savedUser : user.trim();
+                String host = Uri.parse(gatewayUrl).getHost();
+                if (!ModemDetector.isPrivateLanHost(host)) return;
+                String drv = savedDriver == null || savedDriver.isEmpty() ? "zyxel" : savedDriver;
+                store.saveModemCredentials(gatewayUrl, drv, u, pass, true);
+                savedUser = u;
+                savedPass = pass;
+                savedVerified = true;
+                sessionUser = u;
+                sessionPass = pass;
+            } catch (Throwable ignored) { }
+        }
     }
 
     private void injectSessionHooksJs() {
@@ -253,15 +275,32 @@ public class ModemWebActivity extends AppCompatActivity {
             + "var p=pws.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
             + "var us=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(x){return !x.disabled&&!x.readOnly;});"
             + "var u=us.map(function(x){return x.value||'';}).find(function(v){return v.length>0;})||'';"
-            + "if(p&&window.ModemWebBridge){window.ModemWebBridge.onCredsInput(u,p);}"
+            + "if(p&&window.ModemWebBridge){window.ModemWebBridge.onCredsInput(u,p);window.__mtPendingU=u;window.__mtPendingP=p;}"
+            + "}catch(e){}};"
+            + "var chkDone=function(){try{"
+            + "if(!window.__mtPendingP)return;"
+            + "setTimeout(function(){try{"
+            + "var visPw=Array.from(document.querySelectorAll('input[type=password]')).filter(function(e){return e.offsetParent!==null;});"
+            + "if(!visPw.length||window.__mtLastCsrf){window.ModemWebBridge&&window.ModemWebBridge.saveWebLoginVerified(window.__mtPendingU||'admin',window.__mtPendingP);}"
+            + "}catch(e){}},2200);"
             + "}catch(e){}};"
             + "document.addEventListener('input',cap,true);"
             + "document.addEventListener('change',cap,true);"
-            + "document.addEventListener('submit',cap,true);"
+            + "document.addEventListener('submit',function(){cap();chkDone();},true);"
+            + "document.addEventListener('click',function(ev){var t=ev&&ev.target;if(t&&(t.type==='submit'||t.tagName==='BUTTON'||(t.closest&&t.closest('button')))){cap();chkDone();}},true);"
             + "}"
             + "}catch(e){}"
             + "})();";
         webView.evaluateJavascript(js, null);
+    }
+
+    private void attemptAutoFillOnce(WebView view, boolean autoSubmit) {
+        if (initialAutoFillDone || savedPass.isEmpty()) return;
+        injectAutoFillJs(false, autoSubmit, filled -> {
+            if (filled) {
+                initialAutoFillDone = true;
+            }
+        });
     }
 
     private void startDirectApplyFromWeb() {
@@ -290,19 +329,19 @@ public class ModemWebActivity extends AppCompatActivity {
             if (effPass.isEmpty()) {
                 new AlertDialog.Builder(this)
                     .setTitle("Modem Şifresi Gerekli")
-                    .setMessage("Önce modem arayüzündeki şifre kutusuna şifrenizi yazıp Giriş Yap'a basın (veya Modem Kontrol sekmesinde kaydedin). Şifreniz girildiğinde bu buton ayarları tek dokunuşla yazar.")
+                    .setMessage("Henüz kayıtlı şifre yok. Bu ekranda şifreyi yazıp Giriş Yap'a bastığınız anda otomatik kaydedilir ve bir daha sorulmaz.")
                     .setPositiveButton("Tamam", null)
                     .show();
                 return;
             }
 
             AlertDialog progressDlg = new AlertDialog.Builder(this)
-                .setTitle("⚡ Modeme Uygulanıyor…")
-                .setMessage("En temiz kanal (2.4G: " + targetCh24 + " / 5G: " + targetCh5 + ") ve LAN DHCP DNS (" + targetDns1 + ") modeme yazılıyor…")
+                .setTitle("⚡ Modeme Yazılıyor & Doğrulanıyor…")
+                .setMessage("2.4G Knl " + targetCh24 + ", 5G Knl " + targetCh5 + " ve DNS " + targetDns1 + " uygulanıp modemden geri okunarak doğrulanıyor…")
                 .setCancelable(false)
                 .show();
 
-            // Eğer WebView oturumu açıksa ZyXEL 'Duplicated login' kilidini önlemek için WebView oturumunu nazikçe kapat
+            // Sadece aktif WebView CSRF'i gözlemlendiyse (oturum açıksa) çakışmayı önlemek için nazikçe çıkış yap
             String logoutJs = "(function(){try{"
                 + "var k=" + JSONObject.quote(observedCsrf) + "||window.__mtLastCsrf||localStorage.getItem('zySessionKey')||'';"
                 + "if(k){fetch('/cgi-bin/UserLogout?sessionkey='+encodeURIComponent(k),{method:'POST',headers:{'CSRFToken':k}}).catch(function(){});}"
@@ -310,7 +349,7 @@ public class ModemWebActivity extends AppCompatActivity {
             webView.evaluateJavascript(logoutJs, null);
 
             pool.execute(() -> {
-                try { Thread.sleep(350); } catch (InterruptedException ignored) { }
+                try { Thread.sleep(300); } catch (InterruptedException ignored) { }
                 String activeUrl = webView != null && webView.getUrl() != null && webView.getUrl().startsWith("http")
                     ? webView.getUrl() : gatewayUrl;
                 String baseGateway = gatewayUrl;
@@ -341,48 +380,49 @@ public class ModemWebActivity extends AppCompatActivity {
                 boolean newlySaved = false;
                 try {
                     String h = Uri.parse(baseGateway).getHost();
-                    if (ok && ModemDetector.isPrivateLanHost(h) && !effPass.equals(savedPass)) {
-                        store.saveModemCredentials(baseGateway, drv, effUser, effPass);
+                    if ((ok || res.has("telemetry")) && ModemDetector.isPrivateLanHost(h)) {
+                        if (!effPass.equals(savedPass) || !savedVerified) newlySaved = true;
+                        store.saveModemCredentials(baseGateway, drv, effUser, effPass, true);
+                        store.saveLastSnapshot("modem_proof", res.toString());
                         savedPass = effPass;
                         savedUser = effUser;
                         savedDriver = drv;
-                        newlySaved = true;
+                        savedVerified = true;
                     }
                     store.appendOptimizationLog("Akıllı Panel Tek Dokunuş (" + drv + ")", msg, ok);
                 } catch (Throwable ignored) { }
 
-                final String finalMsg = msg + (newlySaved ? "\n\n✅ Şifreniz ana ekrandaki Tek Dokunuş butonu için şifreli kaydedildi." : "");
+                final String finalMsg = msg + (newlySaved ? "\n\n✅ Şifreniz güvenli kaydedildi; artık tekrar sorulmayacak." : "");
                 runOnUiThread(() -> {
                     if (progressDlg.isShowing()) progressDlg.dismiss();
                     new AlertDialog.Builder(this)
-                        .setTitle(ok ? "✅ Modem Güncellendi" : "⚠️ Bilgilendirme")
+                        .setTitle(ok ? "✅ Modemden Doğrulandı" : "⚠️ Bilgilendirme")
                         .setMessage(finalMsg)
-                        .setPositiveButton(ok ? "Paneli Yenile" : "Tamam", (d, w) -> {
-                            if (ok && webView != null) webView.reload();
-                        })
-                        .setNegativeButton("Ana Ekrana Dön", (d, w) -> finish())
+                        .setPositiveButton("Ana Ekrana Dön (Kanıtı Gör)", (d, w) -> finish())
+                        .setNegativeButton("Panelde Kal", null)
                         .show();
                 });
             });
         });
     }
 
-    private void injectAutoFill() {
+    private void injectAutoFill(boolean alsoSubmit) {
         if (savedPass.isEmpty()) {
-            Toast.makeText(this, "Kayıtlı modem şifresi yok; bu ekranda doğrudan yazıp '⚡ Kanal & DNS Uygula'ya basabilirsiniz.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Kayıtlı şifre yok; şifreyi 1 kez yazıp Giriş Yap'a basın, otomatik kaydedilecektir.", Toast.LENGTH_LONG).show();
             return;
         }
-        injectAutoFillJs(true);
+        injectAutoFillJs(true, alsoSubmit || savedVerified, null);
     }
 
-    private void injectAutoFillQuiet() {
-        if (!savedPass.isEmpty()) injectAutoFillJs(false);
+    private interface FillCallback {
+        void onResult(boolean filled);
     }
 
-    private void injectAutoFillJs(boolean notifyUser) {
+    private void injectAutoFillJs(boolean notifyUser, boolean clickSubmit, FillCallback cb) {
         String js = "(function(){"
             + "var u=" + JSONObject.quote(savedUser) + ";"
             + "var p=" + JSONObject.quote(savedPass) + ";"
+            + "var doSubmit=" + (clickSubmit ? "true" : "false") + ";"
             + "function fire(el,val){if(!el)return;var desc=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');"
             + "if(desc&&desc.set){desc.set.call(el,val);}else{el.value=val;}"
             + "el.dispatchEvent(new Event('input',{bubbles:true}));"
@@ -392,15 +432,23 @@ public class ModemWebActivity extends AppCompatActivity {
             + "fire(pws[0],p);"
             + "var users=Array.from(document.querySelectorAll('input[type=text],input[type=email],input:not([type])')).filter(function(e){return e.offsetParent!==null&&!e.disabled&&!e.readOnly;});"
             + "if(users.length){fire(users[0],u);}"
+            + "if(doSubmit&&!window.__mtAutoSubmitted){window.__mtAutoSubmitted=true;"
+            + "setTimeout(function(){try{"
+            + "var form=pws[0].closest('form')||document;"
+            + "var btn=form.querySelector('#loginBtn,button[type=submit],input[type=submit],.loginBtn,button.btn-primary,button');"
+            + "if(btn){btn.click();}"
+            + "}catch(e){}},160);}"
             + "return 'filled';"
             + "})();";
         webView.evaluateJavascript(js, val -> {
+            boolean filled = val != null && val.contains("filled");
+            if (cb != null) cb.onResult(filled);
             if (notifyUser) {
-                if (val != null && val.contains("filled")) {
-                    Toast.makeText(this, "Giriş alanları dolduruldu!", Toast.LENGTH_SHORT).show();
+                if (filled) {
+                    Toast.makeText(this, clickSubmit ? "Kayıtlı bilgilerle giriş yapılıyor…" : "Giriş alanları dolduruldu!", Toast.LENGTH_SHORT).show();
                 } else {
                     PrivateDnsAndWifiOptimizer.copyText(this, "Modem Şifresi", savedPass);
-                    Toast.makeText(this, "Bu sayfada giriş kutusu bulunamadı; modem şifreniz panoya kopyalandı.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Giriş kutusu görünmüyor (oturum zaten açık olabilir); şifre panoya kopyalandı.", Toast.LENGTH_LONG).show();
                 }
             }
         });

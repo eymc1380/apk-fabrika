@@ -1,6 +1,6 @@
 {
   "name": "modem-turbo",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Modem Turbo — Tek dokunuşla Wi-Fi kanal analizi, lokal DNS hızlandırma, gecikme/bufferbloat testi ve hibrit modem kontrol uygulaması",
   "dependencies": {
     "@capacitor/android": "^6.0.0",

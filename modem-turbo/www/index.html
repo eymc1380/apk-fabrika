@@ -112,11 +112,12 @@
         </div>
 
         <div id="beforeAfterGrid" class="compare-grid"></div>
+        <div id="turboModemProofBox" class="proof-card hidden"></div>
         <div id="turboModemActionNotice" class="alert alert-info"></div>
 
         <div class="btn-stack">
           <button id="btnResultOpenWebAssist" class="btn btn-primary btn-block" type="button">
-            🌐 Akıllı Modem Yardımcısını Aç (Ayarları Tek Tıkla Uygula)
+            🌐 Modem Arayüzünü Aç (Panel)
           </button>
           <button id="btnResultOpenPrivateDns" class="btn btn-secondary btn-block" type="button">
             🛡️ Telefonda En Hızlı Özel DNS'i (DoT) Aç
@@ -270,6 +271,7 @@
             <input id="inModemPass" type="password" placeholder="Modem arayüz şifresi" />
           </label>
         </div>
+        <div id="modemPassHint" class="muted small" style="margin-top:6px"></div>
 
         <div class="btn-row" style="margin-top:12px">
           <button id="btnTestSaveModem" class="btn btn-primary flex-1" type="button">🔐 Bağlantıyı Test Et ve Kaydet</button>
@@ -279,13 +281,28 @@
       </section>
 
       <section class="card">
+        <div class="row-between">
+          <div>
+            <div class="eyebrow">DOĞRUDAN MODEM KANITI</div>
+            <h3>Modemden Canlı Okunan Durum</h3>
+          </div>
+          <button id="btnReadModemLive" class="btn btn-secondary btn-sm" type="button">📡 Canlı Oku</button>
+        </div>
+        <div id="modemLiveProofBody" class="proof-card hidden"></div>
+        <div id="modemLivePlaceholder" class="muted small" style="margin-top:8px">
+          Modeme bağlandığınızda 2.4 GHz / 5 GHz kanalları, LAN DNS, WAN IP ve bağlı cihaz sayısı burada kanıtlı şekilde gösterilir.
+        </div>
+      </section>
+
+      <section class="card">
         <h3>Tek Dokunuş Modem İşlemleri</h3>
+        <div id="modemApplyProofBox" class="alert alert-info hidden" style="margin-bottom:10px"></div>
         <div class="btn-stack">
           <button id="btnApplyToModemNow" class="btn btn-primary btn-block" type="button">
             ⚡ En Boş Kanal &amp; En Hızlı DNS'i Modeme Uygula
           </button>
           <button id="btnOpenWebAssist" class="btn btn-secondary btn-block" type="button">
-            🌐 Akıllı Modem Yardımcısı (Otomatik Doldurmalı Panel)
+            🌐 Modem Arayüzünü Aç (Otomatik Girişli)
           </button>
           <button id="btnRebootModem" class="btn btn-danger btn-block" type="button">
             🔄 Modemi Yeniden Başlat (NAT / RAM Tazele)

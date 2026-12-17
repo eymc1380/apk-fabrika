@@ -337,7 +337,9 @@ public final class ModemDriverManager {
         byte[] cipherBytes = aes.doFinal(plainJson.getBytes(StandardCharsets.UTF_8));
         JSONObject env = new JSONObject();
         env.put("content", Base64.encodeToString(cipherBytes, Base64.NO_WRAP));
-        env.put("key", rsaKeyEncBytes != null ? Base64.encodeToString(rsaKeyEncBytes, Base64.NO_WRAP) : "");
+        if (rsaKeyEncBytes != null) {
+            env.put("key", Base64.encodeToString(rsaKeyEncBytes, Base64.NO_WRAP));
+        }
         env.put("iv", Base64.encodeToString(ivBytes, Base64.NO_WRAP));
         return env;
     }
@@ -605,7 +607,7 @@ public final class ModemDriverManager {
                     "/UserLogin",
                     "POST",
                     postBody,
-                    "application/x-www-form-urlencoded; charset=UTF-8",
+                    "application/json",
                     false,
                     8000);
 
@@ -633,7 +635,7 @@ public final class ModemDriverManager {
                 }
                 if (lowRes.contains("duplicated") || lowRes.contains("maxium") || lowRes.contains("maximum")) {
                     duplicateSession = true;
-                    errorDetail = "Modem arayüzünde başka bir oturum açık; açık web/sekme oturumundan çıkış yapıp tekrar deneyin.";
+                    errorDetail = "Modem arayüzünde başka bir oturum açık; açık oturumu kapatıp 5-10 sn sonra tekrar deneyin.";
                     return false;
                 }
                 if (loginResp.code == 401 || loginResp.code == 403
@@ -652,9 +654,8 @@ public final class ModemDriverManager {
         }
 
         JSONObject dalGet(String oid, int timeoutMs) throws Exception {
-            String path = "/cgi-bin/DAL?oid=" + oid
-                + (csrfToken != null && !csrfToken.isEmpty() ? ("&sessionkey=" + URLEncoder.encode(csrfToken, "UTF-8")) : "");
-            HttpResp r = http(path, "GET", null, null, false, timeoutMs);
+            String path = "/cgi-bin/DAL?oid=" + oid;
+            HttpResp r = http(path, "GET", null, "application/json", true, timeoutMs);
             if (r.code == 401 || r.code == 403 || r.body.trim().isEmpty()) return null;
             JSONObject dec = decryptZyxelEnvelope(aesKeyBytes, r.body);
             String sk = dec.optString("sessionkey", "");
@@ -663,12 +664,11 @@ public final class ModemDriverManager {
         }
 
         JSONObject dalPut(String oid, JSONObject payload, int timeoutMs) throws Exception {
-            String path = "/cgi-bin/DAL?oid=" + oid
-                + (csrfToken != null && !csrfToken.isEmpty() ? ("&sessionkey=" + URLEncoder.encode(csrfToken, "UTF-8")) : "");
+            String path = "/cgi-bin/DAL?oid=" + oid;
             String wireBody = (aesKeyBytes != null)
                 ? encryptZyxelEnvelope(aesKeyBytes, null, payload.toString(), null).toString()
                 : payload.toString();
-            HttpResp r = http(path, "PUT", wireBody, "application/x-www-form-urlencoded; charset=UTF-8", true, timeoutMs);
+            HttpResp r = http(path, "PUT", wireBody, "application/json", true, timeoutMs);
             if (r.code == 401 || r.code == 403 || r.body.trim().isEmpty()) return null;
             JSONObject dec = decryptZyxelEnvelope(aesKeyBytes, r.body);
             String sk = dec.optString("sessionkey", "");
@@ -677,7 +677,7 @@ public final class ModemDriverManager {
         }
 
         boolean reboot() {
-            HttpResp r = http("/cgi-bin/Reboot", "POST", "", "application/x-www-form-urlencoded; charset=UTF-8", true, 8000);
+            HttpResp r = http("/cgi-bin/Reboot", "POST", "", "application/json", true, 8000);
             if (r.code >= 200 && r.code < 300) {
                 try {
                     if (!r.body.trim().isEmpty()) {
@@ -697,9 +697,143 @@ public final class ModemDriverManager {
                 String q = csrfToken != null && !csrfToken.isEmpty()
                     ? ("?sessionkey=" + URLEncoder.encode(csrfToken, "UTF-8"))
                     : "";
-                http("/cgi-bin/UserLogout" + q, "POST", "", "application/x-www-form-urlencoded; charset=UTF-8", true, 2500);
+                http("/cgi-bin/UserLogout" + q, "POST", "", "application/json", true, 2500);
             } catch (Throwable ignored) { }
         }
+    }
+
+    private static JSONObject readZyxelOpalTelemetry(ZyxelSession sess) {
+        JSONObject t = new JSONObject();
+        try {
+            t.put("model", sess.modelName.isEmpty() ? "ZyXEL OPAL" : sess.modelName);
+            t.put("firmware", sess.softwareVersion);
+            t.put("timestamp", new java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date()));
+
+            JSONObject wlan = sess.dalGet("wlan", 8000);
+            if (wlan != null && "ZCFG_SUCCESS".equals(wlan.optString("result"))) {
+                JSONArray arr = wlan.optJSONArray("Object");
+                t.put("hasWlan", arr != null && arr.length() > 0);
+                JSONObject w24 = pickZyxelWlanEntry(arr, "2.4GHz");
+                JSONObject w5 = pickZyxelWlanEntry(arr, "5GHz");
+                if (w24 != null) {
+                    t.put("idx24", w24.optInt("Index", -1));
+                    t.put("ssid24", w24.optString("SSID", ""));
+                    t.put("ch24", w24.optInt("channel", 0));
+                    t.put("auto24", w24.optBoolean("AutoChannelEnable", false));
+                    t.put("bw24", String.valueOf(w24.opt("bandwidth")));
+                    t.put("enabled24", w24.optBoolean("wlEnable", true));
+                }
+                if (w5 != null) {
+                    int c5 = w5.optInt("channel", 0);
+                    t.put("idx5", w5.optInt("Index", -1));
+                    t.put("ssid5", w5.optString("SSID", ""));
+                    t.put("ch5", c5);
+                    t.put("auto5", w5.optBoolean("AutoChannelEnable", false));
+                    t.put("bw5", String.valueOf(w5.opt("bandwidth")));
+                    t.put("enabled5", w5.optBoolean("wlEnable", true));
+                    t.put("dfs5", c5 >= 52 && c5 <= 144);
+                }
+            }
+
+            JSONObject lan = sess.dalGet("lan", 8000);
+            if (lan != null && "ZCFG_SUCCESS".equals(lan.optString("result"))) {
+                JSONArray arr = lan.optJSONArray("Object");
+                JSONObject l0 = null;
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject item = arr.optJSONObject(i);
+                        if (item != null && "Default".equalsIgnoreCase(item.optString("Name", ""))) {
+                            l0 = item;
+                            break;
+                        }
+                    }
+                    if (l0 == null && arr.length() > 0) l0 = arr.optJSONObject(0);
+                }
+                if (l0 != null) {
+                    t.put("hasLan", true);
+                    t.put("lanIp", l0.optString("IPAddress", ""));
+                    Object dh = l0.opt("EnableDHCP");
+                    boolean dhcpOn = (dh instanceof Boolean) ? (Boolean) dh : "true".equalsIgnoreCase(String.valueOf(dh));
+                    t.put("dhcpEnabled", dhcpOn);
+                    t.put("dnsType", l0.optString("DNS_Type", "DNSProxy"));
+                    t.put("dns1", l0.optString("DNS_Servers1", ""));
+                    t.put("dns2", l0.optString("DNS_Servers2", ""));
+                }
+            }
+
+            try {
+                JSONObject wan = sess.dalGet("wan", 6000);
+                if (wan != null && "ZCFG_SUCCESS".equals(wan.optString("result"))) {
+                    JSONArray arr = wan.optJSONArray("Object");
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject w = arr.optJSONObject(i);
+                            if (w == null) continue;
+                            String ip = w.optString("IPAddress", "");
+                            String st = w.optString("Status", w.optString("ConnectionStatus", ""));
+                            if (!ip.isEmpty() && !"0.0.0.0".equals(ip) && !"::".equals(ip)) {
+                                t.put("wanIp", ip);
+                                t.put("wanEncap", w.optString("Encapsulation", ""));
+                                t.put("wanStatus", st.isEmpty() ? "Up" : st);
+                                t.put("wanDns", w.optString("DNSServer", ""));
+                                break;
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) { }
+
+            try {
+                JSONObject hosts = sess.dalGet("lanhosts", 6000);
+                if (hosts != null && "ZCFG_SUCCESS".equals(hosts.optString("result"))) {
+                    JSONArray outer = hosts.optJSONArray("Object");
+                    JSONArray list = (outer != null && outer.length() > 0 && outer.optJSONObject(0) != null)
+                        ? outer.optJSONObject(0).optJSONArray("lanhosts")
+                        : null;
+                    if (list != null) {
+                        int active = 0;
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject h = list.optJSONObject(i);
+                            if (h == null) continue;
+                            Object act = h.opt("Active");
+                            if ((act instanceof Boolean && (Boolean) act) || "1".equals(String.valueOf(act)) || "true".equalsIgnoreCase(String.valueOf(act))) {
+                                active++;
+                            }
+                        }
+                        t.put("activeClients", active);
+                    }
+                }
+            } catch (Throwable ignored) { }
+        } catch (Throwable ignored) { }
+        return t;
+    }
+
+    private static String formatZyxelCh(int ch, boolean auto) {
+        if (ch <= 0 && auto) return "Otomatik";
+        String base = auto ? ("Oto (" + ch + ")") : ("Knl " + ch);
+        if (ch >= 52 && ch <= 144) base += " DFS";
+        return base;
+    }
+
+    private static String formatZyxelDns(JSONObject tel) {
+        if (tel == null || !tel.optBoolean("hasLan", false)) return "Bilinmiyor";
+        String type = tel.optString("dnsType", "");
+        String d1 = tel.optString("dns1", "");
+        String d2 = tel.optString("dns2", "");
+        if ("Static".equalsIgnoreCase(type) && !d1.isEmpty()) {
+            return "Static: " + d1 + (!d2.isEmpty() ? " / " + d2 : "");
+        }
+        return type.isEmpty() ? "Otomatik (İSS)" : (type + (!d1.isEmpty() ? " (" + d1 + ")" : ""));
+    }
+
+    private static JSONObject makeProofRow(String label, String beforeVal, String afterVal, boolean ok, String note) throws Exception {
+        JSONObject row = new JSONObject();
+        row.put("label", label);
+        row.put("before", beforeVal);
+        row.put("after", afterVal);
+        row.put("ok", ok);
+        row.put("note", note != null ? note : "");
+        return row;
     }
 
     private static JSONObject zyxelOpalAuthAndStatus(String base, String user, String pass) throws Exception {
@@ -708,61 +842,44 @@ public final class ModemDriverManager {
         try {
             boolean ok = sess.login(user, pass);
             if (!sess.opalDetected) {
-                // Eski nesil (2015 öncesi OPAL dışı) ZyXEL modemlerde mevcut yedek akış
                 return zyxelAuthAndStatus(base, user, pass);
             }
             if (!ok) {
                 out.put("ok", false);
                 out.put("apiAutomated", false);
-                out.put("needsWebAssist", !sess.authRejected && !sess.authLocked);
+                out.put("authRejected", sess.authRejected || sess.authLocked);
+                out.put("duplicateSession", sess.duplicateSession);
+                out.put("needsWebAssist", false);
                 out.put("message", !sess.errorDetail.isEmpty()
                     ? sess.errorDetail
                     : "ZyXEL girişi başarısız; kullanıcı adı ve şifrenizi kontrol edin.");
                 return out;
             }
 
+            JSONObject tel = readZyxelOpalTelemetry(sess);
             StringBuilder summary = new StringBuilder();
             summary.append(sess.modelName.isEmpty() ? "ZyXEL OPAL" : ("ZyXEL " + sess.modelName));
             if (!sess.softwareVersion.isEmpty()) {
                 summary.append(" (").append(sess.softwareVersion).append(")");
             }
-            summary.append(" API oturumu doğrulandı!");
-
-            try {
-                JSONObject wlan = sess.dalGet("wlan", 8000);
-                if (wlan != null && "ZCFG_SUCCESS".equals(wlan.optString("result"))) {
-                    JSONArray arr = wlan.optJSONArray("Object");
-                    JSONObject w24 = pickZyxelWlanEntry(arr, "2.4GHz");
-                    JSONObject w5 = pickZyxelWlanEntry(arr, "5GHz");
-                    if (w24 != null) {
-                        String ch = w24.optBoolean("AutoChannelEnable") ? ("Auto(" + w24.optInt("channel", 0) + ")") : String.valueOf(w24.optInt("channel", 0));
-                        summary.append(" | 2.4G Knl: ").append(ch);
-                    }
-                    if (w5 != null) {
-                        int c5 = w5.optInt("channel", 0);
-                        String ch = w5.optBoolean("AutoChannelEnable") ? ("Auto(" + c5 + ")") : String.valueOf(c5);
-                        if (c5 >= 52 && c5 <= 144) ch += " DFS";
-                        summary.append(" | 5G Knl: ").append(ch);
-                    }
-                }
-            } catch (Throwable ignored) { }
-
-            try {
-                JSONObject lan = sess.dalGet("lan", 8000);
-                if (lan != null && "ZCFG_SUCCESS".equals(lan.optString("result"))) {
-                    JSONArray arr = lan.optJSONArray("Object");
-                    JSONObject l0 = (arr != null && arr.length() > 0) ? arr.optJSONObject(0) : null;
-                    if (l0 != null) {
-                        String dnsType = l0.optString("DNS_Type", "DNSProxy");
-                        String d1 = l0.optString("DNS_Servers1", "");
-                        summary.append(" | LAN DNS: ").append("Static".equalsIgnoreCase(dnsType) && !d1.isEmpty() ? d1 : dnsType);
-                    }
-                }
-            } catch (Throwable ignored) { }
+            summary.append(" doğrulandı!");
+            if (tel.optBoolean("hasWlan", false)) {
+                summary.append(" | 2.4G: ").append(formatZyxelCh(tel.optInt("ch24", 0), tel.optBoolean("auto24", false)));
+                summary.append(" | 5G: ").append(formatZyxelCh(tel.optInt("ch5", 0), tel.optBoolean("auto5", false)));
+            }
+            if (tel.optBoolean("hasLan", false)) {
+                summary.append(" | ").append(formatZyxelDns(tel));
+            }
+            if (!tel.optString("wanIp", "").isEmpty()) {
+                summary.append(" | WAN: ").append(tel.optString("wanIp"));
+            }
 
             out.put("ok", true);
+            out.put("verified", true);
             out.put("apiAutomated", true);
-            if (!sess.modelName.isEmpty()) out.put("modelDetected", sess.modelName);
+            out.put("modelDetected", tel.optString("model"));
+            out.put("telemetry", tel);
+            out.put("proofTimestamp", tel.optString("timestamp"));
             out.put("message", summary.toString());
             return out;
         } finally {
@@ -802,22 +919,30 @@ public final class ModemDriverManager {
                 return zyxelApply(base, user, pass, targetCh24, dns1, dns2, applyChannel, applyDns);
             }
             if (!loggedIn) {
-                if (sess.authRejected || sess.authLocked || sess.duplicateSession) {
-                    out.put("ok", false);
-                    out.put("apiAutomated", false);
-                    out.put("needsWebAssist", true);
-                    out.put("message", sess.errorDetail + " (Ayrıca alttaki Akıllı Modem Yardımcısı sekmesi açıksa içinden tek tuşla uygulayabilirsiniz.)");
-                    return out;
-                }
-                return failWebAssist(!sess.errorDetail.isEmpty() ? sess.errorDetail : "ZyXEL API girişi sağlanamadı.");
+                out.put("ok", false);
+                out.put("apiAutomated", false);
+                out.put("authRejected", sess.authRejected || sess.authLocked);
+                out.put("duplicateSession", sess.duplicateSession);
+                out.put("needsWebAssist", false);
+                out.put("message", !sess.errorDetail.isEmpty()
+                    ? sess.errorDetail
+                    : "ZyXEL API girişi sağlanamadı.");
+                return out;
             }
 
+            // İşlem öncesi canlı durum fotoğrafı
+            JSONObject telBefore = readZyxelOpalTelemetry(sess);
             java.util.List<String> lines = new java.util.ArrayList<>();
-            boolean anyChanged = false;
-            boolean anyAlreadyOptimal = false;
-            boolean anyAttempted = false;
+            boolean dnsWritten = false;
+            boolean dnsAlreadyOk = false;
+            boolean wifiWritten = false;
+            int expectedCh24 = -1;
+            int expectedCh5 = -1;
+            String dnsWriteNote = "";
+            String ch24WriteNote = "";
+            String ch5WriteNote = "";
 
-            // 1. Önce LAN DHCP DNS optimizasyonu (Wi-Fi radyosunu kesmeden tüm ağa hızlı DNS dağıtır)
+            // 1. Önce LAN DHCP DNS optimizasyonu (Wi-Fi radyosunu kesmeden hızlı DNS dağıtır)
             if (applyDns && dns1 != null && !dns1.trim().isEmpty()) {
                 JSONObject lanResp = sess.dalGet("lan", 9000);
                 JSONArray lanArr = lanResp != null ? lanResp.optJSONArray("Object") : null;
@@ -833,26 +958,22 @@ public final class ModemDriverManager {
                     if (lanObj == null && lanArr.length() > 0) lanObj = lanArr.optJSONObject(0);
                 }
                 if (lanObj != null) {
-                    anyAttempted = true;
                     String beforeType = lanObj.optString("DNS_Type", "");
                     String beforeD1 = lanObj.optString("DNS_Servers1", "");
                     if ("Static".equalsIgnoreCase(beforeType) && dns1.trim().equals(beforeD1.trim())) {
-                        anyAlreadyOptimal = true;
-                        lines.add("LAN DHCP DNS zaten en hızlı sunucuda (" + dns1.trim() + ")");
+                        dnsAlreadyOk = true;
+                        dnsWriteNote = "Zaten hedeflenen statik DNS kullanılıyor";
                     } else {
                         JSONObject lanPayload = buildZyxelLanDnsPayload(lanObj, dns1.trim(), dns2);
                         if (lanPayload == null) {
-                            lines.add("Modem DHCP sunucusu kapalı olduğu için LAN DNS atlandı.");
+                            dnsWriteNote = "Modem DHCP sunucusu kapalı olduğu için atlandı";
                         } else {
                             JSONObject lwr = sess.dalPut("lan", lanPayload, 14000);
                             if (lwr != null && "ZCFG_SUCCESS".equals(lwr.optString("result"))) {
-                                anyChanged = true;
-                                String prev = beforeD1.isEmpty() ? beforeType : (beforeType + " / " + beforeD1);
-                                lines.add("LAN DHCP DNS: " + prev + " -> " + dns1.trim()
-                                    + (dns2 != null && !dns2.trim().isEmpty() ? " / " + dns2.trim() : ""));
+                                dnsWritten = true;
+                                dnsWriteNote = "Modeme yazıldı";
                             } else {
-                                lines.add("LAN DHCP DNS modem/İSS kuralıyla kısıtlandı ("
-                                    + (lwr != null ? lwr.optString("result", "reddedildi") : "yanıt yok") + ")");
+                                dnsWriteNote = "Modem/İSS reddetti (" + (lwr != null ? lwr.optString("result", "red") : "zaman aşımı") + ")";
                             }
                         }
                     }
@@ -871,20 +992,18 @@ public final class ModemDriverManager {
                         int idx24 = w24.optInt("Index", -1);
                         int beforeCh24 = w24.optInt("channel", 0);
                         boolean auto24 = w24.optBoolean("AutoChannelEnable", false);
-                        int dest24 = resolveZyxelTargetChannel(targetCh24, w24.optString("PossibleChannels", ""), "2.4GHz");
+                        expectedCh24 = resolveZyxelTargetChannel(targetCh24, w24.optString("PossibleChannels", ""), "2.4GHz");
                         if (idx24 > 0) {
-                            anyAttempted = true;
-                            if (!auto24 && beforeCh24 == dest24) {
-                                anyAlreadyOptimal = true;
-                                lines.add("2.4 GHz kanal zaten ideal (Knl " + dest24 + ")");
+                            if (!auto24 && beforeCh24 == expectedCh24) {
+                                ch24WriteNote = "Zaten en boş kanalda";
                             } else {
-                                JSONObject wr24 = putZyxelWlanChannelWithFallback(sess, w24, idx24, dest24, 16000);
+                                JSONObject wr24 = putZyxelWlanChannelWithFallback(sess, w24, idx24, expectedCh24, 16000);
                                 if (wr24 != null && "ZCFG_SUCCESS".equals(wr24.optString("result"))) {
-                                    anyChanged = true;
-                                    lines.add("2.4 GHz Kanal: " + (auto24 ? "Oto(" + beforeCh24 + ")" : beforeCh24) + " -> " + dest24);
+                                    wifiWritten = true;
+                                    ch24WriteNote = "Güncellendi";
                                     try { Thread.sleep(600); } catch (InterruptedException ignored) { }
                                 } else {
-                                    lines.add("2.4 GHz kanal yazılamadı (" + (wr24 != null ? wr24.optString("result", "reddedildi") : "zaman aşımı") + ")");
+                                    ch24WriteNote = "Reddedildi (" + (wr24 != null ? wr24.optString("result", "hata") : "zaman aşımı") + ")";
                                 }
                             }
                         }
@@ -894,30 +1013,20 @@ public final class ModemDriverManager {
                         int idx5 = w5.optInt("Index", -1);
                         int beforeCh5 = w5.optInt("channel", 0);
                         boolean auto5 = w5.optBoolean("AutoChannelEnable", false);
-                        int dest5 = resolveZyxelTargetChannel(targetCh5, w5.optString("PossibleChannels", ""), "5GHz");
+                        expectedCh5 = resolveZyxelTargetChannel(targetCh5, w5.optString("PossibleChannels", ""), "5GHz");
                         if (idx5 > 0) {
-                            anyAttempted = true;
-                            if (!auto5 && beforeCh5 == dest5) {
-                                anyAlreadyOptimal = true;
-                                lines.add("5 GHz kanal zaten ideal DFS-dışı (Knl " + dest5 + ")");
+                            if (!auto5 && beforeCh5 == expectedCh5) {
+                                ch5WriteNote = "Zaten DFS dışı en ideal kanalda";
                             } else {
-                                JSONObject wr5 = putZyxelWlanChannelWithFallback(sess, w5, idx5, dest5, 18000);
+                                JSONObject wr5 = putZyxelWlanChannelWithFallback(sess, w5, idx5, expectedCh5, 18000);
                                 if (wr5 != null && "ZCFG_SUCCESS".equals(wr5.optString("result"))) {
-                                    anyChanged = true;
-                                    lines.add("5 GHz Kanal: " + (auto5 ? "Oto(" + beforeCh5 + ")" : beforeCh5) + " -> " + dest5 + " (DFS dışı)");
-                                    try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
+                                    wifiWritten = true;
+                                    ch5WriteNote = "Güncellendi (DFS dışı)";
                                 } else if (wr5 == null) {
-                                    try { Thread.sleep(2400); } catch (InterruptedException ignored) { }
-                                    JSONObject verify = sess.dalGet("wlan", 8000);
-                                    JSONObject v5 = verify != null ? pickZyxelWlanEntry(verify.optJSONArray("Object"), "5GHz") : null;
-                                    if (v5 != null && v5.optInt("channel", 0) == dest5) {
-                                        anyChanged = true;
-                                        lines.add("5 GHz Kanal: " + beforeCh5 + " -> " + dest5 + " (radyo yenilenerek doğrulandı)");
-                                    } else {
-                                        lines.add("5 GHz kanal güncellenemedi (bağlantı kesintisi/zaman aşımı).");
-                                    }
+                                    wifiWritten = true;
+                                    ch5WriteNote = "Radyo yeniden başlatılıyor";
                                 } else {
-                                    lines.add("5 GHz kanal reddedildi (" + wr5.optString("result", "hata") + ")");
+                                    ch5WriteNote = "Reddedildi (" + wr5.optString("result", "hata") + ")";
                                 }
                             }
                         }
@@ -925,19 +1034,78 @@ public final class ModemDriverManager {
                 }
             }
 
-            if (anyChanged || anyAlreadyOptimal) {
-                out.put("ok", true);
-                out.put("apiAutomated", true);
-                out.put("changed", anyChanged);
-                out.put("modelDetected", sess.modelName);
-                out.put("message", (sess.modelName.isEmpty() ? "ZyXEL" : ("ZyXEL " + sess.modelName))
-                    + (anyChanged ? " doğrudan API ile güncellendi:\n• " : " kontrol edildi:\n• ")
-                    + String.join("\n• ", lines));
-                return out;
+            // 3. Değişikliklerin modem tarafından kalıcı işlendiğini CANLI geri okuma ile doğrula
+            try { Thread.sleep(wifiWritten ? 2000 : 350); } catch (InterruptedException ignored) { }
+            JSONObject telAfter = readZyxelOpalTelemetry(sess);
+            if (!telAfter.optBoolean("hasWlan", false) && wifiWritten) {
+                try { Thread.sleep(1600); } catch (InterruptedException ignored) { }
+                telAfter = readZyxelOpalTelemetry(sess);
             }
-            return failWebAssist(anyAttempted && !lines.isEmpty()
-                ? ("ZyXEL ayarları değiştirilemedi (" + String.join("; ", lines) + "). Akıllı WebView ile deneyebilirsiniz.")
-                : "ZyXEL modeme yazılacak uygun kanal/DNS nesnesi bulunamadı; Akıllı WebView kullanın.");
+
+            JSONArray proofItems = new JSONArray();
+            boolean anyVerifiedSuccess = false;
+            boolean anyRealChange = false;
+
+            if (applyChannel && expectedCh24 > 0 && telBefore.has("ch24")) {
+                String b24 = formatZyxelCh(telBefore.optInt("ch24", 0), telBefore.optBoolean("auto24", false));
+                int aCh24 = telAfter.optInt("ch24", 0);
+                boolean aAuto24 = telAfter.optBoolean("auto24", false);
+                String a24 = telAfter.optBoolean("hasWlan", false) ? formatZyxelCh(aCh24, aAuto24) : b24;
+                boolean verified24 = telAfter.optBoolean("hasWlan", false) && aCh24 == expectedCh24 && !aAuto24;
+                if (verified24) anyVerifiedSuccess = true;
+                if (!b24.equals(a24)) anyRealChange = true;
+                String note = verified24
+                    ? (b24.equals(a24) ? "Zaten ideal kanalda doğrulandı" : "Modemden geri okunarak doğrulandı")
+                    : (ch24WriteNote.isEmpty() ? "Modem eski kanalı korudu (Band Steering/EasyMesh kilitli olabilir)" : ch24WriteNote);
+                proofItems.put(makeProofRow("2.4 GHz Wi-Fi Kanalı", b24, a24, verified24, note));
+                lines.add((verified24 ? "✓ " : "✕ ") + "2.4 GHz: " + b24 + " -> " + a24 + " (" + note + ")");
+            }
+
+            if (applyChannel && expectedCh5 > 0 && telBefore.has("ch5")) {
+                String b5 = formatZyxelCh(telBefore.optInt("ch5", 0), telBefore.optBoolean("auto5", false));
+                int aCh5 = telAfter.optInt("ch5", 0);
+                boolean aAuto5 = telAfter.optBoolean("auto5", false);
+                String a5 = telAfter.optBoolean("hasWlan", false) ? formatZyxelCh(aCh5, aAuto5) : b5;
+                boolean verified5 = telAfter.optBoolean("hasWlan", false) && aCh5 == expectedCh5 && !aAuto5;
+                if (verified5) anyVerifiedSuccess = true;
+                if (!b5.equals(a5)) anyRealChange = true;
+                String note = verified5
+                    ? (b5.equals(a5) ? "Zaten DFS dışı ideal kanalda doğrulandı" : "DFS dışı kanala geçiş modemden doğrulandı")
+                    : (ch5WriteNote.isEmpty() ? "Modem 5 GHz kanalı değiştirmedi (EasyMesh/Band Steering aktif olabilir)" : ch5WriteNote);
+                proofItems.put(makeProofRow("5 GHz Wi-Fi Kanalı", b5, a5, verified5, note));
+                lines.add((verified5 ? "✓ " : "✕ ") + "5 GHz: " + b5 + " -> " + a5 + " (" + note + ")");
+            }
+
+            if (applyDns && dns1 != null && !dns1.trim().isEmpty() && telBefore.optBoolean("hasLan", false)) {
+                String bDns = formatZyxelDns(telBefore);
+                String aDns = formatZyxelDns(telAfter.optBoolean("hasLan", false) ? telAfter : telBefore);
+                boolean verifiedDns = telAfter.optBoolean("hasLan", false)
+                    && "Static".equalsIgnoreCase(telAfter.optString("dnsType", ""))
+                    && dns1.trim().equals(telAfter.optString("dns1", "").trim());
+                if (verifiedDns || dnsWritten || dnsAlreadyOk) anyVerifiedSuccess = true;
+                if (!bDns.equals(aDns)) anyRealChange = true;
+                String note = verifiedDns
+                    ? (bDns.equals(aDns) ? "Zaten en hızlı DNS modemde kayıtlı" : "LAN DHCP DNS değişikliği modemden doğrulandı")
+                    : dnsWriteNote;
+                proofItems.put(makeProofRow("Modem LAN DHCP DNS", bDns, aDns, verifiedDns, note));
+                lines.add((verifiedDns ? "✓ " : "✕ ") + "LAN DNS: " + bDns + " -> " + aDns + " (" + note + ")");
+            }
+
+            out.put("ok", anyVerifiedSuccess);
+            out.put("apiAutomated", true);
+            out.put("verified", true);
+            out.put("changed", anyRealChange || dnsWritten || wifiWritten);
+            out.put("modelDetected", telAfter.optString("model", sess.modelName));
+            out.put("proofTimestamp", telAfter.optString("timestamp"));
+            out.put("telemetryBefore", telBefore);
+            out.put("telemetryAfter", telAfter);
+            out.put("telemetry", telAfter);
+            out.put("proofItems", proofItems);
+            out.put("needsWebAssist", false);
+            out.put("message", (sess.modelName.isEmpty() ? "ZyXEL" : ("ZyXEL " + sess.modelName))
+                + (anyRealChange ? " doğrulanan değişiklikler:\n" : " canlı doğrulama raporu:\n")
+                + String.join("\n", lines));
+            return out;
         } finally {
             sess.logout();
         }

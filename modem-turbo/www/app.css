@@ -414,3 +414,31 @@ input:focus, select:focus { border-color: var(--sky); }
   max-width: 92vw;
   box-shadow: 0 10px 25px rgba(0,0,0,0.45);
 }
+
+.proof-card {
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(6, 13, 24, 0.85);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.proof-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.proof-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 12px;
+}
+.proof-row:first-of-type { border-top: none; }
+.proof-vals { text-align: right; font-weight: 700; color: #f1f5f9; }
+.proof-note { font-size: 11px; color: var(--muted); margin-top: 2px; }
+

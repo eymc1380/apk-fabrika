@@ -98,17 +98,29 @@
     // Modem kimlik formu durumu
     const creds = s.modemCreds || {};
     const badge = $('credSavedBadge');
+    const pwEl = $('inModemPass');
+    const pwHintEl = $('modemPassHint');
     if (creds.hasCredentials) {
-      badge.textContent = 'Şifreli Kayıtlı';
+      badge.textContent = creds.verifiedOk ? 'Doğrulandı • Kayıtlı' : 'Şifreli Kayıtlı';
       badge.className = 'pill pill-ok';
+      pwEl.placeholder = '•••••••• (Şifreli kayıtlı — değiştirmek için yazın)';
+      pwHintEl.textContent = creds.verifiedOk
+        ? '✅ Doğrulanmış şifre cihazda şifreli saklıdır; tekrar girmenize gerek yoktur.'
+        : 'ℹ️ Şifre cihazda kayıtlı (boş bırakırsanız mevcut kayıtlı şifre kullanılır).';
     } else {
       badge.textContent = 'Kayıtlı Değil';
       badge.className = 'pill pill-muted';
+      pwEl.placeholder = 'Modem arayüz şifresi';
+      pwHintEl.textContent = 'Şifreyi yalnızca 1 kez girmeniz yeterlidir; sonrasında otomatik kullanılır.';
     }
     if (creds.gatewayUrl && !$('inModemUrl').value) $('inModemUrl').value = creds.gatewayUrl;
     else if (net.gatewayIp && !$('inModemUrl').value) $('inModemUrl').value = 'http://' + net.gatewayIp;
-    if (creds.brandDriver) $('inModemDriver').value = creds.brandDriver;
+    if (creds.brandDriver && creds.brandDriver !== 'generic') $('inModemDriver').value = creds.brandDriver;
     if (creds.username) $('inModemUser').value = creds.username;
+
+    if (s.lastModemProof) {
+      renderModemProofCard(s.lastModemProof);
+    }
 
     renderLogs(s.logs || []);
   }
@@ -219,10 +231,10 @@
     mini.classList.remove('hidden');
     if (modemApply.apiAutomated && modemApply.ok) {
       mini.className = 'alert alert-ok';
-      mini.textContent = `✅ Modeme uygulandı • Ping: ${wanA} • En hızlı DNS: ${dns.name || 'Cloudflare'} (${state.bestDns1})`;
+      mini.textContent = `✅ Modem doğrulandı • Ping: ${wanA} • En hızlı DNS: ${dns.name || 'Cloudflare'} (${state.bestDns1})`;
     } else {
       mini.className = 'alert alert-warn';
-      mini.textContent = `⚠️ Modem ayarı şifre/RSA nedeniyle henüz uygulanmadı • En hızlı DNS: ${dns.name || 'Cloudflare'} (${dns.avgMs || '-'} ms) — Aşağıdan uygulayın ↓`;
+      mini.textContent = `⚠️ ${modemApply.message ? modemApply.message.split('\n')[0] : 'Modem ayarı uygulanmadı'} • En hızlı DNS: ${dns.name || 'Cloudflare'} (${dns.avgMs || '-'} ms)`;
     }
 
     $('beforeAfterGrid').innerHTML = `
@@ -248,31 +260,46 @@
       </div>
     `;
 
+    const proofBox = $('turboModemProofBox');
+    const proofHtml = buildModemProofHtml(modemApply);
+    if (proofHtml) {
+      proofBox.classList.remove('hidden');
+      proofBox.innerHTML = proofHtml;
+      renderModemProofCard(modemApply);
+    } else {
+      proofBox.classList.add('hidden');
+    }
+
     const extraAdvice = [];
     if (pdns.active && pdns.serverName && r.recommendedDotHost && pdns.serverName !== r.recommendedDotHost) {
       extraAdvice.push(`Telefonunuzda şu an "${pdns.serverName}" Özel DNS aktif; testte "${r.recommendedDotHost}" (${state.bestDns1}) daha hızlı yanıt verdi.`);
     }
     if (net.band === '5 GHz' && net.linkSpeedMbps >= 400 && net.signalPct >= 80) {
-      extraAdvice.push(`Wi-Fi bağlantınız zaten ${net.linkSpeedMbps} Mbps (%${net.signalPct}) ile tam kapasitede; hız düşüklüğü varsa DNS, Bufferbloat veya İSS hattı etkilidir.`);
+      extraAdvice.push(`Wi-Fi bağlantınız ${net.linkSpeedMbps} Mbps (%${net.signalPct}) ile yüksek hızda; gerçek hat darboğazı yoksa gecikme/DNS/bufferbloat odaklanılır.`);
     }
     if (net.band === '5 GHz' && net.channel >= 52 && net.channel <= 144) {
-      extraAdvice.push(`Kanal ${net.channel} DFS radar kanalıdır; modemde ${state.bestCh5} (36/40/44/48) kanalına geçmek kopmaları azaltır.`);
+      const modem5 = modemApply.telemetryAfter && modemApply.telemetryAfter.ch5;
+      if (modemApply.ok && modem5 && modem5 < 52) {
+        extraAdvice.push(`Modemin 5 GHz kanalı ${modem5}'ya geçirildi; telefonunuz hala Knl ${net.channel} önbelleğindeyse telefon Wi-Fi'ını 1 kez kapatıp açın.`);
+      } else {
+        extraAdvice.push(`Kanal ${net.channel} DFS radar kanalıdır; modemde ${state.bestCh5} (36/40/44/48) kanalına geçmek kopmaları azaltır.`);
+      }
     }
 
     const notice = $('turboModemActionNotice');
     if (modemApply.apiAutomated && modemApply.ok) {
-      $('turboResultBadge').textContent = 'Modeme Uygulandı';
+      $('turboResultBadge').textContent = modemApply.verified ? 'Modem Doğruladı ✓' : 'Modeme Uygulandı';
       $('turboResultBadge').className = 'pill pill-ok';
       notice.className = 'alert alert-ok';
       notice.innerHTML = '✅ ' + esc(modemApply.message)
         + (extraAdvice.length ? '<br/><br/>' + extraAdvice.map(esc).join('<br/>') : '');
     } else {
-      $('turboResultBadge').textContent = 'Modeme Uygulanmadı';
+      $('turboResultBadge').textContent = 'Modem İşlenmedi';
       $('turboResultBadge').className = 'pill pill-warn';
       notice.className = 'alert alert-warn';
-      notice.innerHTML = '⚠️ <strong>Modem içi değişiklik henüz yapılmadı:</strong> '
+      notice.innerHTML = '⚠️ <strong>Modem yanıtı:</strong> '
         + (modemInfo.brandName ? `${esc(modemInfo.brandName)} algılandı. ` : '')
-        + esc(modemApply.message || 'Modem şifresi doğrulanamadığı için modeme kanal/DNS yazılamadı; alttaki Akıllı Modem Yardımcısını kullanın.')
+        + esc(modemApply.message || 'Modem sekmesinden şifrenizi 1 kez kaydedip test edin.')
         + (extraAdvice.length ? '<br/><br/>💡 ' + extraAdvice.map(esc).join('<br/>💡 ') : '');
     }
   }
@@ -457,7 +484,8 @@
     $('modemApiLevelVal').textContent = m.directApiSupport || '-';
 
     if (m.gatewayUrl && !$('inModemUrl').value) $('inModemUrl').value = m.gatewayUrl;
-    if (m.driverId && (!state.snap || !state.snap.modemCreds || !state.snap.modemCreds.brandDriver)) {
+    const savedDrv = state.snap && state.snap.modemCreds && state.snap.modemCreds.brandDriver;
+    if (m.driverId && (!savedDrv || savedDrv === 'generic')) {
       $('inModemDriver').value = m.driverId;
     }
 
@@ -469,6 +497,88 @@
     }
   }
 
+  function buildModemProofHtml(r) {
+    if (!r) return '';
+    const tel = r.telemetryAfter || r.telemetry;
+    const items = Array.isArray(r.proofItems) ? r.proofItems : [];
+    if (!tel && !items.length) return '';
+
+    const ts = r.proofTimestamp || (tel && tel.timestamp) || '';
+    const modelLine = tel
+      ? `${esc(tel.model || 'Modem')}${tel.firmware ? ' (' + esc(tel.firmware) + ')' : ''}`
+      : 'Modem Kanıtı';
+
+    let rowsHtml = '';
+    if (items.length) {
+      rowsHtml += items.map((it) => `
+        <div class="proof-row">
+          <div>
+            <strong>${it.ok ? '✅' : '⚠️'} ${esc(it.label)}</strong>
+            ${it.note ? `<div class="proof-note">${esc(it.note)}</div>` : ''}
+          </div>
+          <div class="proof-vals">${esc(it.before)} → ${esc(it.after)}</div>
+        </div>`).join('');
+    }
+    if (tel) {
+      const ch24 = tel.hasWlan
+        ? (tel.auto24 ? `Oto (${tel.ch24 || '?'})` : `Knl ${tel.ch24 || '-'}`)
+        : '-';
+      const ch5 = tel.hasWlan
+        ? ((tel.auto5 ? `Oto (${tel.ch5 || '?'})` : `Knl ${tel.ch5 || '-'}`) + (tel.dfs5 ? ' DFS' : ''))
+        : '-';
+      const lanDns = tel.hasLan
+        ? (String(tel.dnsType || '').toLowerCase() === 'static' && tel.dns1
+          ? `Static: ${tel.dns1}${tel.dns2 ? ' / ' + tel.dns2 : ''}`
+          : `${tel.dnsType || 'Otomatik'}${tel.dns1 ? ' (' + tel.dns1 + ')' : ''}`)
+        : '-';
+      rowsHtml += `
+        <div class="proof-row">
+          <div><strong>2.4 GHz (Modemde Kayıtlı)</strong><div class="proof-note">${esc(tel.ssid24 || 'Ana Ağ')}</div></div>
+          <div class="proof-vals">${esc(ch24)}</div>
+        </div>
+        <div class="proof-row">
+          <div><strong>5 GHz (Modemde Kayıtlı)</strong><div class="proof-note">${esc(tel.ssid5 || 'Ana Ağ')}</div></div>
+          <div class="proof-vals">${esc(ch5)}</div>
+        </div>
+        <div class="proof-row">
+          <div><strong>Modem LAN DHCP DNS</strong></div>
+          <div class="proof-vals">${esc(lanDns)}</div>
+        </div>`;
+      if (tel.wanIp || tel.activeClients != null) {
+        rowsHtml += `
+          <div class="proof-row">
+            <div><strong>WAN IP &amp; Aktif Cihaz</strong><div class="proof-note">${esc(tel.wanEncap || 'Aktif Hat')}</div></div>
+            <div class="proof-vals">${esc(tel.wanIp || '-')} • ${esc(tel.activeClients ?? '-')} cihaz</div>
+          </div>`;
+      }
+    }
+
+    return `
+      <div class="proof-head">
+        <div>
+          <div class="eyebrow">CANLI MODEMDEN OKUNAN VERİ</div>
+          <strong>🧾 ${modelLine}</strong>
+        </div>
+        <span class="pill ${r.ok !== false ? 'pill-ok' : 'pill-warn'}">${ts ? ('Saat ' + esc(ts)) : 'Doğrulandı'}</span>
+      </div>
+      ${rowsHtml}`;
+  }
+
+  function renderModemProofCard(r) {
+    const html = buildModemProofHtml(r);
+    const body = $('modemLiveProofBody');
+    const ph = $('modemLivePlaceholder');
+    if (html) {
+      body.innerHTML = html;
+      body.classList.remove('hidden');
+      ph.classList.add('hidden');
+    } else if (r && (r.message || r.error)) {
+      body.classList.add('hidden');
+      ph.classList.remove('hidden');
+      ph.textContent = r.message || r.error;
+    }
+  }
+
   window.onModemTurboLoginTest = function (jsonStr) {
     $('btnTestSaveModem').disabled = false;
     try {
@@ -477,6 +587,24 @@
       fb.classList.remove('hidden');
       fb.className = 'alert ' + (r.ok ? 'alert-ok' : 'alert-warn');
       fb.textContent = r.message || r.error || 'Test tamamlandı.';
+      if (r.telemetry) renderModemProofCard(r);
+      refreshQuickSnapshot();
+    } catch (e) { }
+  };
+
+  window.onModemTurboLiveTelemetry = function (jsonStr) {
+    $('btnReadModemLive').disabled = false;
+    try {
+      const r = JSON.parse(jsonStr);
+      if (r.telemetry) {
+        renderModemProofCard(r);
+        toast('Modem ayarları canlı okundu ✓');
+      } else {
+        const ph = $('modemLivePlaceholder');
+        ph.classList.remove('hidden');
+        ph.textContent = r.message || 'Modem verisi okunamadı.';
+        toast(r.message || 'Modem okunamadı', 4000);
+      }
       refreshQuickSnapshot();
     } catch (e) { }
   };
@@ -485,10 +613,14 @@
     $('btnApplyToModemNow').disabled = false;
     try {
       const r = JSON.parse(jsonStr);
-      toast(r.message || 'İşlem tamamlandı', 4200);
-      if (r.needsWebAssist) {
-        openAssistantNow();
+      const box = $('modemApplyProofBox');
+      box.classList.remove('hidden');
+      box.className = 'alert ' + (r.ok ? 'alert-ok' : 'alert-warn');
+      box.textContent = r.message || 'İşlem tamamlandı.';
+      if (r.telemetry || (r.proofItems && r.proofItems.length)) {
+        renderModemProofCard(r);
       }
+      toast(r.ok ? 'Modemden doğrulandı ✓' : (r.message || 'Uygulanamadı'), 4200);
       refreshQuickSnapshot();
     } catch (e) { }
   };
@@ -497,10 +629,11 @@
     $('btnRebootModem').disabled = false;
     try {
       const r = JSON.parse(jsonStr);
+      const box = $('modemApplyProofBox');
+      box.classList.remove('hidden');
+      box.className = 'alert ' + (r.ok ? 'alert-ok' : 'alert-warn');
+      box.textContent = r.message || 'Yeniden başlatma sonucu alındı.';
       toast(r.message || 'Yeniden başlatma sonucu alındı', 4500);
-      if (r.needsWebAssist) {
-        openAssistantNow();
-      }
     } catch (e) { }
   };
 
@@ -596,8 +729,29 @@
       const u = $('inModemUser').value.trim() || 'admin';
       const p = $('inModemPass').value;
       $('btnTestSaveModem').disabled = true;
-      N.saveModemCredentials(url, drv, u, p);
+      const fb = $('modemTestFeedback');
+      fb.classList.remove('hidden');
+      fb.className = 'alert alert-info';
+      fb.textContent = '⏳ Modem bağlantısı doğrulanıyor ve canlı veri okunuyor…';
+      if (p && p.length > 0) {
+        N.saveModemCredentials(url, drv, u, p);
+      }
       N.testModemLoginAsync(url, drv, u, p);
+    });
+    $('btnReadModemLive').addEventListener('click', () => {
+      if (!N) return;
+      const url = $('inModemUrl').value.trim() || 'http://192.168.1.1';
+      const drv = $('inModemDriver').value;
+      const u = $('inModemUser').value.trim() || 'admin';
+      const p = $('inModemPass').value;
+      if (p && p.length > 0) {
+        N.saveModemCredentials(url, drv, u, p);
+      }
+      $('btnReadModemLive').disabled = true;
+      const ph = $('modemLivePlaceholder');
+      ph.classList.remove('hidden');
+      ph.textContent = '⏳ EX3501/modemden kanal, LAN DNS, WAN IP ve istemci bilgisi canlı okunuyor…';
+      N.readModemLiveAsync(url, drv);
     });
     $('btnClearModemCreds').addEventListener('click', () => {
       if (!N) return;
@@ -610,6 +764,15 @@
       $('btnApplyToModemNow').disabled = true;
       const url = $('inModemUrl').value.trim() || 'http://192.168.1.1';
       const drv = $('inModemDriver').value;
+      const u = $('inModemUser').value.trim() || 'admin';
+      const p = $('inModemPass').value;
+      if (p && p.length > 0) {
+        N.saveModemCredentials(url, drv, u, p);
+      }
+      const box = $('modemApplyProofBox');
+      box.classList.remove('hidden');
+      box.className = 'alert alert-info';
+      box.textContent = `⏳ 2.4G Knl ${state.bestCh24}, 5G Knl ${state.bestCh5} ve DNS ${state.bestDns1} modeme yazılıp geri okunarak doğrulanıyor…`;
       N.applyModemSettingsAsync(url, drv, state.bestCh24, state.bestCh5, state.bestDns1, state.bestDns2, true, true);
     });
     $('btnOpenWebAssist').addEventListener('click', openAssistantNow);
@@ -619,6 +782,11 @@
       $('btnRebootModem').disabled = true;
       const url = $('inModemUrl').value.trim() || 'http://192.168.1.1';
       const drv = $('inModemDriver').value;
+      const u = $('inModemUser').value.trim() || 'admin';
+      const p = $('inModemPass').value;
+      if (p && p.length > 0) {
+        N.saveModemCredentials(url, drv, u, p);
+      }
       N.rebootModemAsync(url, drv);
     });
     $('btnScanLan').addEventListener('click', () => {

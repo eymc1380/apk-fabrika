@@ -32,15 +32,26 @@ public final class LocalCryptoStore {
     }
 
     public void saveModemCredentials(String gatewayUrl, String brandDriver, String username, String password) {
+        JSONObject existing = loadModemCredentials();
+        String curPass = existing.optString("password", "");
+        String nextPass = (password == null || password.isEmpty()) ? curPass : password;
+        boolean keepVerified = !nextPass.isEmpty() && nextPass.equals(curPass) && existing.optBoolean("verifiedOk", false);
+        saveModemCredentials(gatewayUrl, brandDriver, username, nextPass, keepVerified);
+    }
+
+    public void saveModemCredentials(String gatewayUrl, String brandDriver, String username, String password, boolean verifiedOk) {
         try {
+            JSONObject existing = loadModemCredentials();
+            String finalPass = (password == null || password.isEmpty()) ? existing.optString("password", "") : password;
             JSONObject obj = new JSONObject();
             obj.put("gatewayUrl", gatewayUrl == null ? "" : gatewayUrl.trim());
             obj.put("brandDriver", brandDriver == null ? "generic" : brandDriver.trim());
-            obj.put("username", username == null ? "admin" : username.trim());
-            obj.put("password", password == null ? "" : password);
+            obj.put("username", (username == null || username.trim().isEmpty()) ? "admin" : username.trim());
+            obj.put("password", finalPass);
+            obj.put("verifiedOk", !finalPass.isEmpty() && verifiedOk);
             obj.put("savedAt", System.currentTimeMillis());
             String enc = encryptString(obj.toString());
-            prefs.edit().putString("modem_creds_enc", enc).apply();
+            prefs.edit().putString("modem_creds_enc", enc).commit();
         } catch (Throwable ignored) { }
     }
 
@@ -56,7 +67,7 @@ public final class LocalCryptoStore {
     }
 
     public void clearModemCredentials() {
-        prefs.edit().remove("modem_creds_enc").apply();
+        prefs.edit().remove("modem_creds_enc").commit();
     }
 
     public void saveLastSnapshot(String key, String jsonStr) {
