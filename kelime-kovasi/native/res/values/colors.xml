@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#08111f</color>
+    <color name="kova_primary">#f59e0b</color>
+    <color name="kova_primary_dark">#08111f</color>
+    <color name="kova_accent">#10b981</color>
+</resources>

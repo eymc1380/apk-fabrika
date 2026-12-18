@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a1220" />
+  <title>Kelime Kovası</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Üst Çubuk -->
+    <header class="topbar">
+      <div class="brand" id="btnBrandHome" role="button" tabindex="0">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="24" height="24" fill="none">
+            <path d="M8 12h20l-2.4 16.2a2.5 2.5 0 0 1-2.5 2.1H12.9a2.5 2.5 0 0 1-2.5-2.1L8 12z" fill="#fbbf24" fill-opacity="0.22" stroke="#fbbf24" stroke-width="2.2" stroke-linejoin="round"/>
+            <path d="M6 12h24" stroke="#f8fafc" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M12 12c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+            <path d="M10.4 21.5c2.2-1.4 4.2 1.4 7.6 0 3.2-1.3 5.2 1.1 7.6 0l-.9 6.2a1.5 1.5 0 0 1-1.5 1.3H12.8a1.5 1.5 0 0 1-1.5-1.3l-.9-6.2z" fill="#fbbf24"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <h1 class="brand-title">Kelime Kovası</h1>
+          <div class="brand-sub" id="statusSubtitle">Aynı Wi-Fi Kelime Yarışması</div>
+        </div>
+      </div>
+
+      <nav class="top-nav" id="topNav" aria-label="Ana menü">
+        <button type="button" class="nav-pill active" data-view="home">Oyna</button>
+        <button type="button" class="nav-pill" data-view="words">Kelimeler <span class="nav-count" id="navWordCount">310</span></button>
+        <button type="button" class="nav-pill" data-view="rules">Kurallar</button>
+      </nav>
+    </header>
+
+    <main class="main-content">
+      <!-- EKRAN 1: ANA EKRAN / BAĞLANTI SEÇİMİ -->
+      <section id="viewHome" class="view">
+        <!-- Otomatik Tarayıcı Katılım Bannerı (Tarayıcı ile Host IP'sine girildiğinde görünür) -->
+        <div id="browserJoinBanner" class="card join-banner hidden">
+          <div class="join-banner-head">
+            <div>
+              <div class="eyebrow-tag">AYNI Wİ-Fİ ODASI BULUNDU</div>
+              <h2 class="section-heading" id="browserRoomTitle">Odaya Katılmaya Hazırsınız</h2>
+            </div>
+            <span class="status-badge status-live">Canlı</span>
+          </div>
+          <div class="form-row">
+            <input type="text" id="browserJoinName" class="text-input" placeholder="Adınızı yazın (örn. Ahmet)" maxlength="20" autocomplete="off" />
+            <button type="button" id="btnBrowserJoinNow" class="btn btn-amber">Odaya Katıl</button>
+          </div>
+        </div>
+
+        <!-- Oyuncu Adı Kartı -->
+        <div class="card identity-card">
+          <label for="inputPlayerName" class="field-label">Oyuncu Adınız</label>
+          <div class="identity-row">
+            <input type="text" id="inputPlayerName" class="text-input" placeholder="Örn: Erhan" maxlength="20" autocomplete="off" />
+            <span class="word-bank-chip" id="homeWordChip">310 Kelime Hazır</span>
+          </div>
+        </div>
+
+        <!-- 3 Oyun Modu Seçimi -->
+        <div class="mode-grid">
+          <button type="button" class="mode-card mode-host" id="btnOpenHostSetup">
+            <div class="mode-icon">📡</div>
+            <div class="mode-body">
+              <div class="mode-title">Wi-Fi Oda Kur</div>
+              <div class="mode-desc">Arkadaşların aynı Wi-Fi'dan APK veya tarayıcıyla (QR/IP) bağlansın.</div>
+            </div>
+            <span class="mode-arrow">→</span>
+          </button>
+
+          <button type="button" class="mode-card mode-join" id="btnOpenJoinSetup">
+            <div class="mode-icon">🔗</div>
+            <div class="mode-body">
+              <div class="mode-title">Wi-Fi Odaya Katıl</div>
+              <div class="mode-desc">Ağdaki odaları otomatik tara veya oda IP adresiyle hemen bağlan.</div>
+            </div>
+            <span class="mode-arrow">→</span>
+          </button>
+
+          <button type="button" class="mode-card mode-local" id="btnOpenLocalSetup">
+            <div class="mode-icon">🎮</div>
+            <div class="mode-body">
+              <div class="mode-title">Tek Cihaz / Bot Pratik</div>
+              <div class="mode-desc">İnternetsiz tek başına akıllı bota karşı veya tek telefonda sırayla oyna.</div>
+            </div>
+            <span class="mode-arrow">→</span>
+          </button>
+        </div>
+
+        <!-- Oda Kurma Paneli -->
+        <div id="panelHostSetup" class="card setup-panel hidden">
+          <div class="panel-head">
+            <h2 class="section-heading">Wi-Fi Odası Kurulumu</h2>
+            <button type="button" class="btn-ghost-sm" data-close-panel>Kapat</button>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="hostRoomName" class="field-label">Oda Adı</label>
+              <input type="text" id="hostRoomName" class="text-input" value="Aile Kelime Odası" maxlength="28" />
+            </div>
+            <div class="form-group">
+              <label for="ruleWordCount" class="field-label">Kelime Sayısı</label>
+              <select id="ruleWordCount" class="select-input">
+                <option value="5">5 Kelime (Hızlı)</option>
+                <option value="10" selected>10 Kelime (Standart)</option>
+                <option value="15">15 Kelime (Uzun)</option>
+                <option value="20">20 Kelime (Maraton)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label for="ruleStartScore" class="field-label">Başlangıç Puanı</label>
+              <input type="number" id="ruleStartScore" class="text-input" value="100" min="0" max="1000" />
+            </div>
+            <div class="form-group">
+              <label for="ruleStartTabela" class="field-label">Tabela Kovası</label>
+              <input type="number" id="ruleStartTabela" class="text-input" value="100" min="10" max="1000" />
+            </div>
+            <div class="form-group">
+              <label for="ruleTurnSec" class="field-label">Sıra Süresi</label>
+              <select id="ruleTurnSec" class="select-input">
+                <option value="20">20 sn</option>
+                <option value="30" selected>30 sn</option>
+                <option value="45">45 sn</option>
+                <option value="0">Sınırsız</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="rules-mini-summary">
+            <span>Harf Değeri: <strong>Kapalı × 2</strong></span>
+            <span>Doğru Harf: <strong>-1p</strong></span>
+            <span>Yanlış Harf: <strong>-2p</strong></span>
+            <span>Yanlış Tahmin: <strong>-5p</strong></span>
+          </div>
+
+          <div id="hostError" class="inline-error hidden"></div>
+          <button type="button" id="btnCreateWifiRoom" class="btn btn-amber btn-block btn-lg">
+            Odayı Başlat ve Wi-Fi'da Yayınla
+          </button>
+        </div>
+
+        <!-- Odaya Katıl Paneli -->
+        <div id="panelJoinSetup" class="card setup-panel hidden">
+          <div class="panel-head">
+            <h2 class="section-heading">Aynı Wi-Fi'da Oda Bul</h2>
+            <button type="button" class="btn-ghost-sm" data-close-panel>Kapat</button>
+          </div>
+
+          <div class="scan-bar">
+            <span class="muted-text" id="scanStatusText">Aynı Wi-Fi ağındaki odaları tarayın</span>
+            <button type="button" id="btnScanLan" class="btn btn-secondary btn-sm">Ağı Tara</button>
+          </div>
+
+          <div id="discoveredRoomsList" class="discovered-list">
+            <div class="empty-hint">Henüz aktif oda bulunamadı. Oda kuran cihazın IP adresini aşağıya yazabilirsiniz.</div>
+          </div>
+
+          <div class="divider-label"><span>VEYA MANUEL ADRES İLE BAĞLAN</span></div>
+
+          <div class="form-row">
+            <input type="text" id="manualHostInput" class="text-input" placeholder="Örn: 192.168.1.35:49152" autocomplete="off" />
+            <button type="button" id="btnManualConnect" class="btn btn-amber">Bağlan</button>
+          </div>
+          <div id="joinError" class="inline-error hidden"></div>
+        </div>
+
+        <!-- Tek Cihaz / Bot Pratik Paneli -->
+        <div id="panelLocalSetup" class="card setup-panel hidden">
+          <div class="panel-head">
+            <h2 class="section-heading">Tek Cihaz / Pratik Oyunu</h2>
+            <button type="button" class="btn-ghost-sm" data-close-panel>Kapat</button>
+          </div>
+
+          <div class="chip-row" id="localModeTypeChips">
+            <button type="button" class="choice-chip active" data-local-type="bot">Akıllı Bota Karşı (1v1)</button>
+            <button type="button" class="choice-chip" data-local-type="passplay">Aynı Cihazda Sırayla</button>
+          </div>
+
+          <div id="localPassPlayNames" class="form-group hidden">
+            <label for="inputLocalPlayers" class="field-label">Oyuncu İsimleri (Virgülle ayırın)</label>
+            <input type="text" id="inputLocalPlayers" class="text-input" value="Erhan, Misafir" placeholder="Örn: Ali, Ayşe, Mehmet" />
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label for="localWordCount" class="field-label">Kelime</label>
+              <select id="localWordCount" class="select-input">
+                <option value="5">5 Kelime</option>
+                <option value="10" selected>10 Kelime</option>
+                <option value="15">15 Kelime</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="localStartScore" class="field-label">Başlangıç</label>
+              <input type="number" id="localStartScore" class="text-input" value="100" min="0" max="500" />
+            </div>
+            <div class="form-group">
+              <label for="localStartTabela" class="field-label">Tabela Kova</label>
+              <input type="number" id="localStartTabela" class="text-input" value="100" min="10" max="500" />
+            </div>
+          </div>
+
+          <button type="button" id="btnStartLocalGame" class="btn btn-emerald btn-block btn-lg">
+            Pratik Oyununu Başlat
+          </button>
+        </div>
+      </section>
+
+      <!-- EKRAN 2: ODA LOBİSİ -->
+      <section id="viewLobby" class="view hidden">
+        <div class="card lobby-header-card">
+          <div class="lobby-top-row">
+            <div>
+              <div class="eyebrow-tag" id="lobbyCodeTag">ODA #1234</div>
+              <h2 class="lobby-title" id="lobbyRoomTitle">Aile Kelime Odası</h2>
+            </div>
+            <button type="button" id="btnLeaveRoom" class="btn btn-danger-soft btn-sm">Odadan Çık</button>
+          </div>
+
+          <div class="lobby-rules-pills" id="lobbyRulesPills"></div>
+        </div>
+
+        <!-- Wi-Fi Bağlantı / QR Kartı (Host veya sunucuya bağlı iken) -->
+        <div id="lobbyShareCard" class="card share-card hidden">
+          <div class="share-copy">
+            <div class="eyebrow-tag">AYNI Wİ-Fİ'DAN KATILIM</div>
+            <p class="share-desc">
+              Diğer telefonlar APK içinden otomatik bağlanabilir veya kamerayla QR okutup tarayıcıdan girebilir:
+            </p>
+            <div class="url-box" id="lobbyJoinUrl">http://192.168.1.10:49152</div>
+            <div class="share-btn-row">
+              <button type="button" id="btnCopyJoinUrl" class="btn btn-secondary btn-sm">Adresi Kopyala</button>
+              <span class="apk-share-hint hidden" id="apkShareHint">APK indirme: /api/apk</span>
+            </div>
+          </div>
+          <div class="qr-wrap" id="lobbyQrBox" aria-label="Odaya katılım QR kodu"></div>
+        </div>
+
+        <!-- Oyuncular Listesi -->
+        <div class="card">
+          <div class="panel-head">
+            <h3 class="section-heading">Oyuncular <span class="count-pill" id="lobbyPlayerCount">1</span></h3>
+            <span class="muted-text" id="lobbyWaitHint">Oyuncular bekleniyor…</span>
+          </div>
+          <ul id="lobbyPlayersList" class="player-lobby-list"></ul>
+        </div>
+
+        <!-- Kategori & Hızlı Kelime Ekleme (Host) -->
+        <div id="lobbyHostControls" class="card hidden">
+          <div class="panel-head">
+            <h3 class="section-heading">Kategori &amp; Kurallar</h3>
+            <button type="button" id="btnLobbyAddWordToggle" class="btn btn-secondary btn-sm">+ Hızlı Kelime Ekle</button>
+          </div>
+
+          <div id="lobbyQuickWordBox" class="quick-word-box hidden">
+            <div class="form-grid-2">
+              <input type="text" id="lobbyQuickHint" class="text-input" placeholder="İpucu (örn. İl)" maxlength="30" />
+              <input type="text" id="lobbyQuickWord" class="text-input" placeholder="Kelime (örn. SİNOP)" maxlength="22" />
+            </div>
+            <button type="button" id="btnLobbyQuickWordSave" class="btn btn-emerald btn-sm">Odaya ve Havuza Ekle</button>
+          </div>
+
+          <div id="lobbyCategoryChips" class="cat-chip-grid"></div>
+
+          <div class="lobby-start-wrap">
+            <button type="button" id="btnHostStartMatch" class="btn btn-amber btn-block btn-lg">
+              Maçı Başlat
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- EKRAN 3: CANLI OYUN ARENASI -->
+      <section id="viewGame" class="view hidden">
+        <!-- Üst Skor & Tabela Kovası Alanı -->
+        <div class="arena-hud">
+          <!-- Tabela Kovası SVG -->
+          <div class="hud-card bucket-card" title="Tabela Kovası artmaz; harf alındıkça ve yanlış tahminlerde azalır. Maç sonu kazanan alır.">
+            <div class="bucket-graphic">
+              <svg viewBox="0 0 64 72" width="46" height="52" aria-hidden="true">
+                <defs>
+                  <clipPath id="bucketClip">
+                    <path d="M12 18 L52 18 L47 64 Q46.5 67 43 67 L21 67 Q17.5 67 17 64 Z"/>
+                  </clipPath>
+                </defs>
+                <!-- Kova Sapı -->
+                <path d="M16 18 C16 6, 48 6, 48 18" fill="none" stroke="#94a3b8" stroke-width="2.8" stroke-linecap="round"/>
+                <!-- Kova Arka -->
+                <path d="M12 18 L52 18 L47 64 Q46.5 67 43 67 L21 67 Q17.5 67 17 64 Z" fill="#0f172a"/>
+                <!-- Su Seviyesi (Dinamik Y) -->
+                <g clip-path="url(#bucketClip)">
+                  <rect id="bucketLiquidRect" x="8" y="18" width="48" height="52" fill="#f59e0b"/>
+                  <path id="bucketLiquidWave" d="M8 18 Q20 14 32 18 T56 18 L56 26 L8 26 Z" fill="#fbbf24" opacity="0.65"/>
+                </g>
+                <!-- Kova Çerçeve -->
+                <path d="M12 18 L52 18 L47 64 Q46.5 67 43 67 L21 67 Q17.5 67 17 64 Z" fill="none" stroke="#cbd5e1" stroke-width="2.4"/>
+                <line x1="9" y1="18" x2="55" y2="18" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="bucket-info">
+              <div class="hud-label">TABELA KOVASI</div>
+              <div class="hud-value bucket-value" id="hudTabelaValue">100</div>
+              <div class="hud-sub" id="hudTabelaSub">/ 100 • Azalır, artmaz</div>
+            </div>
+          </div>
+
+          <!-- Kelime Değeri -->
+          <div class="hud-card word-value-card">
+            <div class="hud-label">KELİME DEĞERİ</div>
+            <div class="hud-value emerald-text" id="hudWordPoints">16p</div>
+            <div class="hud-sub" id="hudWordProgress">8 / 8 kapalı × 2p</div>
+          </div>
+
+          <!-- Tur & Süre -->
+          <div class="hud-card round-card">
+            <div class="hud-label" id="hudRoundLabel">KELİME 1 / 10</div>
+            <div class="hud-value" id="hudTimerValue">30s</div>
+            <div class="timer-track"><div class="timer-fill" id="hudTimerBar"></div></div>
+          </div>
+        </div>
+
+        <!-- Oyuncu Skor Şeridi -->
+        <div class="scoreboard-strip" id="gameScoreStrip"></div>
+
+        <!-- Kelime Tahtası -->
+        <div class="card board-card">
+          <div class="board-top">
+            <div class="hint-badge">
+              <span class="hint-prefix">İPUCU</span>
+              <strong class="hint-text" id="boardHintText">İl</strong>
+            </div>
+            <div class="turn-pill" id="boardTurnPill">Sıra: Erhan</div>
+          </div>
+
+          <div class="tiles-wrap" id="boardTiles"></div>
+
+          <div class="board-meta-row">
+            <span id="boardTryHint">Harf al: -1p • Yanlış harf: -2p • Yanlış tahmin: -5p</span>
+            <button type="button" id="btnHostSkipTurn" class="btn-ghost-sm hidden">Sırayı Geç</button>
+          </div>
+        </div>
+
+        <!-- Tur Sonu Özeti (round_end fazında görünür) -->
+        <div id="roundEndBanner" class="card round-end-card hidden">
+          <div class="round-end-badge" id="roundEndBadge">DOĞRU TAHMİN!</div>
+          <h3 class="round-end-title" id="roundEndTitle">Erhan bildi (+12 puan)</h3>
+          <p class="round-end-sub" id="roundEndSub">Kelime: İSTANBUL</p>
+          <div class="round-end-actions">
+            <button type="button" id="btnNextRound" class="btn btn-amber btn-lg">Sonraki Kelime →</button>
+            <span class="muted-text hidden" id="waitHostNextText">Oda kurucusunun devam etmesi bekleniyor…</span>
+          </div>
+        </div>
+
+        <!-- Kontroller: 29 Harf Türk Alfabesi + Tahmin Et / Pas (playing fazında görünür) -->
+        <div id="gameControlsCard" class="card controls-card">
+          <div class="controls-status-bar">
+            <span id="controlsStatusMsg">Bir harf seçin veya tahmin edin</span>
+            <span class="guess-left-pill" id="guessQuotaPill">Tahmin hakkı: 2/2</span>
+          </div>
+
+          <div id="lastLetterWarn" class="last-letter-warn hidden">
+            Son 1 kapalı harf kaldı! Artık harf alamazsınız — <strong>Tahmin Et</strong> veya <strong>Pas</strong> kullanın.
+          </div>
+
+          <div class="alphabet-grid" id="alphabetGrid"></div>
+
+          <div class="action-bar">
+            <button type="button" id="btnOpenGuessModal" class="btn btn-amber btn-lg action-guess-btn">
+              Tahmin Et (<span id="btnGuessPointsLabel">16p</span>)
+            </button>
+            <button type="button" id="btnPassTurn" class="btn btn-secondary btn-lg">
+              Pas
+            </button>
+          </div>
+        </div>
+
+        <!-- Canlı Olay Günlüğü -->
+        <div class="card event-log-card">
+          <div class="eyebrow-tag">CANLI AKIŞ</div>
+          <ul id="gameEventsList" class="event-list"></ul>
+        </div>
+
+        <div class="game-footer-actions">
+          <button type="button" id="btnGameExitToHome" class="btn-ghost-sm">Oyundan Çık</button>
+        </div>
+      </section>
+
+      <!-- EKRAN 4: MAÇ SONU KÜRSÜ -->
+      <section id="viewFinished" class="view hidden">
+        <div class="card podium-card">
+          <div class="eyebrow-tag">MAÇ TAMAMLANDI</div>
+          <h2 class="podium-title" id="podiumWinnerTitle">Şampiyon: Erhan</h2>
+          <p class="podium-sub" id="podiumTabelaSub">Kovadaki 74 puanlık Tabela ödülü şampiyona eklendi!</p>
+          <div class="podium-actions">
+            <button type="button" id="btnPlayAgainLobby" class="btn btn-amber btn-lg">Yeni Maç (Lobi)</button>
+            <button type="button" id="btnFinishedHome" class="btn btn-secondary btn-lg">Ana Sayfa</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-heading">Final Puan Tablosu</h3>
+          <div id="finalStandingsList" class="standings-list"></div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-heading">Kelime Geçmişi</h3>
+          <div id="finalWordHistory" class="history-list"></div>
+        </div>
+      </section>
+
+      <!-- EKRAN 5: KELİME HAVUZU YÖNETİMİ -->
+      <section id="viewWords" class="view hidden">
+        <div class="card">
+          <div class="panel-head">
+            <div>
+              <h2 class="section-heading">Kelime Havuzu</h2>
+              <p class="muted-text" id="wordBankStatsText">310 başlangıç kelimesi + 0 özel kelime</p>
+            </div>
+            <button type="button" id="btnToggleBulkImport" class="btn btn-secondary btn-sm">Toplu Ekle / Yedek</button>
+          </div>
+
+          <!-- Tekil Kelime Ekleme Formu -->
+          <form id="formAddWord" class="add-word-form">
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="newWordHint" class="field-label">İpucu / Kategori</label>
+                <input type="text" id="newWordHint" class="text-input" placeholder="Örn: İl, Yemek, Hayvan..." maxlength="36" list="hintSuggestions" autocomplete="off" />
+                <datalist id="hintSuggestions"></datalist>
+              </div>
+              <div class="form-group">
+                <label for="newWordText" class="field-label">Kelime</label>
+                <input type="text" id="newWordText" class="text-input" placeholder="Örn: İSTANBUL" maxlength="22" autocomplete="off" />
+              </div>
+            </div>
+            <div id="addWordError" class="inline-error hidden"></div>
+            <button type="submit" class="btn btn-emerald btn-block">Yeni Kelimeyi Havuza Ekle</button>
+          </form>
+
+          <!-- Toplu Ekle / İçe-Dışa Aktar -->
+          <div id="bulkImportBox" class="bulk-box hidden">
+            <label for="bulkWordsText" class="field-label">Her satıra <code>İpucu / Kelime</code> yazın:</label>
+            <textarea id="bulkWordsText" class="textarea-input" rows="4" placeholder="İl / Tokat&#10;Yemek / Çiğköfte&#10;Hayvan / Vaşak"></textarea>
+            <div class="bulk-actions">
+              <button type="button" id="btnImportBulkWords" class="btn btn-amber btn-sm">Satırları Ekle</button>
+              <button type="button" id="btnExportCustomWords" class="btn btn-secondary btn-sm">Özel Kelimeleri Kopyala</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Arama ve Filtre -->
+        <div class="card">
+          <div class="word-filter-row">
+            <input type="search" id="wordSearchInput" class="text-input" placeholder="Kelime veya ipucu ara..." />
+            <select id="wordCategoryFilter" class="select-input">
+              <option value="ALL">Tüm İpuçları</option>
+              <option value="CUSTOM">Sadece Eklediklerim</option>
+            </select>
+          </div>
+          <div id="wordBankList" class="word-bank-list"></div>
+        </div>
+      </section>
+
+      <!-- EKRAN 6: KURALLAR & MANTIK REHBERİ -->
+      <section id="viewRules" class="view hidden">
+        <div class="card rules-guide-card">
+          <h2 class="section-heading">Oyun Kuralları &amp; Puanlama Mantığı</h2>
+          <div class="rule-item">
+            <div class="rule-num">1</div>
+            <div>
+              <strong>Başlangıç Değerleri:</strong> Her oyuncu <strong>100 Genel Puan</strong> ile başlar. Ortadaki <strong>Tabela Kovası</strong> da <strong>100 puan</strong> ile dolu başlar ve <strong>asla artmaz</strong>.
+            </div>
+          </div>
+          <div class="rule-item">
+            <div class="rule-num">2</div>
+            <div>
+              <strong>Kelime Başlangıç Puanı (Kapalı Harf × 2):</strong> Örneğin 8 harfli <em>İSTANBUL</em> kelimesi <strong>16 puan</strong> değerindedir. Her harf açıldığında kalan ödül <em>kalan kapalı harf × 2</em> olur.
+            </div>
+          </div>
+          <div class="rule-item">
+            <div class="rule-num">3</div>
+            <div>
+              <strong>Alfabeden Harf Alma:</strong>
+              <ul>
+                <li><strong>Harf kelimede varsa:</strong> Eşleşen tüm kutular açılır. Oyuncudan ve Tabela'dan <strong>1 puan</strong> düşer. <strong>Sıra sizde kalır!</strong></li>
+                <li><strong>Harf kelimede yoksa:</strong> Kutu açılmaz. Oyuncudan ve Tabela'dan <strong>2 puan</strong> düşer. Sıra rakibe geçer.</li>
+                <li><strong>Son 1 harf kuralı:</strong> Son 1 kapalı harf kaldığında harf alınamaz; sadece <strong>Tahmin Et</strong> veya <strong>Pas</strong> kullanılabilir.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="rule-item">
+            <div class="rule-num">4</div>
+            <div>
+              <strong>Tahmin Et Butonu:</strong>
+              <ul>
+                <li><strong>Tahmin tutarsa:</strong> Kelimenin o anki kalan puanı (<em>kapalı harf × 2</em>) oyuncunun <strong>Genel Puanına</strong> eklenir.</li>
+                <li><strong>Tahmin tutmazsa:</strong> Oyuncudan ve Tabela'dan <strong>5 ceza puanı</strong> düşer, sıra geçer (kelime başına en fazla 2 yanlış tahmin hakkı).</li>
+              </ul>
+            </div>
+          </div>
+          <div class="rule-item">
+            <div class="rule-num">5</div>
+            <div>
+              <strong>Tabela Kovası &amp; Maç Sonu:</strong> Kova oyun boyunca su dökülür gibi azalır (0'ın altına düşmez). Tüm kelimeler bitince Genel Puan lideri kovada kalan <strong>Tabela puanını</strong> alır! Puanlar eşitse <strong>Altın Kelime</strong> uzatması oynanır.
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- TAHMİN ET MODALI -->
+  <div id="guessModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guessModalTitle">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h3 id="guessModalTitle" class="section-heading">Kelimeyi Tahmin Et</h3>
+        <button type="button" id="btnCloseGuessModal" class="btn-ghost-sm">İptal</button>
+      </div>
+      <p class="muted-text" id="guessModalSub">Doğru bilirseniz +16 puan kazanırsınız. Yanlış tahminde -5 puan ceza kesilir.</p>
+      <form id="formSubmitGuess">
+        <input type="text" id="inputWordGuess" class="text-input guess-input" placeholder="Tahmininizi yazın..." autocomplete="off" autocapitalize="characters" maxlength="24" />
+        <div id="guessModalError" class="inline-error hidden"></div>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-amber btn-block btn-lg">Tahmini Gönder</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="words.js"></script>
+  <script src="engine.js"></script>
+  <script src="qr.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

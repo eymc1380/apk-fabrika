@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Kova Gövdesi -->
+    <path
+        android:fillColor="#172742"
+        android:strokeColor="#cbd5e1"
+        android:strokeWidth="3.2"
+        android:pathData="M28,36 L80,36 L72,82 Q71,86 66,86 L42,86 Q37,86 36,82 Z" />
+    <!-- Altın Sıvı -->
+    <path
+        android:fillColor="#f59e0b"
+        android:pathData="M32.5,56 L75.5,56 L71.2,81.5 Q70.4,84.5 66,84.5 L42,84.5 Q37.6,84.5 36.8,81.5 Z" />
+    <!-- Kova Ağız Şeridi -->
+    <path
+        android:fillColor="#f8fafc"
+        android:pathData="M24,33 L84,33 Q86,33 86,36 Q86,39 84,39 L24,39 Q22,39 22,36 Q22,33 24,33 Z" />
+    <!-- Kova Sapı -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#94a3b8"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M35,34 C35,19 73,19 73,34" />
+    <!-- Ortada K Harf Kutusu -->
+    <path
+        android:fillColor="#08111f"
+        android:strokeColor="#10b981"
+        android:strokeWidth="2.4"
+        android:pathData="M44,44 L64,44 Q67,44 67,47 L67,67 Q67,70 64,70 L44,70 Q41,70 41,67 L41,47 Q41,44 44,44 Z" />
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M48.5,49 L52.2,49 L52.2,56 L58.2,49 L62.4,49 L55.5,56.8 L62.8,65 L58.2,65 L52.2,58.1 L52.2,65 L48.5,65 Z" />
+</vector>

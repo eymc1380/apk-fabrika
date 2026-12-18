@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.kelimekovasi",
+  "appName": "Kelime Kovası",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
