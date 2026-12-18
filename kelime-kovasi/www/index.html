@@ -113,14 +113,10 @@
             </div>
           </div>
 
-          <div class="form-grid-3">
+          <div class="form-grid-2">
             <div class="form-group">
               <label for="ruleStartScore" class="field-label">Başlangıç Puanı</label>
               <input type="number" id="ruleStartScore" class="text-input" value="100" min="0" max="1000" />
-            </div>
-            <div class="form-group">
-              <label for="ruleStartTabela" class="field-label">Tabela Kovası</label>
-              <input type="number" id="ruleStartTabela" class="text-input" value="100" min="10" max="1000" />
             </div>
             <div class="form-group">
               <label for="ruleTurnSec" class="field-label">Sıra Süresi</label>
@@ -201,10 +197,6 @@
               <label for="localStartScore" class="field-label">Başlangıç</label>
               <input type="number" id="localStartScore" class="text-input" value="100" min="0" max="500" />
             </div>
-            <div class="form-group">
-              <label for="localStartTabela" class="field-label">Tabela Kova</label>
-              <input type="number" id="localStartTabela" class="text-input" value="100" min="10" max="500" />
-            </div>
           </div>
 
           <button type="button" id="btnStartLocalGame" class="btn btn-emerald btn-block btn-lg">
@@ -282,7 +274,7 @@
         <!-- Üst Skor & Tabela Kovası Alanı -->
         <div class="arena-hud">
           <!-- Tabela Kovası SVG -->
-          <div class="hud-card bucket-card" title="Tabela Kovası artmaz; harf alındıkça ve yanlış tahminlerde azalır. Maç sonu kazanan alır.">
+          <div class="hud-card bucket-card" title="Tabela: kelimenin değeri + oyuncuların ödediği harf/hata puanları. Kelimeyi doğru bilen hepsini alır.">
             <div class="bucket-graphic">
               <svg viewBox="0 0 64 72" width="46" height="52" aria-hidden="true">
                 <defs>
@@ -307,14 +299,14 @@
             <div class="bucket-info">
               <div class="hud-label">TABELA KOVASI</div>
               <div class="hud-value bucket-value" id="hudTabelaValue">100</div>
-              <div class="hud-sub" id="hudTabelaSub">/ 100 • Azalır, artmaz</div>
+              <div class="hud-sub" id="hudTabelaSub">Doğru bilen alır</div>
             </div>
           </div>
 
           <!-- Kelime Değeri -->
           <div class="hud-card word-value-card">
-            <div class="hud-label">KELİME DEĞERİ</div>
-            <div class="hud-value emerald-text" id="hudWordPoints">16p</div>
+            <div class="hud-label">KAPALI HARF</div>
+            <div class="hud-value emerald-text" id="hudWordPoints">8</div>
             <div class="hud-sub" id="hudWordProgress">8 / 8 kapalı × 2p</div>
           </div>
 
@@ -397,7 +389,7 @@
         <div class="card podium-card">
           <div class="eyebrow-tag">MAÇ TAMAMLANDI</div>
           <h2 class="podium-title" id="podiumWinnerTitle">Şampiyon: Erhan</h2>
-          <p class="podium-sub" id="podiumTabelaSub">Kovadaki 74 puanlık Tabela ödülü şampiyona eklendi!</p>
+          <p class="podium-sub" id="podiumTabelaSub">Maç sonu</p>
           <div class="podium-actions">
             <button type="button" id="btnPlayAgainLobby" class="btn btn-amber btn-lg">Yeni Maç (Lobi)</button>
             <button type="button" id="btnFinishedHome" class="btn btn-secondary btn-lg">Ana Sayfa</button>
@@ -474,40 +466,40 @@
           <div class="rule-item">
             <div class="rule-num">1</div>
             <div>
-              <strong>Başlangıç Değerleri:</strong> Her oyuncu <strong>100 Genel Puan</strong> ile başlar. Ortadaki <strong>Tabela Kovası</strong> da <strong>100 puan</strong> ile dolu başlar ve <strong>asla artmaz</strong>.
+              <strong>Başlangıç:</strong> Her oyuncu <strong>100 Genel Puan</strong> ile başlar. Her kelimede ortada bir <strong>Tabela</strong> vardır ve <strong>kapalı harf × 2</strong> puanla başlar (8 harfli <em>İSTANBUL</em> = 16 puan).
             </div>
           </div>
           <div class="rule-item">
             <div class="rule-num">2</div>
             <div>
-              <strong>Kelime Başlangıç Puanı (Kapalı Harf × 2):</strong> Örneğin 8 harfli <em>İSTANBUL</em> kelimesi <strong>16 puan</strong> değerindedir. Her harf açıldığında kalan ödül <em>kalan kapalı harf × 2</em> olur.
+              <strong>Hata ve harf bedeli Tabela'ya akar:</strong>
+              <ul>
+                <li><strong>Harf kelimede varsa:</strong> Kutular açılır. Oyuncudan <strong>1 puan</strong> düşer, Tabela'ya eklenir. <strong>Sıra sizde kalır!</strong></li>
+                <li><strong>Harf kelimede yoksa:</strong> Oyuncudan <strong>2 puan</strong> düşer, Tabela'ya eklenir. Sıra geçer.</li>
+                <li><strong>Son 1 harf kuralı:</strong> Son 1 kapalı harf kaldığında harf alınamaz; sadece <strong>Tahmin Et</strong> veya <strong>Pas</strong> kullanılabilir.</li>
+              </ul>
             </div>
           </div>
           <div class="rule-item">
             <div class="rule-num">3</div>
             <div>
-              <strong>Alfabeden Harf Alma:</strong>
+              <strong>Tahmin Et Butonu:</strong>
               <ul>
-                <li><strong>Harf kelimede varsa:</strong> Eşleşen tüm kutular açılır. Oyuncudan ve Tabela'dan <strong>1 puan</strong> düşer. <strong>Sıra sizde kalır!</strong></li>
-                <li><strong>Harf kelimede yoksa:</strong> Kutu açılmaz. Oyuncudan ve Tabela'dan <strong>2 puan</strong> düşer. Sıra rakibe geçer.</li>
-                <li><strong>Son 1 harf kuralı:</strong> Son 1 kapalı harf kaldığında harf alınamaz; sadece <strong>Tahmin Et</strong> veya <strong>Pas</strong> kullanılabilir.</li>
+                <li><strong>Tahmin tutarsa:</strong> Tabela'da biriken <strong>tüm puan</strong> o oyuncuya geçer. Böylece hata yapan, hatalarını doğru tahminle geri alabilir.</li>
+                <li><strong>Tahmin tutmazsa:</strong> Oyuncudan <strong>5 puan</strong> düşer, Tabela'ya eklenir, sıra geçer (kelime başına en fazla 2 yanlış tahmin hakkı).</li>
               </ul>
             </div>
           </div>
           <div class="rule-item">
             <div class="rule-num">4</div>
             <div>
-              <strong>Tahmin Et Butonu:</strong>
-              <ul>
-                <li><strong>Tahmin tutarsa:</strong> Kelimenin o anki kalan puanı (<em>kapalı harf × 2</em>) oyuncunun <strong>Genel Puanına</strong> eklenir.</li>
-                <li><strong>Tahmin tutmazsa:</strong> Oyuncudan ve Tabela'dan <strong>5 ceza puanı</strong> düşer, sıra geçer (kelime başına en fazla 2 yanlış tahmin hakkı).</li>
-              </ul>
+              <strong>Kimse bilemezse</strong> (herkes pas geçerse ya da tahmin hakları biterse): Tabela <strong>bir sonraki kelimeye devreder</strong>. Puanlar hiçbir zaman 0'ın altına düşmez.
             </div>
           </div>
           <div class="rule-item">
             <div class="rule-num">5</div>
             <div>
-              <strong>Tabela Kovası &amp; Maç Sonu:</strong> Kova oyun boyunca su dökülür gibi azalır (0'ın altına düşmez). Tüm kelimeler bitince Genel Puan lideri kovada kalan <strong>Tabela puanını</strong> alır! Puanlar eşitse <strong>Altın Kelime</strong> uzatması oynanır.
+              <strong>Maç sonu:</strong> En yüksek Genel Puanlı oyuncu kazanır. Puanlar eşitse <strong>Altın Kelime</strong> uzatması oynanır (en fazla 2). Son kelimede kimse bilemezse devreden Tabela lidere gider.
             </div>
           </div>
         </div>

@@ -26,90 +26,82 @@ function testTurkishNormalization() {
 function testAdanaScoringAndBucketMath() {
   const room = E.createGameRoom({
     starterWords: [{ hint: 'İl', word: 'ADANA' }, { hint: 'İl', word: 'İSTANBUL' }],
-    rules: { wordCount: 2, startingScore: 100, startingTabela: 100, letterValue: 2, correctLetterCost: 1, wrongLetterPenalty: 2, wrongGuessPenalty: 5 },
+    rules: { wordCount: 2, startingScore: 100, letterValue: 2, correctLetterCost: 1, wrongLetterPenalty: 2, wrongGuessPenalty: 5 },
     rng: () => 0.99 // preserves order
   });
   room.addOrReconnectPlayer({ id: 'p1', name: 'Ali', isHost: true });
   room.addOrReconnectPlayer({ id: 'p2', name: 'Veli' });
 
-  // Note: shuffleArray with rng() => 0.99 puts first element at the end or stays in order:
-  // Wait: i=1, j=floor(0.99*2)=1 -> keeps [ADANA, İSTANBUL]!
-  const st0 = room.startMatch();
-  assert(st0.ok);
+  assert(room.startMatch().ok);
   let pub = room.getPublicState('p1');
   assert.strictEqual(pub.round.hint, 'İl');
-  assert.strictEqual(pub.round.startingPoints, 10);
   assert.strictEqual(pub.round.currentTurnPlayerId, 'p1');
-  assert.strictEqual(pub.tabela, 100);
+  // Tabela başlangıcı = kapalı harf x 2 = 5 x 2 = 10
+  assert.strictEqual(pub.tabela, 10);
+  assert.strictEqual(pub.players[0].score, 100);
 
-  // p1 picks 'A' -> opens 3 boxes in ADANA, costs 1 from p1 and 1 from tabela, turn stays on p1!
+  // p1 'A' -> doğru: oyuncudan -1, Tabela'ya +1, sıra p1'de kalır
   const r1 = room.pickLetter('p1', 'a');
   assert(r1.ok && r1.hit && r1.openedCount === 3);
   pub = room.getPublicState('p1');
   assert.strictEqual(pub.players[0].score, 99);
-  assert.strictEqual(pub.tabela, 99);
-  assert.strictEqual(pub.round.currentPoints, 4);
+  assert.strictEqual(pub.tabela, 11);
   assert.strictEqual(pub.round.currentTurnPlayerId, 'p1');
+  assert(!room.pickLetter('p1', 'A').ok);
 
-  // Duplicate letter rejected
-  const dup = room.pickLetter('p1', 'A');
-  assert(!dup.ok);
-
-  // p1 guesses 'adana' -> wins +4 -> 103! Tabela stays 99 (artmaz!)
+  // Doğru tahmin: Tabela'nın tamamı (11) p1'e geçer, Tabela sıfırlanır
   const g1 = room.guessWord('p1', 'adana');
-  assert(g1.ok && g1.correct && g1.pointsWon === 4);
+  assert(g1.ok && g1.correct && g1.pointsWon === 11);
   pub = room.getPublicState('p1');
-  assert.strictEqual(pub.players[0].score, 103);
-  assert.strictEqual(pub.tabela, 99);
+  assert.strictEqual(pub.players[0].score, 110);
+  assert.strictEqual(pub.tabela, 0);
   assert.strictEqual(pub.phase, 'round_end');
   assert.strictEqual(pub.round.revealedWord, 'ADANA');
 
-  // Next round -> İSTANBUL (16 pts), starter rotates to p2!
+  // İSTANBUL: 8 harf x 2 = 16
   room.proceedFromRoundEnd();
   pub = room.getPublicState('p2');
   assert.strictEqual(pub.phase, 'playing');
-  assert.strictEqual(pub.round.startingPoints, 16);
+  assert.strictEqual(pub.tabela, 16);
   assert.strictEqual(pub.round.currentTurnPlayerId, 'p2');
-
-  // Secret word must NOT leak during 'playing'
   assert.strictEqual(pub.round.revealedWord, null);
 
-  // p2 picks wrong letter 'Q' (invalid) vs 'Z' (valid Turkish letter not in İSTANBUL)
+  // p2 yanlış harf: -2 oyuncudan, +2 Tabela, sıra geçer
   assert(!room.pickLetter('p2', 'Q').ok);
   const missL = room.pickLetter('p2', 'Z');
   assert(missL.ok && !missL.hit);
   pub = room.getPublicState('p1');
-  assert.strictEqual(pub.players[1].score, 98); // 100 - 2
-  assert.strictEqual(pub.tabela, 97); // 99 - 2
-  assert.strictEqual(pub.round.currentTurnPlayerId, 'p1'); // turn passed to p1!
+  assert.strictEqual(pub.players[1].score, 98);
+  assert.strictEqual(pub.tabela, 18);
+  assert.strictEqual(pub.round.currentTurnPlayerId, 'p1');
 
-  // p1 makes wrong guess -> -5 from p1, -5 from tabela, turn passes to p2
+  // p1 yanlış tahmin: -5 oyuncudan, +5 Tabela, sıra p2'ye geçer
   const missG = room.guessWord('p1', 'ankara');
   assert(missG.ok && !missG.correct);
   pub = room.getPublicState('p2');
-  assert.strictEqual(pub.players[0].score, 98); // 103 - 5
-  assert.strictEqual(pub.tabela, 92); // 97 - 5
+  assert.strictEqual(pub.players[0].score, 105);
+  assert.strictEqual(pub.tabela, 23);
   assert.strictEqual(pub.round.currentTurnPlayerId, 'p2');
 
-  // p2 guesses 'istanbul' -> wins +16 -> 98 + 16 = 114!
+  // p2 doğru bilir: hatalar dahil Tabela'nın tamamını (23) alır -> kötü oynayan hatasını geri alabilir
   const winG = room.guessWord('p2', 'istanbul');
-  assert(winG.ok && winG.correct && winG.pointsWon === 16);
+  assert(winG.ok && winG.correct && winG.pointsWon === 23);
   room.proceedFromRoundEnd();
   pub = room.getPublicState('p2');
   assert.strictEqual(pub.phase, 'finished');
-  // p2 was winning 114 vs 98, gets remaining tabela 92 -> 206!
-  assert.strictEqual(pub.tabelaAwarded, 92);
-  assert.strictEqual(pub.players[1].score, 206);
-  assert.strictEqual(pub.players[1].tabelaBonus, 92);
+  assert.strictEqual(pub.players[1].score, 121);
+  assert.strictEqual(pub.players[0].score, 105);
   assert.strictEqual(pub.tabela, 0);
-  console.log('✓ ADANA/İSTANBUL scoring, bucket drain & winner payout verified');
+  assert.strictEqual(pub.tabelaAwarded, 0);
+  assert.deepStrictEqual(pub.winners, ['p2']);
+  console.log('✓ ADANA/İSTANBUL: Tabela = kapalı x 2, cezalar Tabela\'ya akar, doğru tahmin Tabela\'yı alır');
 }
 
 function testEdgeCases() {
   // 1) Last 1 letter lock & all-exhausted auto-end
   const room = E.createGameRoom({
     starterWords: [{ hint: 'Test', word: 'ABCA' }],
-    rules: { wordCount: 1, startingScore: 10, startingTabela: 6, maxWrongGuessesPerWord: 2, wrongGuessPenalty: 5 },
+    rules: { wordCount: 1, startingScore: 10, maxWrongGuessesPerWord: 2, wrongGuessPenalty: 5 },
     rng: () => 0.99
   });
   room.addOrReconnectPlayer({ id: 'p1', name: 'A', isHost: true });
@@ -131,8 +123,10 @@ function testEdgeCases() {
   pub = room.getPublicState('p1');
   assert.strictEqual(pub.phase, 'round_end');
   assert.strictEqual(pub.round.outcome, 'exhausted');
-  assert.strictEqual(pub.tabela, 0, 'Tabela must never go negative');
   assert(pub.players.every((p) => p.score >= 0), 'Player scores must not go below 0');
+  // Puan korunumu: oyuncu puanları + Tabela = 2x10 + 8 (kapalı 4 harf x 2) = 28
+  assert.strictEqual(pub.players.reduce((t, p) => t + p.score, 0) + pub.tabela, 28);
+  assert.strictEqual(pub.tabela, 28, 'Kimse bilemediyse Tabela devreder / maç sonunda lidere gider');
 
   // 2) All pass & Tie-breaker
   const room2 = E.createGameRoom({
@@ -140,7 +134,7 @@ function testEdgeCases() {
       { hint: 'İl', word: 'VAN' },
       { hint: 'İl', word: 'KARS' }
     ],
-    rules: { wordCount: 1, startingScore: 100, startingTabela: 40 },
+    rules: { wordCount: 1, startingScore: 100 },
     rng: () => 0.99
   });
   room2.addOrReconnectPlayer({ id: 'p1', name: 'P1', isHost: true });
@@ -156,6 +150,8 @@ function testEdgeCases() {
   p2State = room2.getPublicState('p1');
   assert.strictEqual(p2State.phase, 'playing');
   assert.strictEqual(p2State.isTieBreaker, true);
+  // Kimse bilemediği için VAN'ın Tabelası (6) Altın Kelime'ye devretti: 6 + KARS (8) = 14
+  assert.strictEqual(p2State.tabela, 14);
 
   // 3) Custom word validation & duplicate check
   assert(!room2.addWordToPool('İl', 'VAN').ok, 'Duplicate word rejected');

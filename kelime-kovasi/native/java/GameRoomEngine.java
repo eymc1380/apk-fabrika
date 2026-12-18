@@ -36,7 +36,6 @@ public class GameRoomEngine {
 
     public static class Rules {
         public int startingScore = 100;
-        public int startingTabela = 100;
         public int letterValue = 2;
         public int correctLetterCost = 1;
         public int wrongLetterPenalty = 2;
@@ -144,8 +143,8 @@ public class GameRoomEngine {
         this.roomName = cleanName.isEmpty() ? "Kelime Kovası Odası" : cleanName;
         this.hostId = (hostId == null || hostId.isEmpty()) ? "host_1" : hostId;
         this.rules = parseRules(rulesJson);
-        this.tabela = this.rules.startingTabela;
-        this.initialTabela = this.rules.startingTabela;
+        this.tabela = 0;
+        this.initialTabela = 0;
         this.totalRounds = this.rules.wordCount;
         loadWordBank(wordsArr);
     }
@@ -217,7 +216,6 @@ public class GameRoomEngine {
         Rules r = new Rules();
         if (o == null) return r;
         r.startingScore = clamp(o.optInt("startingScore", 100), 0, 1000);
-        r.startingTabela = clamp(o.optInt("startingTabela", 100), 10, 1000);
         r.letterValue = clamp(o.optInt("letterValue", 2), 1, 20);
         r.correctLetterCost = clamp(o.optInt("correctLetterCost", 1), 0, 10);
         r.wrongLetterPenalty = clamp(o.optInt("wrongLetterPenalty", 2), 0, 20);
@@ -272,9 +270,14 @@ public class GameRoomEngine {
         p.score = (!rules.allowNegativeScore && next < 0) ? 0 : next;
     }
 
-    private void deductTabela(int amount) {
-        int loss = Math.max(0, amount);
-        tabela = Math.max(0, tabela - loss);
+    // Oyuncudan Tabela'ya puan aktarır (puan 0'ın altına düşemez; sadece gerçekten düşen miktar Tabela'ya geçer).
+    private int payToTabela(Player p, int amount) {
+        int due = Math.max(0, amount);
+        int paid = rules.allowNegativeScore ? due : Math.min(due, Math.max(0, p.score));
+        p.score -= paid;
+        tabela += paid;
+        if (roundState != null) roundState.currentPoints = tabela;
+        return paid;
     }
 
     private Player findPlayer(String playerId) {
@@ -471,8 +474,8 @@ public class GameRoomEngine {
             deck.clear();
             deck.addAll(pool);
 
-            tabela = rules.startingTabela;
-            initialTabela = rules.startingTabela;
+            tabela = 0;
+            initialTabela = 0;
             roundNumber = 0;
             totalRounds = Math.min(rules.wordCount, deck.size());
             isTieBreaker = false;
@@ -525,8 +528,11 @@ public class GameRoomEngine {
             rs.revealed = revealed;
             rs.totalLetters = unrevealed;
             rs.unrevealedCount = unrevealed;
-            rs.startingPoints = unrevealed * rules.letterValue;
-            rs.currentPoints = rs.startingPoints;
+            // Tabela: devreden puan + kelime başlangıç değeri (kapalı harf × letterValue)
+            tabela += unrevealed * rules.letterValue;
+            initialTabela = tabela;
+            rs.startingPoints = tabela;
+            rs.currentPoints = tabela;
             rs.currentTurnPlayerId = starter.id;
             rs.turnStartedAt = System.currentTimeMillis();
             rs.turnDeadlineAt = rules.turnSeconds > 0 ? rs.turnStartedAt + rules.turnSeconds * 1000L : 0L;
@@ -535,7 +541,7 @@ public class GameRoomEngine {
             phase = "playing";
 
             String label = isTieBreaker ? "ALTIN KELİME (Uzatma)" : (roundNumber + ". Kelime");
-            touch(label + " başladı! İpucu: " + nextEntry.hint + " (" + unrevealed + " harf, " + rs.startingPoints + " puan). Sıra: " + starter.name, "round_start");
+            touch(label + " başladı! İpucu: " + nextEntry.hint + " (" + unrevealed + " harf, Tabela: " + rs.startingPoints + " puan). Sıra: " + starter.name, "round_start");
             res.put("ok", true);
         } catch (Exception ignored) { }
         return res;
@@ -659,13 +665,11 @@ public class GameRoomEngine {
 
             if (hit) {
                 player.lettersHit += 1;
-                applyScoreDelta(player, -rules.correctLetterCost);
-                deductTabela(rules.correctLetterCost);
+                payToTabela(player, rules.correctLetterCost);
 
                 int unrev = 0;
                 for (boolean r : rs.revealed) if (!r) unrev++;
                 rs.unrevealedCount = unrev;
-                rs.currentPoints = unrev * rules.letterValue;
 
                 if (unrev == 0) {
                     endRound("all_revealed", null, 0, player.name + " \"" + letter + "\" harfini açtı ve tüm harfler tamamlandı! Puan verilmedi. Cevap: " + currentWord.word);
@@ -680,7 +684,7 @@ public class GameRoomEngine {
                 rs.turnDeadlineAt = rules.turnSeconds > 0 ? rs.turnStartedAt + rules.turnSeconds * 1000L : 0L;
 
                 if (!checkAllExhaustedWhenLastLetter()) {
-                    touch(player.name + " \"" + letter + "\" harfini buldu (" + opened + " kutu açıldı). Kalan değer: " + rs.currentPoints + "p. Sıra devam ediyor!", "letter_hit");
+                    touch(player.name + " \"" + letter + "\" harfini buldu (" + opened + " kutu açıldı). Tabela: " + tabela + "p. Sıra devam ediyor!", "letter_hit");
                 }
                 res.put("ok", true);
                 res.put("hit", true);
@@ -688,8 +692,7 @@ public class GameRoomEngine {
                 res.put("roundEnded", "round_end".equals(phase));
             } else {
                 player.lettersMissed += 1;
-                applyScoreDelta(player, -rules.wrongLetterPenalty);
-                deductTabela(rules.wrongLetterPenalty);
+                payToTabela(player, rules.wrongLetterPenalty);
                 Player nextP = advanceTurn();
                 touch(player.name + " \"" + letter + "\" dedi — kelimede yok! (-" + rules.wrongLetterPenalty + "p). Sıra: " + (nextP != null ? nextP.name : "-"), "letter_miss");
                 res.put("ok", true);
@@ -737,18 +740,18 @@ public class GameRoomEngine {
 
             rs.consecutivePasses = 0;
             if (guess.equals(currentWord.word)) {
-                int won = rs.unrevealedCount * rules.letterValue;
-                applyScoreDelta(player, won);
+                int won = tabela; // Tabela'daki tüm birikim son doğru tahmini yapana gider
+                player.score += won;
+                tabela = 0;
                 player.wordsSolved += 1;
-                endRound("solved", player, won, "TEBRİKLER! " + player.name + " \"" + currentWord.word + "\" kelimesini bildi ve +" + won + " puan kazandı!");
+                endRound("solved", player, won, "TEBRİKLER! " + player.name + " \"" + currentWord.word + "\" kelimesini bildi ve Tabela'daki +" + won + " puanı aldı!");
                 res.put("ok", true);
                 res.put("correct", true);
                 res.put("pointsWon", won);
             } else {
                 player.wrongGuesses += 1;
                 rs.wrongGuessesThisWord.put(playerId, used + 1);
-                applyScoreDelta(player, -rules.wrongGuessPenalty);
-                deductTabela(rules.wrongGuessPenalty);
+                payToTabela(player, rules.wrongGuessPenalty);
                 if (!checkAllExhaustedWhenLastLetter()) {
                     Player nextP = advanceTurn();
                     touch(player.name + " \"" + guess + "\" tahmin etti — YANLIŞ (-" + rules.wrongGuessPenalty + "p)! Sıra: " + (nextP != null ? nextP.name : "-"), "guess_miss");
@@ -828,7 +831,7 @@ public class GameRoomEngine {
                 tabela = 0;
                 winners.add(champ.id);
                 phase = "finished";
-                touch("MAÇ BİTTİ! Şampiyon " + champ.name + " kovadaki " + remainingTabela + " puanlık Tabela ödülünü aldı!", "match_end");
+                touch("MAÇ BİTTİ! Şampiyon " + champ.name + (remainingTabela > 0 ? " (Tabela'da kalan " + remainingTabela + " puanı da aldı)" : "") + "!", "match_end");
             } else {
                 int each = remainingTabela / leaders.size();
                 int rem = remainingTabela % leaders.size();
@@ -842,7 +845,7 @@ public class GameRoomEngine {
                 tabelaAwarded = remainingTabela;
                 tabela = 0;
                 phase = "finished";
-                touch("MAÇ BERABERE BİTTİ! Tabela (" + remainingTabela + "p) liderler arasında paylaşıldı.", "match_end");
+                touch("MAÇ BERABERE BİTTİ!" + (remainingTabela > 0 ? " Tabela'da kalan " + remainingTabela + "p liderler arasında paylaşıldı." : ""), "match_end");
             }
             res.put("ok", true);
             res.put("finished", true);
@@ -898,8 +901,8 @@ public class GameRoomEngine {
             isTieBreaker = false;
             tieBreakerCount = 0;
             eligibleTurnPlayerIds = null;
-            tabela = rules.startingTabela;
-            initialTabela = rules.startingTabela;
+            tabela = 0;
+            initialTabela = 0;
             for (Player p : players) {
                 p.score = rules.startingScore;
                 p.wordsSolved = 0;
@@ -929,7 +932,6 @@ public class GameRoomEngine {
 
             JSONObject ro = new JSONObject();
             ro.put("startingScore", rules.startingScore);
-            ro.put("startingTabela", rules.startingTabela);
             ro.put("letterValue", rules.letterValue);
             ro.put("correctLetterCost", rules.correctLetterCost);
             ro.put("wrongLetterPenalty", rules.wrongLetterPenalty);

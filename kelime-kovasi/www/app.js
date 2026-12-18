@@ -340,7 +340,6 @@
 
     const rules = E.normalizeRules({
       startingScore: $('ruleStartScore').value,
-      startingTabela: $('ruleStartTabela').value,
       wordCount: $('ruleWordCount').value,
       turnSeconds: $('ruleTurnSec').value,
       letterValue: 2,
@@ -485,7 +484,6 @@
     const name = syncPlayerNameInput();
     const rules = E.normalizeRules({
       startingScore: $('localStartScore').value,
-      startingTabela: $('localStartTabela').value,
       wordCount: $('localWordCount').value,
       turnSeconds: 30,
       letterValue: 2,
@@ -610,9 +608,8 @@
     const r = st.rules;
     $('lobbyRulesPills').innerHTML = [
       'Başlangıç: ' + r.startingScore + 'p',
-      'Kova: ' + r.startingTabela + 'p (artmaz)',
+      'Tabela: Kapalı × ' + r.letterValue + ' + cezalar',
       r.wordCount + ' Kelime',
-      'Harf: Kapalı × ' + r.letterValue,
       'Doğru Harf: -' + r.correctLetterCost + 'p',
       'Yanlış Harf: -' + r.wrongLetterPenalty + 'p',
       'Yanlış Tahmin: -' + r.wrongGuessPenalty + 'p',
@@ -676,17 +673,18 @@
     const currentTurnPlayer = st.players.find((p) => p.id === r.currentTurnPlayerId);
 
     // Bucket Liquid Level
-    const initTab = Math.max(1, st.initialTabela || 100);
-    const ratio = Math.max(0, Math.min(1, st.tabela / initTab));
+    // Tabela artık artabilir: başlangıç değeri yarım dolu, iki katına çıkınca tam dolu
+    const initTab = Math.max(1, st.initialTabela || 1);
+    const ratio = Math.max(0, Math.min(1, st.tabela / (initTab * 2)));
     const offsetY = ((1 - ratio) * 49).toFixed(2);
     $('bucketLiquidRect').setAttribute('transform', 'translate(0,' + offsetY + ')');
     $('bucketLiquidWave').setAttribute('transform', 'translate(0,' + offsetY + ')');
     $('hudTabelaValue').textContent = String(st.tabela);
-    $('hudTabelaSub').textContent = '/ ' + st.initialTabela + ' • Azalır, artmaz';
+    $('hudTabelaSub').textContent = 'Başlangıç ' + st.initialTabela + ' • Doğru bilen alır';
 
     // Word Value
-    $('hudWordPoints').textContent = r.currentPoints + 'p';
-    $('hudWordProgress').textContent = r.unrevealedCount + ' / ' + r.totalLetters + ' kapalı × ' + st.rules.letterValue + 'p';
+    $('hudWordPoints').textContent = String(r.unrevealedCount);
+    $('hudWordProgress').textContent = '/ ' + r.totalLetters + ' harf • başlangıç ' + (r.totalLetters * st.rules.letterValue) + 'p';
 
     // Round Label
     $('hudRoundLabel').textContent = st.isTieBreaker
@@ -837,8 +835,8 @@
       ? ('Beraberlik! Kazananlar: ' + winnerNames.join(' & '))
       : ('Şampiyon: ' + (winnerNames[0] || '-'));
     $('podiumTabelaSub').textContent = st.tabelaAwarded > 0
-      ? ('Tabela Kovasındaki ' + st.tabelaAwarded + ' puan kazanan hanesine eklendi!')
-      : 'Tabela Kovası tamamen boşaldığı için ekstra ödül kalmadı.';
+      ? ('Son kelimede devreden ' + st.tabelaAwarded + ' puanlık Tabela lidere eklendi!')
+      : 'Tabela\'daki tüm puanlar kelimeleri bilenlere dağıtıldı.';
 
     $('btnPlayAgainLobby').classList.toggle('hidden', !(isHost || mode === 'local_bot' || mode === 'local_pass'));
 
@@ -936,7 +934,7 @@
     if (!roomState || !roomState.round) return;
     const r = roomState.round;
     const pen = roomState.rules.wrongGuessPenalty;
-    $('guessModalSub').textContent = 'Doğru bilirseniz +' + r.currentPoints + ' puan kazanırsınız. Yanlış tahminde -' + pen + ' puan ceza kesilir.';
+    $('guessModalSub').textContent = 'Doğru bilirseniz Tabela\'daki +' + r.currentPoints + ' puanı alırsınız. Yanlış tahminde -' + pen + ' puan Tabela\'ya aktarılır.';
     $('guessModalError').classList.add('hidden');
     $('inputWordGuess').value = '';
     $('guessModal').classList.remove('hidden');

@@ -11,7 +11,6 @@
 
   const DEFAULT_RULES = {
     startingScore: 100,
-    startingTabela: 100,
     letterValue: 2,
     correctLetterCost: 1,
     wrongLetterPenalty: 2,
@@ -76,7 +75,6 @@
     };
     return {
       startingScore: clamp(r.startingScore, 0, 1000, 100),
-      startingTabela: clamp(r.startingTabela, 10, 1000, 100),
       letterValue: clamp(r.letterValue, 1, 20, 2),
       correctLetterCost: clamp(r.correctLetterCost, 0, 10, 1),
       wrongLetterPenalty: clamp(r.wrongLetterPenalty, 0, 20, 2),
@@ -141,8 +139,8 @@
       wordBank: mergeWordBank(opts.starterWords || [], opts.customWords || []),
       selectedCategories: Array.isArray(opts.selectedCategories) ? opts.selectedCategories.slice() : [],
       players: [],
-      tabela: rules.startingTabela,
-      initialTabela: rules.startingTabela,
+      tabela: 0, // Tabela = o an oyundaki ortak havuz: kelime×2 + oyunculardan gelen cezalar
+      initialTabela: 0,
       roundNumber: 0,
       totalRounds: rules.wordCount,
       isTieBreaker: false,
@@ -180,11 +178,14 @@
       }
     }
 
-    function deductTabela(amount) {
-      const before = state.tabela;
-      const loss = Math.max(0, amount);
-      state.tabela = Math.max(0, before - loss);
-      return before - state.tabela;
+    // Oyuncudan Tabela'ya puan aktarır (oyuncunun puanı 0'ın altına düşemez; sadece gerçekten düşen miktar Tabela'ya geçer).
+    function payToTabela(player, amount) {
+      const due = Math.max(0, amount);
+      const paid = state.rules.allowNegativeScore ? due : Math.min(due, Math.max(0, player.score));
+      player.score -= paid;
+      state.tabela += paid;
+      if (state.roundState) state.roundState.currentPoints = state.tabela;
+      return paid;
     }
 
     function getPlayer(playerId) {
@@ -288,8 +289,8 @@
         return { ok: false, error: 'Kurallar yalnızca lobi aşamasında değiştirilebilir.' };
       }
       state.rules = normalizeRules(newRules);
-      state.tabela = state.rules.startingTabela;
-      state.initialTabela = state.rules.startingTabela;
+      state.tabela = 0;
+      state.initialTabela = 0;
       state.totalRounds = state.rules.wordCount;
       for (const p of state.players) {
         p.score = state.rules.startingScore;
@@ -335,8 +336,8 @@
         return { ok: false, error: 'Kelime havuzunda hiç kelime yok!' };
       }
       state.rules = normalizeRules(state.rules);
-      state.tabela = state.rules.startingTabela;
-      state.initialTabela = state.rules.startingTabela;
+      state.tabela = 0;
+      state.initialTabela = 0;
       state.roundNumber = 0;
       state.totalRounds = Math.min(state.rules.wordCount, deck.length);
       state.isTieBreaker = false;
@@ -374,6 +375,11 @@
       const starterIdx = (state.roundNumber - 1) % order.length;
       const starter = order[starterIdx];
 
+      // Tabela: devreden puan (kimse bilemediyse) + kelime başlangıç değeri (kapalı harf × 2)
+      const basePot = unrevealedCount * state.rules.letterValue;
+      state.tabela += basePot;
+      state.initialTabela = state.tabela;
+
       state.phase = 'playing';
       state.roundState = {
         hint: nextEntry.hint,
@@ -381,8 +387,9 @@
         revealed,
         totalLetters: unrevealedCount,
         unrevealedCount,
-        startingPoints: unrevealedCount * state.rules.letterValue,
-        currentPoints: unrevealedCount * state.rules.letterValue,
+        startingPoints: state.tabela,
+        currentPoints: state.tabela,
+        basePot,
         triedLetters: [], // { letter, hit, byId, byName, openedCount }
         wrongGuessesThisWord: {},
         consecutivePasses: 0,
@@ -396,7 +403,7 @@
       };
 
       const label = state.isTieBreaker ? 'ALTIN KELİME (Uzatma)' : (state.roundNumber + '. Kelime');
-      touch(label + ' başladı! İpucu: ' + nextEntry.hint + ' (' + unrevealedCount + ' harf, ' + state.roundState.startingPoints + ' puan). Sıra: ' + starter.name, 'round_start');
+      touch(label + ' başladı! İpucu: ' + nextEntry.hint + ' (' + unrevealedCount + ' harf, Tabela: ' + state.roundState.startingPoints + ' puan). Sıra: ' + starter.name, 'round_start');
       return { ok: true };
     }
 
@@ -498,11 +505,9 @@
 
       if (hit) {
         player.lettersHit += 1;
-        applyScoreDelta(player, -state.rules.correctLetterCost);
-        deductTabela(state.rules.correctLetterCost);
+        payToTabela(player, state.rules.correctLetterCost);
 
         rs.unrevealedCount = rs.revealed.filter((r) => !r).length;
-        rs.currentPoints = rs.unrevealedCount * state.rules.letterValue;
 
         if (rs.unrevealedCount === 0) {
           endRound('all_revealed', null, 0, player.name + ' "' + letter + '" harfini açtı ve tüm harfler tamamlandı! Puan verilmedi. Cevap: ' + state.currentWord.word);
@@ -514,13 +519,12 @@
         rs.turnDeadlineAt = state.rules.turnSeconds > 0 ? Date.now() + state.rules.turnSeconds * 1000 : 0;
 
         if (!checkAllExhaustedWhenLastLetter()) {
-          touch(player.name + ' "' + letter + '" harfini buldu (' + openedCount + ' kutu açıldı). Kalan değer: ' + rs.currentPoints + 'p. Sıra devam ediyor!', 'letter_hit');
+          touch(player.name + ' "' + letter + '" harfini buldu (' + openedCount + ' kutu açıldı). Tabela: ' + state.tabela + 'p. Sıra devam ediyor!', 'letter_hit');
         }
         return { ok: true, hit: true, openedCount, roundEnded: state.phase === 'round_end' };
       } else {
         player.lettersMissed += 1;
-        applyScoreDelta(player, -state.rules.wrongLetterPenalty);
-        deductTabela(state.rules.wrongLetterPenalty);
+        payToTabela(player, state.rules.wrongLetterPenalty);
         const nextP = advanceTurn();
         touch(player.name + ' "' + letter + '" dedi — kelimede yok! (-' + state.rules.wrongLetterPenalty + 'p). Sıra: ' + (nextP ? nextP.name : '-'), 'letter_miss');
         return { ok: true, hit: false, openedCount: 0, roundEnded: false };
@@ -551,16 +555,16 @@
       rs.consecutivePasses = 0;
 
       if (guess === state.currentWord.word) {
-        const won = rs.unrevealedCount * state.rules.letterValue;
-        applyScoreDelta(player, won);
+        const won = state.tabela; // Tabela'daki tüm birikim son doğru tahmini yapana gider
+        player.score += won;
+        state.tabela = 0;
         player.wordsSolved += 1;
-        endRound('solved', player, won, 'TEBRİKLER! ' + player.name + ' "' + state.currentWord.word + '" kelimesini bildi ve +' + won + ' puan kazandı!');
+        endRound('solved', player, won, 'TEBRİKLER! ' + player.name + ' "' + state.currentWord.word + '" kelimesini bildi ve Tabela\'daki +' + won + ' puanı aldı!');
         return { ok: true, correct: true, pointsWon: won };
       } else {
         player.wrongGuesses += 1;
         rs.wrongGuessesThisWord[playerId] = usedWrong + 1;
-        applyScoreDelta(player, -state.rules.wrongGuessPenalty);
-        deductTabela(state.rules.wrongGuessPenalty);
+        payToTabela(player, state.rules.wrongGuessPenalty);
         if (!checkAllExhaustedWhenLastLetter()) {
           const nextP = advanceTurn();
           touch(player.name + ' "' + guess + '" tahmin etti — YANLIŞ (-' + state.rules.wrongGuessPenalty + 'p)! Sıra: ' + (nextP ? nextP.name : '-'), 'guess_miss');
@@ -624,7 +628,7 @@
         state.tabela = 0;
         state.winners = [champ.id];
         state.phase = 'finished';
-        touch('MAÇ BİTTİ! Şampiyon ' + champ.name + ' kovadaki ' + remainingTabela + ' puanlık Tabela ödülünü aldı!', 'match_end');
+        touch('MAÇ BİTTİ! Şampiyon ' + champ.name + (remainingTabela > 0 ? ' (Tabela\'da kalan ' + remainingTabela + ' puanı da aldı)' : '') + '!', 'match_end');
       } else {
         // Equal share if no tiebreaker possible or already played tiebreakers
         const each = Math.floor(remainingTabela / leaders.length);
@@ -638,7 +642,7 @@
         state.tabela = 0;
         state.winners = leaders.map((p) => p.id);
         state.phase = 'finished';
-        touch('MAÇ BERABERE BİTTİ! Tabela (' + remainingTabela + 'p) liderler arasında paylaşıldı.', 'match_end');
+        touch('MAÇ BERABERE BİTTİ!' + (remainingTabela > 0 ? ' Tabela\'da kalan ' + remainingTabela + 'p liderler arasında paylaşıldı.' : ''), 'match_end');
       }
       return { ok: true, finished: true };
     }
@@ -676,8 +680,8 @@
       state.isTieBreaker = false;
       state.tieBreakerCount = 0;
       state.eligibleTurnPlayerIds = null;
-      state.tabela = state.rules.startingTabela;
-      state.initialTabela = state.rules.startingTabela;
+      state.tabela = 0;
+      state.initialTabela = 0;
       for (const p of state.players) {
         p.score = state.rules.startingScore;
         p.wordsSolved = 0;

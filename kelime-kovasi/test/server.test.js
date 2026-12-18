@@ -58,7 +58,7 @@ async function runTests() {
       roomName: 'Test Wi-Fi Odası',
       hostId: 'h1',
       hostName: 'Erhan',
-      rules: { wordCount: 1, startingScore: 100, startingTabela: 100, turnSeconds: 30 },
+      rules: { wordCount: 1, startingScore: 100, turnSeconds: 30 },
       words: [{ hint: 'İl', word: 'İSTANBUL' }]
     });
     assert.strictEqual(created.status, 200);
@@ -120,7 +120,10 @@ async function runTests() {
     const fin = await reqJson(port, 'POST', '/api/room/next', { playerId: 'h1' });
     assert.strictEqual(fin.status, 200);
     assert.strictEqual(fin.body.state.phase, 'finished');
-    assert(fin.body.state.tabelaAwarded > 0);
+    // Doğru tahmin Tabela'yı oyuncuya aktarır: 16 (kapalı x 2) + 1 (doğru harf bedeli)
+    assert.strictEqual(fin.body.state.tabelaAwarded, 0);
+    assert.strictEqual(guessWin.body.state.round.pointsWon, 17);
+    assert.strictEqual(fin.body.state.players[0].score, 116);
     assert.strictEqual(fin.body.state.tabela, 0);
 
     console.log('✓ Multi-client HTTP LAN server integration test passed');
