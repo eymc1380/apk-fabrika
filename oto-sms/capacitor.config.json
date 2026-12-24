@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.otosms",
+  "appName": "Oto SMS",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

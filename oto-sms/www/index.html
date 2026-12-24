@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Oto SMS — Zamanlı SMS Gönderici</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">💬</div>
+        <div>
+          <div class="brand-title">Oto SMS</div>
+          <div class="brand-sub">Pil kısıtsız zamanlı otomatik SMS</div>
+        </div>
+      </div>
+      <div id="topStatusPill" class="status-pill">Hazır</div>
+    </header>
+
+    <main class="main-content">
+      <!-- SEKME 1: ZAMANLI SMS GÖREVLERİ -->
+      <section id="tab-tasks" class="tab-panel active">
+        <div id="permBanner" class="perm-banner hidden">
+          <div class="perm-banner-title">⚠️ Arka Planda Otomatik Gönderim İçin İzin Gerekli</div>
+          <div id="permBannerDesc" class="perm-banner-desc"></div>
+          <div id="permBannerActions" class="perm-banner-actions"></div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div id="statActive" class="stat-val">0</div>
+            <div class="stat-label">Aktif Görev</div>
+          </div>
+          <div class="stat-card">
+            <div id="statContacts" class="stat-val accent">0</div>
+            <div class="stat-label">Kişi / Grup</div>
+          </div>
+          <div class="stat-card">
+            <div id="statSent" class="stat-val amber">0</div>
+            <div class="stat-label">Gönderim</div>
+          </div>
+        </div>
+
+        <div class="filter-row" id="taskFilters">
+          <button class="pill-btn active" data-filter="all">Tümü</button>
+          <button class="pill-btn" data-filter="scheduled">Aktif</button>
+          <button class="pill-btn" data-filter="paused">Duraklatılan</button>
+          <button class="pill-btn" data-filter="completed">Tamamlanan</button>
+        </div>
+
+        <div id="tasksContainer"></div>
+      </section>
+
+      <!-- SEKME 2: KİŞİLER & GRUPLAR -->
+      <section id="tab-people" class="tab-panel">
+        <div class="subtabs">
+          <button id="subtabGroupsBtn" class="subtab-btn active">👥 Gruplar</button>
+          <button id="subtabContactsBtn" class="subtab-btn">👤 Kayıtlı Kişiler</button>
+        </div>
+
+        <div id="groupsView">
+          <div class="section-head">
+            <div class="section-title">Alıcı Grupları</div>
+            <button id="btnNewGroup" class="btn btn-primary btn-sm">+ Grup Oluştur</button>
+          </div>
+          <div id="groupsContainer"></div>
+        </div>
+
+        <div id="contactsView" style="display:none;">
+          <div class="section-head">
+            <div class="section-title">Tekil Kayıtlı Kişiler</div>
+            <div style="display:flex;gap:6px;">
+              <button id="btnImportContactsFromPhone" class="btn btn-accent btn-sm">📱 Rehberden Al</button>
+              <button id="btnNewContact" class="btn btn-primary btn-sm">+ Kişi Ekle</button>
+            </div>
+          </div>
+          <div class="field">
+            <input id="savedContactSearch" class="input" type="search" placeholder="Kayıtlı kişi veya numara ara..." />
+          </div>
+          <div id="contactsContainer"></div>
+        </div>
+      </section>
+
+      <!-- SEKME 3: GÖNDERİM GEÇMİŞİ -->
+      <section id="tab-logs" class="tab-panel">
+        <div class="section-head">
+          <div class="section-title">Otomatik SMS Geçmişi</div>
+          <button id="btnClearLogs" class="btn btn-danger btn-sm">🗑️ Geçmişi Temizle</button>
+        </div>
+        <div id="logsContainer"></div>
+      </section>
+
+      <!-- SEKME 4: YEDEKLEME & İZİNLER -->
+      <section id="tab-backup" class="tab-panel">
+        <div class="card">
+          <div class="section-title" style="margin-bottom:6px;">🔋 Pil Kısıtı ve Arka Plan İzinleri</div>
+          <div class="helper-note" style="margin-bottom:8px;">
+            Uygulama tamamen kapalıyken ve ekran kilitliyken SMS'lerin tam saatinde gönderilmesi için aşağıdaki izinlerin yeşil olması önerilir.
+          </div>
+          <div id="permissionsList"></div>
+        </div>
+
+        <div class="card">
+          <div class="section-title" style="margin-bottom:8px;">⚙️ Gönderim Ayarları</div>
+          <div class="perm-row">
+            <div>
+              <div class="perm-info-title">Arka Plan Zamanlayıcı Servisi</div>
+              <div class="perm-info-sub">Uygulama kapalıyken cihaz üreticisi kısıtlarına karşı ek güvence</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chkKeepAlive" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="perm-row">
+            <div>
+              <div class="perm-info-title">Gönderim Sonuç Bildirimi</div>
+              <div class="perm-info-sub">Otomatik SMS atıldığında durum bildirimi göster</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chkNotifyOnSend" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div id="defaultSimRow" class="perm-row" style="display:none;">
+            <div>
+              <div class="perm-info-title">Varsayılan SIM Kartı</div>
+              <div class="perm-info-sub">Çift SIM cihazlarda gönderim hattı</div>
+            </div>
+            <select id="defaultSimSelect" class="select" style="width:auto;min-width:140px;"></select>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">💾 Kalıcı Telefon Dosya Yolu</div>
+          <div class="helper-note">
+            Tüm görevler, kişiler, gruplar ve geçmiş otomatik olarak telefonunuzun kalıcı klasörüne kaydedilir. Uygulamayı silip yeniden kursanız bile verileriniz bu yoldan kurtarılabilir.
+          </div>
+          <div id="storagePathBox" class="path-box">Dahili Depolama / Documents/OtoSMS/oto_sms_verisi.json</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button id="btnCopyPath" class="btn btn-ghost btn-sm">📋 Yolu Kopyala</button>
+            <button id="btnBackupNow" class="btn btn-primary btn-sm">💾 Anında Yedek Al</button>
+            <button id="btnExportFile" class="btn btn-accent btn-sm">📁 Klasöre Kaydet</button>
+            <button id="btnShareBackup" class="btn btn-ghost btn-sm">📤 Paylaş</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+            <button id="btnImportReplace" class="btn btn-amber btn-sm">📥 Dosyadan Geri Yükle</button>
+            <button id="btnImportMerge" class="btn btn-ghost btn-sm">🔀 Dosyadan Birleştir</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <div class="section-title">📂 Kayıtlı Yedek Dosyaları</div>
+            <button id="btnRefreshBackups" class="btn btn-ghost btn-sm">🔄 Yenile</button>
+          </div>
+          <div id="backupFilesContainer"></div>
+        </div>
+      </section>
+    </main>
+
+    <button id="fabNewTask" class="fab">＋ Yeni SMS Planla</button>
+
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="tasks">
+        <span class="nav-icon">⏱️</span>
+        <span>Zamanlı SMS</span>
+      </button>
+      <button class="nav-item" data-tab="people">
+        <span class="nav-icon">👥</span>
+        <span>Kişi &amp; Grup</span>
+      </button>
+      <button class="nav-item" data-tab="logs">
+        <span class="nav-icon">📋</span>
+        <span>Geçmiş</span>
+      </button>
+      <button class="nav-item" data-tab="backup">
+        <span class="nav-icon">💾</span>
+        <span>Yedek &amp; İzin</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL 1: GÖREV OLUŞTUR / DÜZENLE -->
+  <div id="taskModal" class="modal-overlay">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div id="taskModalTitle" class="modal-title">Yeni Zamanlı SMS</div>
+        <button class="modal-close" data-close="taskModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="taskTitleInput">Görev Adı / Açıklama</label>
+          <input id="taskTitleInput" class="input" type="text" placeholder="Örn: Aylık Kira Hatırlatma, Doğum Günü..." />
+        </div>
+
+        <div class="field">
+          <label>Alıcılar (Tek veya Birden Fazla)</label>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+            <button type="button" id="btnTaskPickPhoneContacts" class="btn btn-accent btn-sm">📱 Rehberden Seç (Çoklu)</button>
+            <button type="button" id="btnTaskToggleManual" class="btn btn-ghost btn-sm">⌨️ Elle Numara Ekle</button>
+          </div>
+
+          <div id="taskManualBox" style="display:none;margin-bottom:8px;">
+            <textarea id="taskManualInput" class="textarea" style="min-height:68px;" placeholder="Tek veya birden fazla numara yazın (virgül veya yeni satırla ayırın)&#10;Örn: Ali: 05551112233, 05329998877"></textarea>
+            <button type="button" id="btnTaskAddManual" class="btn btn-primary btn-sm" style="margin-top:6px;">Listeye Ekle</button>
+          </div>
+
+          <div id="taskSavedGroupsWrap" style="margin-bottom:8px;display:none;">
+            <div class="helper-note" style="margin-bottom:4px;">Kayıtlı Gruplardan Seç:</div>
+            <div id="taskGroupChips" class="chip-list"></div>
+          </div>
+
+          <div id="taskSavedContactsWrap" style="margin-bottom:8px;display:none;">
+            <div class="helper-note" style="margin-bottom:4px;">Kayıtlı Kişilerden Seç:</div>
+            <div id="taskSavedContactChips" class="chip-list"></div>
+          </div>
+
+          <div id="taskSelectedRecipientsSummary" class="helper-note">Seçili alıcı yok</div>
+          <div id="taskSelectedRecipientsChips" class="chip-list"></div>
+        </div>
+
+        <div class="field">
+          <label for="taskMessageInput">SMS Metni</label>
+          <textarea id="taskMessageInput" class="textarea" placeholder="Otomatik gönderilecek SMS mesajınızı yazın..."></textarea>
+          <div id="smsCharCounter" class="helper-note">0 karakter • 0 SMS</div>
+        </div>
+
+        <div class="field">
+          <label>Zamanlama Sıklığı</label>
+          <div id="scheduleTypeGrid" class="type-grid">
+            <button type="button" class="type-btn active" data-type="once">Tek Sefer</button>
+            <button type="button" class="type-btn" data-type="daily">Günlük</button>
+            <button type="button" class="type-btn" data-type="weekly">Haftalık</button>
+            <button type="button" class="type-btn" data-type="monthly">Aylık</button>
+            <button type="button" class="type-btn" data-type="yearly">Yıllık</button>
+          </div>
+        </div>
+
+        <!-- Tek Sefer ve Başlangıç Tarihi + Saat -->
+        <div class="row-2">
+          <div class="field" id="fieldStartDate">
+            <label id="labelStartDate" for="taskDateInput">Gönderim Tarihi</label>
+            <input id="taskDateInput" class="input" type="date" />
+          </div>
+          <div class="field">
+            <label for="taskTimeInput">Gönderim Saati</label>
+            <input id="taskTimeInput" class="input" type="time" value="09:00" />
+          </div>
+        </div>
+
+        <!-- Haftalık Gün Seçici -->
+        <div class="field" id="fieldWeekDays" style="display:none;">
+          <label>Haftanın Günleri (Birden fazla seçebilirsiniz)</label>
+          <div id="weekDayGrid" class="weekday-grid">
+            <button type="button" class="day-btn" data-day="1">Pzt</button>
+            <button type="button" class="day-btn" data-day="2">Sal</button>
+            <button type="button" class="day-btn" data-day="3">Çar</button>
+            <button type="button" class="day-btn" data-day="4">Per</button>
+            <button type="button" class="day-btn" data-day="5">Cum</button>
+            <button type="button" class="day-btn" data-day="6">Cmt</button>
+            <button type="button" class="day-btn" data-day="7">Paz</button>
+          </div>
+        </div>
+
+        <!-- Aylık Gün Seçici -->
+        <div class="field" id="fieldMonthDay" style="display:none;">
+          <label for="taskMonthDayInput">Ayın Kaçıncı Günü? (1 - 31)</label>
+          <input id="taskMonthDayInput" class="input" type="number" min="1" max="31" value="1" />
+          <div class="helper-note">31 seçilirse kısa aylarda (ör. Şubat 28/29, Nisan 30) ayın son günü gönderilir.</div>
+        </div>
+
+        <!-- Yıllık Ay & Gün Seçici -->
+        <div class="row-2" id="fieldYearly" style="display:none;">
+          <div class="field">
+            <label for="taskYearMonthSelect">Ay</label>
+            <select id="taskYearMonthSelect" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="taskYearDayInput">Gün (1 - 31)</label>
+            <input id="taskYearDayInput" class="input" type="number" min="1" max="31" value="1" />
+          </div>
+        </div>
+
+        <!-- Çift SIM Seçimi -->
+        <div class="field" id="fieldTaskSim" style="display:none;">
+          <label for="taskSimSelect">SIM Kart Seçimi</label>
+          <select id="taskSimSelect" class="select"></select>
+        </div>
+
+        <div id="taskSchedulePreview" class="preview-box">Sonraki gönderim hesaplanıyor...</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="taskModal" style="flex:1;">Vazgeç</button>
+        <button type="button" id="btnSaveTask" class="btn btn-primary" style="flex:2;">💾 Görevi Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: KİŞİ EKLE / DÜZENLE -->
+  <div id="contactModal" class="modal-overlay">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div id="contactModalTitle" class="modal-title">Yeni Kişi Kaydet</div>
+        <button class="modal-close" data-close="contactModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="contactNameInput">Ad Soyad</label>
+          <input id="contactNameInput" class="input" type="text" placeholder="Örn: Ahmet Yılmaz" />
+        </div>
+        <div class="field">
+          <label for="contactPhoneInput">Telefon Numarası</label>
+          <input id="contactPhoneInput" class="input" type="tel" placeholder="Örn: 0555 123 45 67 veya +905551234567" />
+        </div>
+        <div class="field">
+          <label for="contactNoteInput">Not (İsteğe bağlı)</label>
+          <input id="contactNoteInput" class="input" type="text" placeholder="Örn: Kiracı, Aile, İş..." />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="contactModal" style="flex:1;">Vazgeç</button>
+        <button type="button" id="btnSaveContact" class="btn btn-primary" style="flex:2;">💾 Kişiyi Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: GRUP EKLE / DÜZENLE -->
+  <div id="groupModal" class="modal-overlay">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div id="groupModalTitle" class="modal-title">Yeni Grup Oluştur</div>
+        <button class="modal-close" data-close="groupModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="groupNameInput">Grup Adı</label>
+          <input id="groupNameInput" class="input" type="text" placeholder="Örn: Aile, Ekip, Müşteriler..." />
+        </div>
+        <div class="field">
+          <label>Grup Rengi</label>
+          <div id="groupColorDots" class="color-dots"></div>
+        </div>
+        <div class="field">
+          <label>Grup Üyeleri</label>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+            <button type="button" id="btnGroupPickPhoneContacts" class="btn btn-accent btn-sm">📱 Rehberden Çoklu Seç</button>
+            <button type="button" id="btnGroupToggleManual" class="btn btn-ghost btn-sm">⌨️ Elle Ekle</button>
+          </div>
+          <div id="groupManualBox" style="display:none;margin-bottom:8px;">
+            <textarea id="groupManualInput" class="textarea" style="min-height:64px;" placeholder="Ad: 05551112233 şeklinde satır satır veya virgülle ekleyin"></textarea>
+            <button type="button" id="btnGroupAddManual" class="btn btn-primary btn-sm" style="margin-top:6px;">Gruba Ekle</button>
+          </div>
+          <div id="groupSavedContactsWrap" style="margin-bottom:8px;display:none;">
+            <div class="helper-note" style="margin-bottom:4px;">Kayıtlı Kişilerden Gruba Ekle:</div>
+            <div id="groupSavedContactChips" class="chip-list"></div>
+          </div>
+          <div id="groupMembersSummary" class="helper-note">Henüz üye yok</div>
+          <div id="groupMembersChips" class="chip-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="groupModal" style="flex:1;">Vazgeç</button>
+        <button type="button" id="btnSaveGroup" class="btn btn-primary" style="flex:2;">💾 Grubu Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: REHBERDEN TEK / ÇOKLU KİŞİ SEÇİCİ -->
+  <div id="phonePickerModal" class="modal-overlay">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title">📱 Telefon Rehberinden Seç</div>
+        <button class="modal-close" data-close="phonePickerModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <input id="phonePickerSearch" class="input" type="search" placeholder="İsim veya telefon numarası ara..." />
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span id="phonePickerCount" class="helper-note" style="margin:0;">0 kişi seçildi</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="btnPhonePickerSelectVisible" class="btn btn-ghost btn-sm">Görünenleri Seç</button>
+            <button type="button" id="btnPhonePickerClear" class="btn btn-ghost btn-sm">Temizle</button>
+          </div>
+        </div>
+        <div id="phonePickerList" class="contact-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="phonePickerModal" style="flex:1;">Vazgeç</button>
+        <button type="button" id="btnPhonePickerConfirm" class="btn btn-primary" style="flex:2;">✓ Seçilenleri Ekle</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="schedule.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

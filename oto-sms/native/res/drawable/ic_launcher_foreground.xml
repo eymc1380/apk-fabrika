@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mesaj Balonu -->
+    <path
+        android:fillColor="#10b981"
+        android:pathData="M26,30 L82,30 Q86,30 86,34 L86,66 Q86,70 82,70 L46,70 L32,82 L34,70 L26,70 Q22,70 22,66 L22,34 Q22,30 26,30 Z" />
+    <!-- Mesaj Satırları -->
+    <path
+        android:fillColor="#07101e"
+        android:pathData="M32,42 L62,42 Q64,42 64,44 Q64,46 62,46 L32,46 Q30,46 30,44 Q30,42 32,42 Z" />
+    <path
+        android:fillColor="#07101e"
+        android:pathData="M32,52 L54,52 Q56,52 56,54 Q56,56 54,56 L32,56 Q30,56 30,54 Q30,52 32,52 Z" />
+    <!-- Saat Rozeti (Sağ Alt) -->
+    <path
+        android:fillColor="#0f172a"
+        android:strokeColor="#38bdf8"
+        android:strokeWidth="3.2"
+        android:pathData="M72,54 A15,15 0 1,0 72,84 A15,15 0 1,0 72,54 Z" />
+    <!-- Saat İbreleri -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#f8fafc"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M72,61 L72,69 L78,73" />
+</vector>

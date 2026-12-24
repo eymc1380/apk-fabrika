@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#07101e</color>
+    <color name="sms_primary">#10b981</color>
+    <color name="sms_primary_dark">#07101e</color>
+    <color name="sms_accent">#38bdf8</color>
+</resources>

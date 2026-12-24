@@ -1,0 +1,158 @@
+name: Oto SMS APK Derleyici
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "oto-sms/**"
+      - ".github/workflows/build-oto-sms.yml"
+  workflow_dispatch:
+
+jobs:
+  build-oto-sms-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: oto-sms
+    steps:
+      - name: 1. Depoyu Klonla
+        uses: actions/checkout@v4
+
+      - name: 2. Node.js 20 Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 2b. Zamanlayıcı Birim Testlerini Çalıştır
+        run: npm test
+
+      - name: 3. Java JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 3b. Gradle Önbelleğini Hazırla
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-oto-sms-${{ hashFiles('oto-sms/package.json', '.github/workflows/build-oto-sms.yml') }}
+          restore-keys: |
+            gradle-oto-sms-
+
+      - name: 4. Capacitor Projesini ve Yerel Dosyaları Hazırla
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+          # Manifest ve Java kaynaklarını kopyala
+          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/java/com/erhan/otosms
+          cp native/java/*.java android/app/src/main/java/com/erhan/otosms/
+
+          # Capacitor varsayılan simge/splash dosyalarını temizle
+          rm -rf android/app/src/main/res/drawable-v24
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
+          rm -f android/app/src/main/res/values/ic_launcher_background.xml
+          rm -f android/app/src/main/res/drawable/splash.png
+          rm -rf android/app/src/main/res/drawable-land-* android/app/src/main/res/drawable-port-*
+
+          # Tema, XML ve simge kaynaklarını kopyala
+          mkdir -p android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+
+          cp native/res/values/*.xml android/app/src/main/res/values/
+          cp native/res/drawable/*.xml android/app/src/main/res/drawable/
+          cp native/res/xml/*.xml android/app/src/main/res/xml/
+
+          # Özel Oto SMS simgelerini üret (tüm yoğunluklar + Android 8+ adaptive)
+          python3 native/gen_icons.py android/app/src/main/res
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/splash_bg"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+      - name: 5. Sabit Keystore Kopyala ve İmzalama Yapılandırmasını Ekle
+        run: |
+          cp native/release.keystore android/app/release.keystore
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                  }
+              }
+          }
+          EOF
+
+          cat << 'EOF' >> android/app/build.gradle
+
+          android {
+              defaultConfig {
+                  versionCode = 100 + ${{ github.run_number }}
+                  versionName = "1.0.0"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file('release.keystore')
+                      storePassword 'erhan123'
+                      keyAlias 'otosms'
+                      keyPassword 'erhan123'
+                      v1SigningEnabled true
+                      v2SigningEnabled true
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+      - name: 6. APK Dosyasını Derle ve İmzala (Gradle)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --max-workers=2
+
+      - name: 7. İmzalı APK Dosyasını Hazırla
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk oto-sms-signed.apk
+
+      - name: 8. APK Artifact Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: oto-sms-signed
+          path: oto-sms/oto-sms-signed.apk
+
+      - name: 9. Doğrudan İndirilebilir APK Release Yayınla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view oto-sms-latest >/dev/null 2>&1; then
+            gh release upload oto-sms-latest oto-sms-signed.apk --clobber
+          else
+            gh release create oto-sms-latest oto-sms-signed.apk \
+              --title "Oto SMS (Doğrudan APK İndir)" \
+              --notes "Tek veya çoklu rehber seçimi, kişi/grup kaydı, tarih-saat/günlük/haftalık/aylık/yıllık otomatik SMS gönderimi, pil kısıtsız arka plan zamanlayıcı, geri sayım ve Documents/OtoSMS kalıcı depolama & yedekleme/geri yükleme."
+          fi
