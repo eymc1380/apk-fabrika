@@ -29,8 +29,6 @@ html, body {
   margin: 0;
   padding: 0;
   width: 100%;
-  max-width: 100%;
-  overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -50,11 +48,9 @@ html, body {
 .app-shell {
   min-height: 100vh;
   width: 100%;
-  max-width: 100%;
-  overflow-x: clip;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(78px + var(--safe-bottom));
+  padding-bottom: calc(82px + var(--safe-bottom));
 }
 
 /* TOPBAR */
@@ -63,7 +59,6 @@ html, body {
   top: 0;
   z-index: 40;
   width: 100%;
-  max-width: 100%;
   background: rgba(6, 13, 25, 0.95);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
@@ -180,7 +175,6 @@ html, body {
   max-width: 720px;
   width: 100%;
   margin: 0 auto;
-  overflow-x: clip;
 }
 
 .tab-panel {
