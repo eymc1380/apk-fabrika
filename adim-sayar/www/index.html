@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070e1a" />
+  <title>Adım Sayar Pro</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Üst Başlık -->
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-icon" aria-hidden="true">👟</div>
+        <div class="brand-text">
+          <div class="brand-row">
+            <span class="brand-title">Adım Sayar Pro</span>
+            <span id="appVersionBadge" class="ver-badge">v1.0.0</span>
+          </div>
+          <div id="sensorStatusSub" class="brand-sub">Donanım sensörü hazırlanıyor...</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnBigMode" class="icon-pill-btn" type="button" title="Dev Ekran Kolay Görünüm">
+          <span>🔍</span><span>Dev Mod</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- İzin Uyarı Şeridi (Eksik İzin Varsa Görünür) -->
+    <div id="permBanner" class="perm-banner hidden">
+      <div class="perm-banner-text">
+        <strong id="permBannerTitle">Adım Sensörü İzni Gerekli</strong>
+        <span id="permBannerDesc">Donanım adım sayacının 7/24 sıfır pil tüketimiyle çalışması için Fiziksel Aktivite iznini açın.</span>
+      </div>
+      <button id="btnBannerGrant" class="btn btn-sm btn-emerald" type="button">İzin Ver</button>
+    </div>
+
+    <!-- Güncelleme Hazır Şeridi (Yeni Sürüm Varsa Görünür) -->
+    <div id="updateBanner" class="update-banner hidden">
+      <div class="perm-banner-text">
+        <strong id="updateBannerTitle">Yeni Sürüm Hazır!</strong>
+        <span id="updateBannerDesc">Tek tıkla tarayıcısız güncelleyin.</span>
+      </div>
+      <button id="btnBannerUpdate" class="btn btn-sm btn-gold" type="button">Güncelle</button>
+    </div>
+
+    <!-- Ana İçerik -->
+    <main class="main-content">
+
+      <!-- ============ 1. SEKME: SAYAÇ (ANA EKRAN) ============ -->
+      <section id="tab-home" class="tab-panel active">
+
+        <!-- DEV CANLI ADIM SAYACI HERO KARTI -->
+        <div class="card hero-card" id="heroCard">
+          <div class="hero-top-row">
+            <div id="liveWalkPill" class="live-pill idle">
+              <span class="live-dot"></span>
+              <span id="liveWalkText">Hazır • Yürümeye Başlayın</span>
+            </div>
+            <div id="todayDateLabel" class="date-chip">--</div>
+          </div>
+
+          <div class="ring-stage">
+            <svg class="progress-ring" viewBox="0 0 240 240" aria-hidden="true">
+              <defs>
+                <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#10b981" />
+                  <stop offset="100%" stop-color="#38bdf8" />
+                </linearGradient>
+                <linearGradient id="ringGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f59e0b" />
+                  <stop offset="100%" stop-color="#fde047" />
+                </linearGradient>
+              </defs>
+              <circle class="ring-track" cx="120" cy="120" r="102" />
+              <circle id="ringFill" class="ring-fill" cx="120" cy="120" r="102"
+                stroke-dasharray="640.88" stroke-dashoffset="640.88" />
+            </svg>
+
+            <div class="ring-center">
+              <div class="hero-caption">BUGÜNKÜ ADIM</div>
+              <div id="heroSteps" class="hero-steps">0</div>
+              <div class="hero-km-pill">
+                <span id="heroKm" class="hero-km-val">0,00 km</span>
+                <span class="dot-sep">•</span>
+                <span id="heroMeters" class="hero-meters-val">0 m</span>
+              </div>
+              <div id="heroGoalSub" class="hero-goal-sub">Hedef: 10.000 • %0</div>
+            </div>
+          </div>
+
+          <!-- Hedef İlerleme Barı & Hızlı Hedef Kalan -->
+          <div class="goal-strip">
+            <div class="goal-strip-head">
+              <span id="goalLeftText">🎯 Günlük hedefe 10.000 adım kaldı</span>
+              <strong id="goalPctText">%0</strong>
+            </div>
+            <div class="bar-track">
+              <div id="goalBarFill" class="bar-fill bar-emerald" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- KİŞİSEL REKOR & REKORA KALAN ADIM / REKOR KM KARTI -->
+        <div class="card record-hero-card" id="recordHeroCard">
+          <div class="card-head">
+            <div class="card-title-group">
+              <span class="title-icon">🏆</span>
+              <div>
+                <h2 class="card-title">Kişisel Rekor Takibi</h2>
+                <div id="recordDateSub" class="card-sub">En iyi gününüzle canlı yarış</div>
+              </div>
+            </div>
+            <button id="btnQuickSetRecord" class="btn-ghost-sm" type="button">✎ Rekor Gir</button>
+          </div>
+
+          <div id="recordBannerBox" class="record-status-box">
+            <div class="rec-rem-label" id="recRemainingLabel">REKORUNA KALAN</div>
+            <div class="rec-rem-big" id="recRemainingSteps">-- adım</div>
+            <div class="rec-rem-sub" id="recRemainingKm">0,00 km kaldı</div>
+          </div>
+
+          <div class="bar-track bar-track-lg">
+            <div id="recordBarFill" class="bar-fill bar-gold" style="width: 0%;"></div>
+          </div>
+
+          <div class="record-split-grid">
+            <div class="rec-stat-box">
+              <span class="rec-stat-lbl">Kendi Adım Rekorum</span>
+              <strong id="recBestSteps" class="rec-stat-val gold-txt">0</strong>
+              <span id="recBestDate" class="rec-stat-mini">Henüz yok</span>
+            </div>
+            <div class="rec-stat-box">
+              <span class="rec-stat-lbl">Rekor KM Değeri</span>
+              <strong id="recBestKm" class="rec-stat-val cyan-txt">0,00 km</strong>
+              <span id="recBestKmSub" class="rec-stat-mini">En uzun gün</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- HIZLI ADIM BAŞLANGIÇ KRONOMETRESİ KARTI -->
+        <div class="card sw-mini-card">
+          <div class="card-head">
+            <div class="card-title-group">
+              <span class="title-icon">⏱️</span>
+              <div>
+                <h2 class="card-title">Adım Başlangıç Kronometresi</h2>
+                <div id="swMiniStatus" class="card-sub">Yürümeye başlayınca otomatik başlar</div>
+              </div>
+            </div>
+            <span id="swAutoBadge" class="chip chip-emerald">OTO AÇIK</span>
+          </div>
+
+          <div class="sw-mini-readout">
+            <div id="swMiniClock" class="sw-mini-clock">00:00:00</div>
+            <div class="sw-mini-metrics">
+              <span id="swMiniSteps">0 adım</span>
+              <span class="dot-sep">•</span>
+              <span id="swMiniKm">0,00 km</span>
+              <span class="dot-sep">•</span>
+              <span id="swMiniSpeed">0,0 km/sa</span>
+            </div>
+          </div>
+
+          <div class="sw-mini-actions">
+            <button id="btnMiniSwToggle" class="btn btn-emerald flex-2" type="button">▶ Başlat</button>
+            <button id="btnMiniSwLap" class="btn btn-sky flex-1" type="button">🏁 Tur</button>
+            <button id="btnMiniSwOpen" class="btn btn-dark flex-1" type="button">Detay →</button>
+          </div>
+        </div>
+
+        <!-- 4'LÜ CANLI METRİK IZGARASI -->
+        <div class="metrics-grid">
+          <div class="card metric-tile">
+            <div class="tile-top"><span>🔥 Kalori</span><span id="tileFat" class="tile-badge">0 g yağ</span></div>
+            <div id="tileCalories" class="tile-val">0</div>
+            <div class="tile-sub">kcal yakıldı</div>
+          </div>
+          <div class="card metric-tile">
+            <div class="tile-top"><span>🕒 Aktif Süre</span><span id="tileFirstStep" class="tile-badge">İlk: --:--</span></div>
+            <div id="tileActiveMin" class="tile-val">0 dk</div>
+            <div class="tile-sub">günlük yürüyüş</div>
+          </div>
+          <div class="card metric-tile">
+            <div class="tile-top"><span>⚡ Tempo / Hız</span><span id="tileCadence" class="tile-badge">0 ad/dk</span></div>
+            <div id="tileSpeed" class="tile-val">0,0</div>
+            <div class="tile-sub">km/sa anlık hız</div>
+          </div>
+          <div class="card metric-tile">
+            <div class="tile-top"><span>📏 Adım Boyu</span><span id="tileStreak" class="tile-badge">🔥 0 gün seri</span></div>
+            <div id="tileStride" class="tile-val">73 cm</div>
+            <div class="tile-sub">kalibreli mesafe</div>
+          </div>
+        </div>
+
+        <!-- SU TAKİBİ KARTI -->
+        <div class="card water-card">
+          <div class="water-head">
+            <div>
+              <h3 class="card-title-sm">💧 Günlük Su Takibi</h3>
+              <div id="waterSub" class="card-sub">Yürüyüşünüze göre önerilen: 8 bardak</div>
+            </div>
+            <div class="water-controls">
+              <button id="btnWaterMinus" class="round-btn" type="button">−</button>
+              <strong id="waterCount" class="water-num">0 / 8</strong>
+              <button id="btnWaterPlus" class="round-btn round-btn-sky" type="button">+</button>
+            </div>
+          </div>
+          <div class="bar-track">
+            <div id="waterBarFill" class="bar-fill bar-sky" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <!-- SAATLİK AKTİVİTE GRAFİĞİ -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">📊 Bugünün Saatlik Dağılımı</h3>
+              <div id="hourlyPeakSub" class="card-sub">En aktif saat bekleniyor</div>
+            </div>
+          </div>
+          <div id="hourlyChart" class="hourly-chart"></div>
+          <div class="hourly-axis">
+            <span>00</span><span>04</span><span>08</span><span>12</span><span>16</span><span>20</span><span>23</span>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ============ 2. SEKME: KRONOMETRE ============ -->
+      <section id="tab-stopwatch" class="tab-panel">
+
+        <div class="card sw-hero-card">
+          <div class="sw-hero-top">
+            <span id="swStateChip" class="chip chip-muted">BEKLEMEDE</span>
+            <span id="swAutoHintChip" class="chip chip-emerald">⚡ Oto-Başlat Aktif</span>
+          </div>
+
+          <div id="swBigClock" class="sw-big-clock">00:00:00.0</div>
+          <div id="swStartTimeLine" class="sw-start-line">İlk adım veya Başlat butonu bekleniyor</div>
+
+          <div class="sw-stat-grid">
+            <div class="sw-stat-cell">
+              <span class="sw-stat-lbl">Seans Adımı</span>
+              <strong id="swStatSteps" class="sw-stat-val emerald-txt">0</strong>
+            </div>
+            <div class="sw-stat-cell">
+              <span class="sw-stat-lbl">Seans KM</span>
+              <strong id="swStatKm" class="sw-stat-val cyan-txt">0,00 km</strong>
+            </div>
+            <div class="sw-stat-cell">
+              <span class="sw-stat-lbl">Ort. Hız</span>
+              <strong id="swStatSpeed" class="sw-stat-val">0,0 km/sa</strong>
+            </div>
+            <div class="sw-stat-cell">
+              <span class="sw-stat-lbl">Tempo (Pace)</span>
+              <strong id="swStatPace" class="sw-stat-val">--:-- /km</strong>
+            </div>
+            <div class="sw-stat-cell">
+              <span class="sw-stat-lbl">Kadans</span>
+              <strong id="swStatCadence" class="sw-stat-val">0 ad/dk</strong>
+            </div>
+            <div class="sw-stat-cell">
+              <span class="sw-stat-lbl">Kalori</span>
+              <strong id="swStatCal" class="sw-stat-val gold-txt">0 kcal</strong>
+            </div>
+          </div>
+
+          <div class="sw-btn-row">
+            <button id="btnSwToggle" class="btn btn-emerald btn-lg flex-2" type="button">▶ Başlat</button>
+            <button id="btnSwLap" class="btn btn-sky btn-lg flex-1" type="button">🏁 Tur</button>
+          </div>
+          <div class="sw-btn-row sw-btn-row-sub">
+            <button id="btnSwSaveReset" class="btn btn-gold flex-2" type="button">💾 Seansı Kaydet & Bitir</button>
+            <button id="btnSwResetOnly" class="btn btn-danger-outline flex-1" type="button">↺ Sıfırla</button>
+          </div>
+        </div>
+
+        <!-- TURLAR (LAPS) -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">🏁 Tur (Lap) Kayıtları</h3>
+              <div id="lapsSub" class="card-sub">Her turda ara süre, adım ve KM kaydedilir</div>
+            </div>
+          </div>
+          <div id="lapsList" class="list-stack">
+            <div class="empty-msg">Henüz tur kaydı yok. Kronometre çalışırken "Tur" butonuna basın.</div>
+          </div>
+        </div>
+
+        <!-- KAYDEDİLEN YÜRÜYÜŞ SEANSLARI -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">🗂️ Kaydedilen Yürüyüş Seansları</h3>
+              <div id="sessionsSub" class="card-sub">Tamamlanan kronometre yürüyüşleri</div>
+            </div>
+            <button id="btnClearSessions" class="btn-ghost-sm danger-txt" type="button">Temizle</button>
+          </div>
+          <div id="sessionsList" class="list-stack">
+            <div class="empty-msg">Henüz kaydedilmiş yürüyüş seansı yok.</div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ============ 3. SEKME: REKORLAR & ROZETLER ============ -->
+      <section id="tab-records" class="tab-panel">
+
+        <div class="card trophy-showcase">
+          <div class="trophy-head">
+            <span class="trophy-emoji">🏆</span>
+            <div>
+              <h2 class="card-title">Kişisel Rekor Defteri</h2>
+              <div class="card-sub">Tüm zamanların en iyi yürüyüş performansları</div>
+            </div>
+          </div>
+
+          <div class="record-cards-grid">
+            <div class="rc-tile rc-gold">
+              <span class="rc-lbl">En Yüksek Günlük Adım</span>
+              <strong id="recTabBestSteps" class="rc-val">0</strong>
+              <span id="recTabBestStepsDate" class="rc-meta">--</span>
+            </div>
+            <div class="rc-tile rc-cyan">
+              <span class="rc-lbl">En Uzun Günlük KM</span>
+              <strong id="recTabBestKm" class="rc-val">0,00 km</strong>
+              <span id="recTabBestKmDate" class="rc-meta">--</span>
+            </div>
+            <div class="rc-tile rc-emerald">
+              <span class="rc-lbl">En İyi Tek Seans</span>
+              <strong id="recTabBestSess" class="rc-val">0 adım</strong>
+              <span id="recTabBestSessMeta" class="rc-meta">0,00 km • 00:00</span>
+            </div>
+            <div class="rc-tile">
+              <span class="rc-lbl">En İyi 1 Saat Rekoru</span>
+              <strong id="recTabBestHour" class="rc-val">0 adım</strong>
+              <span id="recTabBestHourDate" class="rc-meta">--</span>
+            </div>
+            <div class="rc-tile">
+              <span class="rc-lbl">En Uzun Hedef Serisi</span>
+              <strong id="recTabBestStreak" class="rc-val">0 gün</strong>
+              <span id="recTabCurStreak" class="rc-meta">Mevcut seri: 0 gün</span>
+            </div>
+            <div class="rc-tile">
+              <span class="rc-lbl">Ömür Boyu Toplam</span>
+              <strong id="recTabLifeKm" class="rc-val">0,0 km</strong>
+              <span id="recTabLifeSteps" class="rc-meta">0 toplam adım</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ÖNCEKİ REKORU MANUEL TANIMLAMA -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">✍️ Eski Rekorunu Tanımla</h3>
+              <div class="card-sub">Daha önce kırdığın rekorun varsa gir; "Rekora Kalan" anında onunla yarışsın!</div>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Rekor Adım Sayısı</span>
+              <input id="inpManualRecSteps" type="number" min="0" max="200000" placeholder="Örn: 15000" />
+            </label>
+            <label class="field">
+              <span>Rekor KM (Opsiyonel)</span>
+              <input id="inpManualRecKm" type="number" step="0.01" min="0" max="200" placeholder="Otomatik hesaplanır" />
+            </label>
+          </div>
+          <label class="field">
+            <span>Rekor Tarihi / Not</span>
+            <input id="inpManualRecDate" type="text" maxlength="24" placeholder="Örn: 2026-10-12 veya Geçen Yaz" />
+          </label>
+          <button id="btnSaveManualRecord" class="btn btn-gold btn-full" type="button">🏆 Rekorumu Kaydet</button>
+        </div>
+
+        <!-- EFSANE MESAFE HEDEFLERİ -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">🗺️ Ömür Boyu Mesafe Yolculuğum</h3>
+              <div id="landmarksSub" class="card-sub">Toplam yürüdüğünüz kilometrelerin gerçek dünya karşılığı</div>
+            </div>
+          </div>
+          <div id="landmarksList" class="list-stack"></div>
+        </div>
+
+        <!-- BAŞARI ROZETLERİ -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">🎖️ Başarı Rozetleri</h3>
+              <div id="badgesSummary" class="card-sub">0 / 12 rozet açıldı</div>
+            </div>
+          </div>
+          <div id="badgesGrid" class="badges-grid"></div>
+        </div>
+
+      </section>
+
+      <!-- ============ 4. SEKME: İSTATİSTİK & GEÇMİŞ ============ -->
+      <section id="tab-stats" class="tab-panel">
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Trend & Performans</h2>
+              <div id="statsRangeSub" class="card-sub">Son 7 günlük yürüyüş özeti</div>
+            </div>
+            <div class="seg-control">
+              <button id="btnRange7" class="seg-btn active" type="button">7 Gün</button>
+              <button id="btnRange30" class="seg-btn" type="button">30 Gün</button>
+            </div>
+          </div>
+
+          <div class="stats-kpi-grid">
+            <div class="kpi-box">
+              <span class="kpi-lbl">Toplam Adım</span>
+              <strong id="statTotalSteps" class="kpi-val emerald-txt">0</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-lbl">Toplam Mesafe</span>
+              <strong id="statTotalKm" class="kpi-val cyan-txt">0,00 km</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-lbl">Günlük Ort.</span>
+              <strong id="statAvgSteps" class="kpi-val">0</strong>
+            </div>
+            <div class="kpi-box">
+              <span class="kpi-lbl">Hedef Başarısı</span>
+              <strong id="statGoalRate" class="kpi-val gold-txt">%0</strong>
+            </div>
+          </div>
+
+          <div id="periodChart" class="period-chart"></div>
+          <div class="chart-legend">
+            <span><i class="lg-dot lg-emerald"></i>Hedef Tamam</span>
+            <span><i class="lg-dot lg-sky"></i>Normal Gün</span>
+            <span><i class="lg-dot lg-gold"></i>Dönem Zirvesi</span>
+          </div>
+        </div>
+
+        <!-- WHO HAFTALIK AKTİF DAKİKA HEDEFİ -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">❤️ WHO Haftalık Sağlık Hedefi</h3>
+              <div id="whoSub" class="card-sub">Haftada 150 dk orta tempo aktif yürüyüş önerilir</div>
+            </div>
+            <strong id="whoPct" class="emerald-txt">%0</strong>
+          </div>
+          <div class="bar-track bar-track-lg">
+            <div id="whoBarFill" class="bar-fill bar-emerald" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <!-- GÜNLÜK GEÇMİŞ LİSTESİ + RAPOR PAYLAŞMA -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">📅 Günlük Yürüyüş Defteri</h3>
+              <div class="card-sub">Kayıtlı günler, KM ve hedef durumu</div>
+            </div>
+            <div class="btn-group-inline">
+              <button id="btnShareSummary" class="btn-ghost-sm" type="button">📤 Paylaş</button>
+              <button id="btnExportCsv" class="btn-ghost-sm" type="button">📄 CSV</button>
+            </div>
+          </div>
+          <div id="historyList" class="list-stack">
+            <div class="empty-msg">Günlük geçmişiniz burada birikecek.</div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ============ 5. SEKME: AYARLAR, WİDGET & GÜNCELLEME ============ -->
+      <section id="tab-settings" class="tab-panel">
+
+        <!-- ANA EKRAN WİDGET MERKEZİ -->
+        <div class="card widget-center-card">
+          <div class="card-head">
+            <div class="card-title-group">
+              <span class="title-icon">🧩</span>
+              <div>
+                <h2 class="card-title">Ana Ekran Widget'ları</h2>
+                <div class="card-sub">Uygulamayı açmadan ana ekrandan canlı takip</div>
+              </div>
+            </div>
+          </div>
+          <p class="hint-text">
+            İki farklı boyutta profesyonel widget eklenebilir: <strong>Büyük Pro (4×2)</strong> adım, KM, hedef barı, rekor/kalan ve kronometreyi; <strong>Kompakt (4×1)</strong> ise tek şeritte temel sayaç ve kronometreyi gösterir.
+          </p>
+          <div class="btn-row-2">
+            <button id="btnPinWidgetPro" class="btn btn-emerald" type="button">➕ 4×2 Pro Widget Ekle</button>
+            <button id="btnPinWidgetCompact" class="btn btn-sky" type="button">➕ 4×1 Kompakt Ekle</button>
+          </div>
+          <div class="mini-tip">
+            İpucu: Samsung/Android ana ekranında boş alana uzun basıp <em>Widget'lar → Adım Sayar Pro</em> yolundan da ekleyebilirsiniz.
+          </div>
+        </div>
+
+        <!-- HEDEF & KİŞİSEL PROFİL -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">🎯 Hedef & Kişisel Kalibrasyon</h3>
+              <div class="card-sub">KM ve kalori doğruluğu için profilinizi girin</div>
+            </div>
+          </div>
+
+          <div class="goal-presets">
+            <button class="preset-chip" data-goal="6000" type="button">6.000</button>
+            <button class="preset-chip" data-goal="8000" type="button">8.000</button>
+            <button class="preset-chip" data-goal="10000" type="button">10.000</button>
+            <button class="preset-chip" data-goal="12000" type="button">12.000</button>
+            <button class="preset-chip" data-goal="15000" type="button">15.000</button>
+          </div>
+
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Günlük Adım Hedefi</span>
+              <input id="setDailyGoal" type="number" min="500" max="100000" step="500" />
+            </label>
+            <label class="field">
+              <span>Cinsiyet</span>
+              <select id="setGender">
+                <option value="male">Erkek</option>
+                <option value="female">Kadın</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Boy (cm)</span>
+              <input id="setHeight" type="number" min="120" max="230" />
+            </label>
+            <label class="field">
+              <span>Kilo (kg)</span>
+              <input id="setWeight" type="number" min="35" max="200" />
+            </label>
+            <label class="field">
+              <span>Adım Boyu Modu</span>
+              <select id="setStrideMode">
+                <option value="auto">Boydan Otomatik</option>
+                <option value="custom">Özel (cm)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Adım Uzunluğu (cm)</span>
+              <input id="setCustomStride" type="number" step="0.5" min="35" max="140" />
+            </label>
+          </div>
+
+          <button id="btnSaveProfile" class="btn btn-emerald btn-full" type="button">💾 Profili & Hedefi Kaydet</button>
+
+          <!-- Adım Uzunluğu Kalibrasyon Sihirbazı -->
+          <div class="sub-box">
+            <div class="sub-box-title">📏 Hassas Adım Boyu Kalibrasyon Sihirbazı</div>
+            <div class="sub-box-desc">Bildiğiniz bir mesafeyi (ör. 100 m) yürüyüp kaç adım tuttuğunu girin; gerçek adım uzunluğunuzu santimetresine kadar bulalım:</div>
+            <div class="form-grid-2">
+              <label class="field">
+                <span>Atılan Adım</span>
+                <input id="calSteps" type="number" min="10" max="5000" placeholder="Örn: 135" />
+              </label>
+              <label class="field">
+                <span>Mesafe (Metre)</span>
+                <input id="calMeters" type="number" step="0.5" min="5" max="10000" placeholder="Örn: 100" />
+              </label>
+            </div>
+            <button id="btnRunCalibrate" class="btn btn-sky btn-full" type="button">✨ Hesapla & Uygula</button>
+          </div>
+        </div>
+
+        <!-- AKILLI KRONOMETRE & BİLDİRİM AYARLARI -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">⚙️ Akıllı Kronometre & Uyarılar</h3>
+              <div class="card-sub">Otomatik yürüyüş algılama ve kutlamalar</div>
+            </div>
+          </div>
+
+          <div class="toggle-list">
+            <label class="toggle-row">
+              <div>
+                <strong>Adımla Kronometre Otomatik Başlasın</strong>
+                <span>Yürümeye başladığınızda kronometre kendiliğinden açılır</span>
+              </div>
+              <input id="togAutoStartSw" type="checkbox" />
+            </label>
+
+            <div class="toggle-row">
+              <div>
+                <strong>Durunca Otomatik Duraklatma</strong>
+                <span>Adım gelmezse kronometre beklemeye alınır</span>
+              </div>
+              <select id="setAutoPauseSec" class="compact-select">
+                <option value="0">Kapalı</option>
+                <option value="15">15 sn</option>
+                <option value="20">20 sn</option>
+                <option value="30">30 sn</option>
+                <option value="60">60 sn</option>
+              </select>
+            </div>
+
+            <label class="toggle-row">
+              <div>
+                <strong>Kişisel Rekor Kutlama Bildirimi</strong>
+                <span>Kendi rekorunuzu kırdığınız anda titreşim & bildirim</span>
+              </div>
+              <input id="togRecordAlert" type="checkbox" />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <strong>Günlük Hedef Bildirimi</strong>
+                <span>Günlük adım hedefi dolunca kutla</span>
+              </div>
+              <input id="togGoalAlert" type="checkbox" />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <strong>Her 1 KM Dönüm Noktası Uyarısı</strong>
+                <span>1 km, 2 km, 3 km... tamamlandığında bildir</span>
+              </div>
+              <input id="togKmAlert" type="checkbox" />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <strong>Hareketsizlik Hatırlatıcısı (09:00–21:00)</strong>
+                <span>60 dk hareketsiz kalınca nazikçe hatırlat</span>
+              </div>
+              <input id="togInactivity" type="checkbox" />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <strong>Dev Ekran Modunda Ekranı Açık Tut</strong>
+                <span>Güneş altı büyük sayaç açıkken ekran kapanmaz</span>
+              </div>
+              <input id="togKeepScreen" type="checkbox" />
+            </label>
+
+            <label class="toggle-row">
+              <div>
+                <strong>7/24 Arka Plan Adım Takibi</strong>
+                <span>Uygulama kapalıyken de adımları sayar (Eco mod)</span>
+              </div>
+              <input id="togServiceEnabled" type="checkbox" />
+            </label>
+
+            <div class="toggle-row">
+              <div>
+                <strong>İvmeölçer Hassasiyeti (Yedek Motor)</strong>
+                <span>Donanım adım sayacı olmayan cihazlar için</span>
+              </div>
+              <select id="setSensitivity" class="compact-select">
+                <option value="low">Düşük</option>
+                <option value="medium">Orta</option>
+                <option value="high">Yüksek</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- İZİNLER & ARKA PLAN SAĞLIĞI -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">🛡️ İzinler & Kesintisiz Sayım</h3>
+              <div id="diagSensorDetail" class="card-sub">Sensör bilgisi yükleniyor...</div>
+            </div>
+          </div>
+          <div class="perm-list">
+            <div class="perm-row">
+              <div>
+                <strong>Fiziksel Aktivite İzni</strong>
+                <span>Donanım adım sayacı (TYPE_STEP_COUNTER) için zorunlu</span>
+              </div>
+              <span id="pBadgeActivity" class="chip chip-muted">--</span>
+            </div>
+            <div class="perm-row">
+              <div>
+                <strong>Bildirim İzni</strong>
+                <span>Canlı sayaç, rekor ve 1 km bildirimleri için</span>
+              </div>
+              <span id="pBadgeNotif" class="chip chip-muted">--</span>
+            </div>
+            <div class="perm-row">
+              <div>
+                <strong>Pil Optimizasyonu Muafiyeti</strong>
+                <span>Samsung arka plan uyutmasını önler</span>
+              </div>
+              <span id="pBadgeBattery" class="chip chip-muted">--</span>
+            </div>
+          </div>
+          <div class="btn-row-2" style="margin-top:10px;">
+            <button id="btnRequestPerms" class="btn btn-emerald" type="button">🔓 İzinleri Aç</button>
+            <button id="btnBatteryOpt" class="btn btn-dark" type="button">🔋 Pil Muafiyeti</button>
+          </div>
+        </div>
+
+        <!-- YEDEKLEME & MANUEL DÜZELTME -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title-sm">💼 Yedekleme & Hızlı Düzeltme</h3>
+              <div class="card-sub">Tüm geçmiş ve rekorları güvenle yedekleyin</div>
+            </div>
+          </div>
+          <div class="btn-row-2">
+            <button id="btnExportJson" class="btn btn-sky" type="button">📤 JSON Yedek Paylaş</button>
+            <button id="btnCopyJson" class="btn btn-dark" type="button">📋 Yedeği Kopyala</button>
+          </div>
+          <div class="sub-box">
+            <div class="sub-box-title">📥 Yedek Geri Yükle (JSON)</div>
+            <textarea id="inpRestoreJson" rows="2" placeholder="Daha önce kopyaladığınız JSON yedeğini buraya yapıştırın..."></textarea>
+            <button id="btnImportJson" class="btn btn-gold btn-full" type="button" style="margin-top:8px;">Yedeği Geri Yükle</button>
+          </div>
+          <div class="sub-box">
+            <div class="sub-box-title">🔧 Bugünkü Adım Manuel Düzeltme</div>
+            <div class="sub-box-desc">Telefonu yanınıza almadan yürüdüğünüz adımları ekleyebilirsiniz:</div>
+            <div class="btn-row-3">
+              <button class="btn btn-dark" data-adj="-100" type="button">−100</button>
+              <button class="btn btn-dark" data-adj="100" type="button">+100</button>
+              <button class="btn btn-dark" data-adj="500" type="button">+500</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TARAYICISIZ UYGULAMA İÇİ GÜNCELLEYİCİ -->
+        <div class="card updater-card">
+          <div class="card-head">
+            <div class="card-title-group">
+              <span class="title-icon">🚀</span>
+              <div>
+                <h3 class="card-title-sm">Uygulama İçi Güncelleyici</h3>
+                <div id="updaterVersionLine" class="card-sub">Yüklü sürüm: v1.0.0</div>
+              </div>
+            </div>
+            <button id="btnCheckUpdate" class="btn btn-sm btn-sky" type="button">Kontrol Et</button>
+          </div>
+          <div id="updaterStatusBox" class="updater-status">
+            Yeni sürüm kontrolü için "Kontrol Et" butonuna basın. Tarayıcı açmadan doğrudan indirip kurar.
+          </div>
+          <div id="updaterProgressWrap" class="hidden" style="margin-top:10px;">
+            <div class="goal-strip-head">
+              <span id="updaterProgLabel">İndiriliyor...</span>
+              <strong id="updaterProgPct">%0</strong>
+            </div>
+            <div class="bar-track">
+              <div id="updaterProgFill" class="bar-fill bar-emerald" style="width:0%;"></div>
+            </div>
+          </div>
+          <div id="updaterActionRow" class="btn-row-2 hidden" style="margin-top:10px;">
+            <button id="btnDownloadInstall" class="btn btn-emerald" type="button">⬇️ İndir & Kur</button>
+            <button id="btnOpenInstallPerm" class="btn btn-gold hidden" type="button">🔓 Kurulum İzni Aç</button>
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- ALT NAVİGASYON -->
+    <nav class="bottom-nav" aria-label="Ana menü">
+      <button class="nav-item active" data-tab="tab-home" type="button">
+        <span class="nav-ic">👟</span>
+        <span class="nav-lb">Sayaç</span>
+      </button>
+      <button class="nav-item" data-tab="tab-stopwatch" type="button">
+        <span class="nav-ic">⏱️</span>
+        <span class="nav-lb">Kronometre</span>
+      </button>
+      <button class="nav-item" data-tab="tab-records" type="button">
+        <span class="nav-ic">🏆</span>
+        <span class="nav-lb">Rekorlar</span>
+      </button>
+      <button class="nav-item" data-tab="tab-stats" type="button">
+        <span class="nav-ic">📊</span>
+        <span class="nav-lb">İstatistik</span>
+      </button>
+      <button class="nav-item" data-tab="tab-settings" type="button">
+        <span class="nav-ic">⚙️</span>
+        <span class="nav-lb">Ayarlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- DEV EKRAN (GÜNEŞ ALTI ULTRA KOLAY GÖRÜNÜM) OVERLAY -->
+  <div id="bigModeOverlay" class="big-overlay hidden" role="dialog" aria-modal="true">
+    <div class="big-top">
+      <span class="big-brand">👟 DEV SAYAÇ MODU</span>
+      <button id="btnCloseBigMode" class="btn btn-sm btn-dark" type="button">✕ Kapat</button>
+    </div>
+
+    <div class="big-center">
+      <div class="big-lbl">BUGÜNKÜ ADIM</div>
+      <div id="bigSteps" class="big-steps">0</div>
+      <div id="bigKm" class="big-km">0,00 km</div>
+      <div id="bigGoalLine" class="big-goal">Hedef %0 • 10.000 adım kaldı</div>
+
+      <div class="big-record-box">
+        <div class="big-rec-title" id="bigRecTitle">🏆 REKORA KALAN</div>
+        <div id="bigRecVal" class="big-rec-val">-- adım</div>
+        <div id="bigRecMeta" class="big-rec-meta">Rekor: 0 adım (0,00 km)</div>
+      </div>
+
+      <div class="big-sw-box">
+        <div class="big-sw-lbl">⏱️ KRONOMETRE</div>
+        <div id="bigSwClock" class="big-sw-clock">00:00:00</div>
+        <div id="bigSwMeta" class="big-sw-meta">0 adım • 0,00 km</div>
+        <div class="big-sw-btns">
+          <button id="btnBigSwToggle" class="btn btn-emerald btn-lg flex-2" type="button">▶ Başlat</button>
+          <button id="btnBigSwLap" class="btn btn-sky btn-lg flex-1" type="button">🏁 Tur</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST BİLDİRİM -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="analytics.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

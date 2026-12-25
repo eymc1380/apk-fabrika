@@ -1,0 +1,13 @@
+{
+  "name": "adim-sayar",
+  "version": "1.0.0",
+  "description": "Adım Sayar Pro — Canlı adım sayacı, kişisel rekor ve kalan adım/km takibi, akıllı adım kronometresi, ana ekran widget'ları ve sağlık istatistikleri",
+  "scripts": {
+    "test": "node test/analytics.test.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  }
+}

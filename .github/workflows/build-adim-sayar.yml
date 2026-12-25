@@ -1,0 +1,172 @@
+name: Adım Sayar Pro APK Derleyici
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "adim-sayar/**"
+      - ".github/workflows/build-adim-sayar.yml"
+  workflow_dispatch:
+
+jobs:
+  build-adim-sayar-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: adim-sayar
+    steps:
+      - name: 1. Depoyu Klonla
+        uses: actions/checkout@v4
+
+      - name: 2. Node.js 20 Kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 2b. Analitik Motor Söz Dizimi ve Birim Testlerini Çalıştır
+        run: |
+          node --check www/analytics.js
+          node --check www/app.js
+          npm test
+
+      - name: 3. Java JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 3b. Gradle Önbelleğini Hazırla
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-adim-sayar-${{ hashFiles('adim-sayar/package.json', '.github/workflows/build-adim-sayar.yml') }}
+          restore-keys: |
+            gradle-adim-sayar-
+
+      - name: 4. Capacitor Projesini ve Yerel Dosyaları Hazırla
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+          # Manifest ve Java kaynaklarını kopyala
+          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/java/com/erhan/adimsayar
+          cp native/java/*.java android/app/src/main/java/com/erhan/adimsayar/
+
+          # Capacitor varsayılan simge/splash dosyalarını temizle
+          rm -rf android/app/src/main/res/drawable-v24
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
+          rm -f android/app/src/main/res/values/ic_launcher_background.xml
+          rm -f android/app/src/main/res/drawable/splash.png
+          rm -rf android/app/src/main/res/drawable-land-* android/app/src/main/res/drawable-port-*
+
+          # Tema, XML, Widget layout ve simge kaynaklarını kopyala
+          mkdir -p android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/layout
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+
+          cp native/res/values/*.xml android/app/src/main/res/values/
+          cp native/res/drawable/*.xml android/app/src/main/res/drawable/
+          cp native/res/layout/*.xml android/app/src/main/res/layout/
+          cp native/res/xml/*.xml android/app/src/main/res/xml/
+
+          # Özel Adım Sayar Pro simgelerini üret (tüm yoğunluklar + Android 8+ adaptive)
+          python3 native/gen_icons.py android/app/src/main/res
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/splash_bg"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+      - name: 5. Sabit Keystore Kopyala ve İmzalama Yapılandırmasını Ekle
+        run: |
+          cp native/release.keystore android/app/release.keystore
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 24/g' android/variables.gradle
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                  }
+              }
+          }
+          EOF
+
+          APP_VER=$(node -p "require('./package.json').version")
+          cat << EOF >> android/app/build.gradle
+
+          android {
+              defaultConfig {
+                  versionCode = 100 + ${{ github.run_number }}
+                  versionName = "${APP_VER}"
+              }
+              signingConfigs {
+                  release {
+                      storeFile file('release.keystore')
+                      storePassword 'erhan123'
+                      keyAlias 'adimsayar'
+                      keyPassword 'erhan123'
+                      v1SigningEnabled true
+                      v2SigningEnabled true
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
+
+      - name: 6. APK Dosyasını Derle ve İmzala (Gradle)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --max-workers=2
+
+      - name: 7. Sürümlü İmzalı APK Dosyasını Hazırla
+        run: |
+          APP_VER=$(node -p "require('./package.json').version")
+          echo "APP_VER=$APP_VER" >> $GITHUB_ENV
+          echo "APK_FILE=adim-sayar-v${APP_VER}.apk" >> $GITHUB_ENV
+          cp android/app/build/outputs/apk/release/app-release.apk "adim-sayar-v${APP_VER}.apk"
+
+      - name: 8. APK Artifact Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: adim-sayar-v${{ env.APP_VER }}
+          path: adim-sayar/${{ env.APK_FILE }}
+
+      - name: 9. Doğrudan İndirilebilir APK Release Yayınla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Adım Sayar Pro v${APP_VER}: Ultra okunaklı dev adım sayacı ve güneş altı Dev Mod, kendi rekoru & rekora kalan adım/km takibi, rekor km değeri, adımla otomatik başlayan/duraklayan yürüyüş kronometresi (tur & seans geçmişi), 4x2 Pro ve 4x1 Kompakt ana ekran widget'ları, donanım adım sensörü (Eco 7/24), adım boyu kalibrasyon sihirbazı, 7/30 günlük grafikler, 12 başarı rozeti ve tarayıcısız uygulama içi güncelleyici."
+          if gh release view adim-sayar-latest >/dev/null 2>&1; then
+            for OLD_ASSET in $(gh release view adim-sayar-latest --json assets --jq '.assets[].name'); do
+              gh release delete-asset adim-sayar-latest "$OLD_ASSET" --yes || true
+            done
+            gh release upload adim-sayar-latest "${APK_FILE}" --clobber
+            gh release edit adim-sayar-latest --title "Adım Sayar Pro v${APP_VER} (Doğrudan APK İndir)" --notes "$NOTES"
+          else
+            gh release create adim-sayar-latest "${APK_FILE}" \
+              --title "Adım Sayar Pro v${APP_VER} (Doğrudan APK İndir)" \
+              --notes "$NOTES"
+          fi

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Dış arka halka (koyu turkuaz) -->
+    <path
+        android:fillColor="#0f1d33"
+        android:strokeColor="#1e3a5f"
+        android:strokeWidth="4.2"
+        android:pathData="M54,20 A34,34 0 1,1 53.99,20 Z" />
+
+    <!-- Aktif Zümrüt İlerleme Yayı -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#10b981"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,20 A34,34 0 1,1 24.5,71" />
+
+    <!-- Altın Rekor Kıvılcım Noktası (Yayın ucunda) -->
+    <path
+        android:fillColor="#fbbf24"
+        android:pathData="M54,14 L56.1,18.2 L60.7,18.9 L57.3,22.1 L58.1,26.6 L54,24.4 L49.9,26.6 L50.7,22.1 L47.3,18.9 L51.9,18.2 Z" />
+
+    <!-- Sol Ayak İzi (Ön Taban) -->
+    <path
+        android:fillColor="#34d399"
+        android:pathData="M43.5,38 C47.5,38 50,42.5 49.5,48.5 C49.1,53 46.8,56 43.2,56 C39.5,56 37.5,52.2 38,47 C38.5,41.8 40.3,38 43.5,38 Z" />
+    <!-- Sol Ayak İzi (Topuk) -->
+    <path
+        android:fillColor="#10b981"
+        android:pathData="M43.8,59 C46.8,59 48.5,61.6 48.2,64.8 C47.9,67.6 45.8,69.5 43.4,69.5 C40.8,69.5 39.2,67.3 39.6,64.2 C40,61.2 41.4,59 43.8,59 Z" />
+
+    <!-- Sağ Ayak İzi (Ön Taban - ileri adım) -->
+    <path
+        android:fillColor="#38bdf8"
+        android:pathData="M64.5,45 C68.2,45 70.3,49.4 69.8,55.2 C69.3,59.8 66.8,62.8 63.4,62.8 C59.8,62.8 58,59.2 58.4,54 C58.9,48.8 61.1,45 64.5,45 Z" />
+    <!-- Sağ Ayak İzi (Topuk) -->
+    <path
+        android:fillColor="#0ea5e9"
+        android:pathData="M63.8,65.8 C66.8,65.8 68.5,68.2 68.2,71.2 C67.9,74 65.8,76 63.2,76 C60.6,76 59,73.8 59.4,70.8 C59.8,67.8 61.4,65.8 63.8,65.8 Z" />
+
+</vector>
