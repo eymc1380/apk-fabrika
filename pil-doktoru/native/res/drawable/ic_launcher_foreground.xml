@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pil Üst Kutbu -->
+    <path
+        android:fillColor="#38bdf8"
+        android:pathData="M45,20 L63,20 Q65,20 65,22 L65,26 L43,26 L43,22 Q43,20 45,20 Z" />
+    <!-- Pil Dış Gövdesi -->
+    <path
+        android:fillColor="#0f1e36"
+        android:strokeColor="#10b981"
+        android:strokeWidth="3.6"
+        android:pathData="M34,26 L74,26 Q80,26 80,32 L80,80 Q80,86 74,86 L34,86 Q28,86 28,80 L28,32 Q28,26 34,26 Z" />
+    <!-- Pil Doluluk Tabanı -->
+    <path
+        android:fillColor="#0d3b38"
+        android:pathData="M33,58 L75,58 L75,79 Q75,81 73,81 L35,81 Q33,81 33,79 Z" />
+    <!-- Şimşek Simgesi -->
+    <path
+        android:fillColor="#10b981"
+        android:pathData="M58,34 L42,57 L53,57 L49,77 L66,53 L55,53 Z" />
+    <!-- Nabız / Sağlık Çizgisi Rozeti -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38bdf8"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,72 L43,72 L46,66 L50,76 L54,68 L57,72 L74,72" />
+</vector>

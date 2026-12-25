@@ -1,0 +1,593 @@
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.PilAnalytics = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function isFiniteNum(v) {
+    return typeof v === 'number' && Number.isFinite(v);
+  }
+
+  function pluggedLabel(plugged, usbType) {
+    if (usbType && typeof usbType === 'string' && usbType.trim() && usbType !== 'Unknown') {
+      const cleaned = usbType.replace(/[\[\]]/g, '').trim();
+      if (plugged === 4) return 'Kablosuz (' + cleaned + ')';
+      if (plugged === 2) return 'USB Port (' + cleaned + ')';
+      if (plugged === 1) return 'AC Adaptör (' + cleaned + ')';
+    }
+    switch (plugged) {
+      case 1: return 'AC Adaptör (Priz)';
+      case 2: return 'USB Portu (PC)';
+      case 4: return 'Kablosuz Şarj (Qi)';
+      case 8: return 'Dock İstasyonu';
+      default: return 'Batarya (Prizsiz)';
+    }
+  }
+
+  function healthCodeLabel(code) {
+    switch (code) {
+      case 2: return { text: 'İyi (Donanım Onaylı)', tone: 'good' };
+      case 3: return { text: 'Aşırı Sıcak!', tone: 'danger' };
+      case 4: return { text: 'Ölü / Arızalı Hücre', tone: 'danger' };
+      case 5: return { text: 'Aşırı Voltaj!', tone: 'danger' };
+      case 6: return { text: 'Belirsiz Arıza', tone: 'danger' };
+      case 7: return { text: 'Çok Soğuk', tone: 'warn' };
+      default: return { text: 'Bilinmiyor', tone: 'muted' };
+    }
+  }
+
+  function thermalStatusLabel(code) {
+    switch (code) {
+      case 0: return { text: 'Serin / Normal', tone: 'good' };
+      case 1: return { text: 'Hafif Ilık', tone: 'good' };
+      case 2: return { text: 'Orta Sıcaklık', tone: 'warn' };
+      case 3: return { text: 'Sıcak (Kısma Başladı)', tone: 'warn' };
+      case 4: return { text: 'Kritik Sıcaklık!', tone: 'danger' };
+      case 5: return { text: 'Acil Termal Koruma!', tone: 'danger' };
+      case 6: return { text: 'Kapanma Eşiği!', tone: 'danger' };
+      default: return { text: 'Normal', tone: 'good' };
+    }
+  }
+
+  function temperatureBadge(tempC) {
+    if (!isFiniteNum(tempC) || tempC <= 0) return { text: 'Ölçülüyor', tone: 'muted' };
+    if (tempC < 10) return { text: 'Soğuk (Riskli)', tone: 'warn' };
+    if (tempC < 28) return { text: 'Serin (İdeal)', tone: 'good' };
+    if (tempC < 36) return { text: 'Normal', tone: 'good' };
+    if (tempC < 41) return { text: 'Ilık', tone: 'warn' };
+    if (tempC < 45) return { text: 'Sıcak!', tone: 'danger' };
+    return { text: 'Aşırı Sıcak!', tone: 'danger' };
+  }
+
+  /**
+   * Şarj hızını ve tahmini protokol sınıfını belirler.
+   */
+  function classifyCharger(snap) {
+    if (!snap) return { label: 'Bekleniyor', badge: 'muted', tier: 'idle' };
+    if (snap.isFull) return { label: 'Tam Dolu', badge: 'good', tier: 'full' };
+    if (!snap.isPlugged && !snap.isCharging) {
+      const ma = isFiniteNum(snap.currentMa) ? Math.abs(snap.currentMa) : 0;
+      if (ma > 1400) return { label: 'Yüksek Deşarj', badge: 'danger', tier: 'heavy_drain' };
+      if (ma > 650) return { label: 'Aktif Kullanım', badge: 'warn', tier: 'active_drain' };
+      return { label: 'Pil Kullanımda', badge: 'accent', tier: 'drain' };
+    }
+
+    const w = isFiniteNum(snap.powerW) ? snap.powerW : 0;
+    const plugged = snap.plugged || 0;
+    const level = isFiniteNum(snap.level) ? snap.level : 0;
+
+    if (plugged === 4) {
+      if (w >= 12) return { label: 'Hızlı Kablosuz Şarj', badge: 'good', tier: 'wireless_fast' };
+      return { label: 'Kablosuz Şarj (Qi)', badge: 'accent', tier: 'wireless' };
+    }
+    if (w < 0.3 && level >= 95) {
+      return { label: 'Damlama / Tamamlama', badge: 'good', tier: 'trickle' };
+    }
+    if (w >= 48) return { label: 'Ultra / Hyper Şarj', badge: 'purple', tier: 'ultra' };
+    if (w >= 24) return { label: 'Süper Hızlı Şarj (PD/PPS)', badge: 'good', tier: 'super_fast' };
+    if (w >= 13) return { label: 'Hızlı Şarj (QC/PD)', badge: 'good', tier: 'fast' };
+    if (w >= 6.5) return { label: 'Standart Şarj', badge: 'accent', tier: 'standard' };
+    if (level >= 85 && w >= 2) return { label: 'CV Koruma Şarjı', badge: 'accent', tier: 'cv_taper' };
+    if (plugged === 2) return { label: 'Yavaş USB Şarjı', badge: 'warn', tier: 'slow_usb' };
+    return { label: 'Yavaş Şarj (Kablo/Adaptör Kontrol)', badge: 'warn', tier: 'slow' };
+  }
+
+  /**
+   * CC-CV (Sabit Akım - Sabit Voltaj) Li-Ion şarj eğrisiyle %hedef ve %100 kalan süre tahmini.
+   */
+  function estimateChargeTimes(snap, effectiveCapMah, targetPct) {
+    const target = clamp(isFiniteNum(targetPct) ? targetPct : 80, 50, 100);
+    if (!snap || !snap.isPlugged || snap.isFull || snap.level >= 100) {
+      return { toTargetMs: 0, toFullMs: 0, targetPct: target, pctPerHour: 0 };
+    }
+    const level = clamp(snap.level || 0, 0, 100);
+    const cap = isFiniteNum(effectiveCapMah) && effectiveCapMah > 500 ? effectiveCapMah : 4500;
+    const curMa = isFiniteNum(snap.currentMa) && snap.currentMa > 40
+      ? snap.currentMa
+      : (isFiniteNum(snap.currentAvgMa) && snap.currentAvgMa > 40 ? snap.currentAvgMa : 0);
+
+    // Android native tahmini varsa referans al
+    const sysRemainMs = isFiniteNum(snap.chargeRemainMs) && snap.chargeRemainMs > 0 ? snap.chargeRemainMs : -1;
+
+    if (curMa <= 40) {
+      return {
+        toTargetMs: level >= target ? 0 : (sysRemainMs > 0 ? Math.round(sysRemainMs * ((target - level) / Math.max(1, 100 - level))) : -1),
+        toFullMs: sysRemainMs,
+        targetPct: target,
+        pctPerHour: 0
+      };
+    }
+
+    // %80 altı lineer CC, %80 üstü 1.55x yavaşlayan CV aşaması
+    function calcSegmentMs(fromPct, toPct) {
+      if (toPct <= fromPct) return 0;
+      const ccFrom = fromPct;
+      const ccTo = Math.min(toPct, 80);
+      const ccPct = Math.max(0, ccTo - ccFrom);
+      const cvFrom = Math.max(fromPct, 80);
+      const cvTo = toPct;
+      const cvPct = Math.max(0, cvTo - cvFrom);
+
+      const ccHours = ((ccPct / 100) * cap) / curMa;
+      // Şu an zaten %80 üstündeysek mevcut akım zaten düşmüş olduğundan daha küçük çarpan uygula
+      const cvFactor = fromPct >= 82 ? 1.18 : 1.55;
+      const cvHours = (((cvPct / 100) * cap) / curMa) * cvFactor;
+      return Math.round((ccHours + cvHours) * 3600000);
+    }
+
+    let toFullMs = calcSegmentMs(level, 100);
+    if (sysRemainMs > 0 && toFullMs > 0) {
+      // Android sistem tahmini + kendi gerçek akım modelimizi harmanla
+      toFullMs = Math.round(toFullMs * 0.65 + sysRemainMs * 0.35);
+    }
+    const toTargetMs = level >= target ? 0 : calcSegmentMs(level, target);
+    const pctPerHour = Math.round(((curMa / cap) * 100) * 10) / 10;
+
+    return {
+      toTargetMs: toTargetMs,
+      toFullMs: toFullMs,
+      targetPct: target,
+      pctPerHour: pctPerHour
+    };
+  }
+
+  /**
+   * Ekran açık, ekran kapalı ve kombine kalan kullanım süresi tahmini.
+   */
+  function estimateDischargeTimes(snap, state, effectiveCapMah) {
+    if (!snap) return { screenOnMs: -1, screenOffMs: -1, combinedMs: -1, drainPctPerHour: 0 };
+    const level = clamp(snap.level || 0, 0, 100);
+    const cap = isFiniteNum(effectiveCapMah) && effectiveCapMah > 500 ? effectiveCapMah : 4500;
+    const remainMah = isFiniteNum(snap.chargeCounterMah) && snap.chargeCounterMah > 20
+      ? snap.chargeCounterMah
+      : (cap * (level / 100));
+
+    const liveDrainMa = (!snap.isPlugged && isFiniteNum(snap.currentMa) && snap.currentMa < -15)
+      ? Math.abs(snap.currentMa)
+      : 0;
+
+    const trackedOn = state && isFiniteNum(state.screenOnDrainMa) && state.screenOnDrainMa > 50 ? state.screenOnDrainMa : 0;
+    const trackedOff = state && isFiniteNum(state.screenOffDrainMa) && state.screenOffDrainMa > 5 ? state.screenOffDrainMa : 0;
+
+    const onMa = trackedOn > 0
+      ? (liveDrainMa > 80 && snap.screenOn ? (trackedOn * 0.7 + liveDrainMa * 0.3) : trackedOn)
+      : (liveDrainMa > 80 ? liveDrainMa : Math.round(cap * 0.11)); // ~9 saatlik varsayılan
+
+    const offMa = trackedOff > 0
+      ? trackedOff
+      : Math.max(18, Math.round(cap * 0.008)); // ~%0.8/saat derin uyku varsayılanı
+
+    // Kombine: %28 ekran açık + %72 ekran kapalı karma profil
+    const combinedMa = onMa * 0.28 + offMa * 0.72;
+
+    const screenOnMs = onMa > 10 ? Math.round((remainMah / onMa) * 3600000) : -1;
+    const screenOffMs = offMa > 5 ? Math.round((remainMah / offMa) * 3600000) : -1;
+    const combinedMs = combinedMa > 10 ? Math.round((remainMah / combinedMa) * 3600000) : -1;
+    const activeMa = liveDrainMa > 10 ? liveDrainMa : onMa;
+    const drainPctPerHour = Math.round(((activeMa / cap) * 100) * 10) / 10;
+
+    return {
+      remainMah: Math.round(remainMah),
+      screenOnMa: Math.round(onMa),
+      screenOffMa: Math.round(offMa),
+      screenOnMs: screenOnMs,
+      screenOffMs: screenOffMs,
+      combinedMs: combinedMs,
+      drainPctPerHour: drainPctPerHour
+    };
+  }
+
+  /**
+   * Li-Ion elektrokimyasal aşınma eğrisi simülatörü (fromPct -> toPct tek şarj aşınma katsayısı).
+   */
+  function computeLiIonWearCycles(fromPct, toPct) {
+    const a = clamp(Math.round(fromPct), 0, 100);
+    const b = clamp(Math.round(toPct), 0, 100);
+    if (b <= a) return 0;
+    let total = 0;
+    for (let p = a + 1; p <= b; p++) {
+      let factor = 0.25;
+      if (p > 92) factor = 5.55;
+      else if (p > 85) factor = 2.80;
+      else if (p > 75) factor = 1.35;
+      else if (p > 60) factor = 0.50;
+      total += 0.01 * factor;
+    }
+    return Math.round(total * 1000) / 1000;
+  }
+
+  /**
+   * Çok kaynaklı bilimsel Pil Sağlık Raporu:
+   * - Donanım/Kernel SOH & charge_full
+   * - Coulomb + charge_counter şarj oturumları ağırlıklı ortalaması
+   * - İç direnç (mΩ) analizi
+   * - Döngü / aşınma & kişisel öneriler
+   */
+  function computeBatteryHealthReport(snap, state) {
+    const s = state || {};
+    const designMah = (snap && isFiniteNum(snap.designMah) && snap.designMah > 200) ? snap.designMah : 0;
+    const kernelFullMah = (snap && isFiniteNum(snap.kernelFullMah) && snap.kernelFullMah > 200) ? snap.kernelFullMah : 0;
+    const hardwareSoh = (snap && isFiniteNum(snap.hardwareSoh) && snap.hardwareSoh > 10) ? snap.hardwareSoh : 0;
+
+    // Ağırlıklı oturum kapasite tahmini
+    const capList = Array.isArray(s.capacityEstimates) ? s.capacityEstimates : [];
+    let wSum = 0;
+    let valSum = 0;
+    for (let i = 0; i < capList.length; i++) {
+      const item = capList[i];
+      if (!item || !isFiniteNum(item.estMah) || item.estMah < 800) continue;
+      // Son oturumlar biraz daha ağır + yüksek deltaPct daha güvenilir
+      const recency = Math.pow(0.92, i);
+      const w = (isFiniteNum(item.weight) ? item.weight : 0.5) * recency;
+      wSum += w;
+      valSum += item.estMah * w;
+    }
+    const sessionEstMah = wSum > 0 ? Math.round(valSum / wSum) : 0;
+
+    // İç direnç (mΩ) ortalaması (aykırı değerleri kırparak median benzeri)
+    const resList = Array.isArray(s.resistanceSamples) ? s.resistanceSamples : [];
+    const rVals = resList
+      .map(function (x) { return x && isFiniteNum(x.mohm) ? x.mohm : NaN; })
+      .filter(function (v) { return isFiniteNum(v) && v >= 15 && v <= 600; })
+      .sort(function (a, b) { return a - b; });
+    let internalResistanceMohm = 0;
+    if (rVals.length > 0) {
+      internalResistanceMohm = Math.round(rVals[Math.floor(rVals.length / 2)]);
+    } else if (snap && isFiniteNum(snap.kernelResistanceMohm) && snap.kernelResistanceMohm > 0) {
+      internalResistanceMohm = Math.round(snap.kernelResistanceMohm);
+    }
+
+    let resistanceStatus = { label: 'Ölçüm Bekleniyor', tone: 'muted' };
+    if (internalResistanceMohm > 0) {
+      if (internalResistanceMohm <= 110) resistanceStatus = { label: 'Mükemmel (Düşük Direnç)', tone: 'good' };
+      else if (internalResistanceMohm <= 185) resistanceStatus = { label: 'İyi / Normal', tone: 'good' };
+      else if (internalResistanceMohm <= 270) resistanceStatus = { label: 'Orta (Yaşlanma Belirtisi)', tone: 'warn' };
+      else resistanceStatus = { label: 'Yüksek Direnç (Yıpranmış)', tone: 'danger' };
+    }
+
+    // Birleşik etkin kapasite & sağlık yüzdesi
+    let effectiveCapMah = 0;
+    let healthPct = 0;
+    let source = 'Kalibrasyon Bekleniyor';
+    let confidence = 'Düşük';
+
+    if (kernelFullMah > 200 && sessionEstMah > 200) {
+      effectiveCapMah = Math.round(kernelFullMah * 0.55 + sessionEstMah * 0.45);
+      source = 'Kernel Donanım + Oturum Ölçümü';
+      confidence = 'Çok Yüksek';
+    } else if (kernelFullMah > 200) {
+      effectiveCapMah = Math.round(kernelFullMah);
+      source = 'Kernel / Fuel-Gauge Donanım';
+      confidence = 'Yüksek';
+    } else if (sessionEstMah > 200) {
+      effectiveCapMah = sessionEstMah;
+      source = capList.length >= 3 ? 'Çoklu Şarj Oturumu Ölçümü' : 'İlk Şarj Oturumu Tahmini';
+      confidence = capList.length >= 3 ? 'Yüksek' : 'Orta';
+    } else if (hardwareSoh > 0 && designMah > 200) {
+      effectiveCapMah = Math.round(designMah * (hardwareSoh / 100));
+      source = 'Android / Kernel SOH';
+      confidence = 'Yüksek';
+    } else if (designMah > 200) {
+      effectiveCapMah = designMah;
+    }
+
+    if (hardwareSoh > 0 && sessionEstMah > 200 && designMah > 200) {
+      const sessPct = clamp((sessionEstMah / designMah) * 100, 20, 105);
+      healthPct = Math.round((hardwareSoh * 0.55 + sessPct * 0.45) * 10) / 10;
+    } else if (designMah > 200 && effectiveCapMah > 200 && source !== 'Kalibrasyon Bekleniyor') {
+      healthPct = Math.round(clamp((effectiveCapMah / designMah) * 100, 20, 105) * 10) / 10;
+    } else if (hardwareSoh > 0) {
+      healthPct = hardwareSoh;
+    }
+
+    const cappedHealth = healthPct > 0 ? Math.min(100, healthPct) : 0;
+    const lostMah = (designMah > 200 && effectiveCapMah > 200 && effectiveCapMah < designMah)
+      ? Math.round(designMah - effectiveCapMah)
+      : 0;
+
+    let grade = '—';
+    let gradeLabel = 'İlk %15+ şarj oturumu bekleniyor';
+    let gradeTone = 'muted';
+    if (cappedHealth >= 94) { grade = 'A+'; gradeLabel = 'Mükemmel — Fabrika Performansı'; gradeTone = 'good'; }
+    else if (cappedHealth >= 88) { grade = 'A'; gradeLabel = 'Çok İyi — Sağlıklı Batarya'; gradeTone = 'good'; }
+    else if (cappedHealth >= 82) { grade = 'B+'; gradeLabel = 'İyi — Normal Kullanım Aşınması'; gradeTone = 'accent'; }
+    else if (cappedHealth >= 75) { grade = 'B'; gradeLabel = 'Orta — Kapasite Kaybı Hissedilebilir'; gradeTone = 'warn'; }
+    else if (cappedHealth >= 65) { grade = 'C'; gradeLabel = 'Zayıf — Pil Değişimi Düşünülebilir'; gradeTone = 'warn'; }
+    else if (cappedHealth > 0) { grade = 'D'; gradeLabel = 'Yıpranmış — Pil Değişimi Önerilir'; gradeTone = 'danger'; }
+
+    // Akıllı öneriler
+    const advice = [];
+    if (snap && isFiniteNum(snap.tempC) && snap.tempC >= 40) {
+      advice.push({ tone: 'danger', title: 'Sıcaklık Yüksek (' + snap.tempC.toFixed(1) + '°C)', text: '40°C üstü ısı Li-Ion hücre yaşlanmasını hızlandırır. Kılıfı çıkarın ve şarjda ağır oyun oynamayın.' });
+    }
+    if (snap && snap.health && snap.health !== 2 && snap.health !== 1) {
+      const hInfo = healthCodeLabel(snap.health);
+      advice.push({ tone: 'danger', title: 'Donanım Sağlık Uyarısı: ' + hInfo.text, text: 'Android pil denetleyicisi anormal durum bildiriyor. Adaptör ve kabloyu kontrol edin.' });
+    }
+    if (internalResistanceMohm >= 250) {
+      advice.push({ tone: 'warn', title: 'İç Direnç Yüksek (' + internalResistanceMohm + ' mΩ)', text: 'Yüksek iç direnç ani yüzde düşüşlerine ve yük altında ısınmaya neden olabilir.' });
+    }
+    if (!s.settings || !s.settings.chargeLimitEnabled) {
+      advice.push({ tone: 'accent', title: '%80 Şarj Limiti Alarmını Açın', text: 'Pili %20–%80 aralığında kullanmak 0–%100 şarj etmeye göre pil ömrünü yaklaşık 3 kat uzatır.' });
+    }
+    if (capList.length === 0 && kernelFullMah <= 0) {
+      advice.push({ tone: 'accent', title: 'Gerçek Kapasite Kalibrasyonu', text: 'Telefonu en az %15 aralıktan fazla (örn. %25 → %85) tek seferde şarj ettiğinizde Coulomb ölçümü devreye girer.' });
+    }
+    if (snap && isFiniteNum(snap.deepSleepPct) && snap.deepSleepPct < 35 && snap.elapsedMs > 3600000) {
+      advice.push({ tone: 'warn', title: 'Derin Uyku Oranı Düşük (%' + snap.deepSleepPct.toFixed(0) + ')', text: 'Arka planda cihazı uyandıran (wakelock) uygulamalar olabilir. Tüketim sekmesinden kontrol edin.' });
+    }
+    if (advice.length === 0) {
+      advice.push({ tone: 'good', title: 'Pil Durumu Dengeli', text: 'Sıcaklık, voltaj ve şarj parametreleri sağlıklı sınırlar içinde görünüyor.' });
+    }
+
+    return {
+      designMah: designMah,
+      kernelFullMah: kernelFullMah,
+      sessionEstMah: sessionEstMah,
+      sessionCount: capList.length,
+      effectiveCapMah: effectiveCapMah,
+      lostMah: lostMah,
+      healthPct: cappedHealth,
+      rawHealthPct: healthPct,
+      source: source,
+      confidence: confidence,
+      grade: grade,
+      gradeLabel: gradeLabel,
+      gradeTone: gradeTone,
+      internalResistanceMohm: internalResistanceMohm,
+      resistanceSamplesCount: rVals.length,
+      resistanceStatus: resistanceStatus,
+      hardwareCycleCount: (snap && isFiniteNum(snap.cycleCount) && snap.cycleCount >= 0) ? snap.cycleCount : null,
+      trackedWearCycles: isFiniteNum(s.totalWearCycles) ? Math.round(s.totalWearCycles * 100) / 100 : 0,
+      advice: advice
+    };
+  }
+
+  /**
+   * 30 saniyelik Şarj Kablosu & Adaptör Hız Testi değerlendiricisi.
+   */
+  function scoreChargerBenchmark(samples, label) {
+    const valid = (samples || []).filter(function (p) {
+      return p && isFiniteNum(p.w) && isFiniteNum(p.ma) && p.mv > 0;
+    });
+    if (valid.length === 0) {
+      return {
+        valid: false,
+        score: 0,
+        grade: '—',
+        verdict: 'Geçerli şarj ölçümü alınamadı. Şarj kablosunun takılı olduğundan emin olun.'
+      };
+    }
+
+    let sumW = 0, peakW = 0, sumMa = 0, peakMa = 0, minMv = Infinity, maxMv = 0, sumMv = 0;
+    let minW = Infinity;
+    for (let i = 0; i < valid.length; i++) {
+      const p = valid[i];
+      const w = Math.max(0, p.w);
+      const ma = Math.max(0, p.ma);
+      sumW += w;
+      if (w > peakW) peakW = w;
+      if (w < minW) minW = w;
+      sumMa += ma;
+      if (ma > peakMa) peakMa = ma;
+      sumMv += p.mv;
+      if (p.mv < minMv) minMv = p.mv;
+      if (p.mv > maxMv) maxMv = p.mv;
+    }
+
+    const n = valid.length;
+    const avgW = sumW / n;
+    const avgMa = sumMa / n;
+    const avgMv = sumMv / n;
+    const voltRippleMv = maxMv - minMv;
+    const startTempC = valid[0].tempC || 0;
+    const endTempC = valid[n - 1].tempC || 0;
+    const tempRiseC = Math.round((endTempC - startTempC) * 10) / 10;
+
+    // 1. Güç puanı (0-55): 5W=15, 15W=35, 25W=46, 40W+=55
+    let powerPts = 0;
+    if (avgW >= 40) powerPts = 55;
+    else if (avgW >= 25) powerPts = 45 + ((avgW - 25) / 15) * 10;
+    else if (avgW >= 14) powerPts = 32 + ((avgW - 14) / 11) * 13;
+    else if (avgW >= 7) powerPts = 18 + ((avgW - 7) / 7) * 14;
+    else powerPts = Math.max(2, (avgW / 7) * 18);
+
+    // 2. Kararlılık puanı (0-25): Voltaj dalgalanması & güç düşüşü
+    const ripplePenalty = clamp((voltRippleMv - 35) / 8, 0, 15);
+    const wSpread = peakW > 0 ? (peakW - minW) / peakW : 0;
+    const spreadPenalty = clamp(wSpread * 12, 0, 10);
+    const stabilityPts = Math.max(0, 25 - ripplePenalty - spreadPenalty);
+
+    // 3. Termal güvenlik puanı (0-20)
+    let thermalPts = 20;
+    if (endTempC >= 43) thermalPts -= 14;
+    else if (endTempC >= 39) thermalPts -= 7;
+    if (tempRiseC >= 3.0) thermalPts -= 6;
+    else if (tempRiseC >= 1.8) thermalPts -= 3;
+    thermalPts = Math.max(0, thermalPts);
+
+    const score = Math.round(clamp(powerPts + stabilityPts + thermalPts, 0, 100));
+    let grade = 'D';
+    let verdict = 'Zayıf şarj akımı — kablo yıpranmış veya adaptör düşük güçlü olabilir.';
+    if (score >= 88) { grade = 'A+'; verdict = 'Mükemmel! Kararlı, serin ve çok yüksek hızlı şarj performansı.'; }
+    else if (score >= 76) { grade = 'A'; verdict = 'Çok iyi şarj kalitesi — hızlı ve stabil güç aktarımı.'; }
+    else if (score >= 62) { grade = 'B'; verdict = 'İyi / Standart performans — günlük kullanım için uygun.'; }
+    else if (score >= 45) { grade = 'C'; verdict = 'Orta / Yavaş — daha kaliteli bir kablo veya PD adaptörle hız artabilir.'; }
+
+    return {
+      valid: true,
+      id: Date.now(),
+      ts: Date.now(),
+      label: (label && label.trim()) ? label.trim() : ('Test ' + new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })),
+      samples: n,
+      avgW: Math.round(avgW * 10) / 10,
+      peakW: Math.round(peakW * 10) / 10,
+      avgMa: Math.round(avgMa),
+      peakMa: Math.round(peakMa),
+      avgMv: Math.round(avgMv),
+      voltRippleMv: Math.round(voltRippleMv),
+      startTempC: Math.round(startTempC * 10) / 10,
+      endTempC: Math.round(endTempC * 10) / 10,
+      tempRiseC: tempRiseC,
+      score: score,
+      grade: grade,
+      verdict: verdict
+    };
+  }
+
+  function formatDuration(ms) {
+    if (!isFiniteNum(ms) || ms < 0) return '—';
+    if (ms < 60000) return Math.max(0, Math.round(ms / 1000)) + ' sn';
+    const totalMin = Math.round(ms / 60000);
+    const d = Math.floor(totalMin / 1440);
+    const h = Math.floor((totalMin % 1440) / 60);
+    const m = totalMin % 60;
+    if (d > 0) return d + 'g ' + h + 's ' + m + 'dk';
+    if (h > 0) return h + ' sa ' + m + ' dk';
+    return m + ' dk';
+  }
+
+  function formatBytes(bytes) {
+    if (!isFiniteNum(bytes) || bytes < 0) return '—';
+    const gb = bytes / (1024 * 1024 * 1024);
+    if (gb >= 1) return gb.toFixed(gb >= 10 ? 1 : 2) + ' GB';
+    const mb = bytes / (1024 * 1024);
+    return Math.round(mb) + ' MB';
+  }
+
+  function buildDiagnosticReportText(snap, state, device, health) {
+    const lines = [];
+    const nowStr = new Date().toLocaleString('tr-TR');
+    lines.push('========================================');
+    lines.push('   PİL DOKTORU PRO — TAM TEŞHİS RAPORU');
+    lines.push('========================================');
+    lines.push('Tarih: ' + nowStr);
+    if (device && device.system) {
+      const sys = device.system;
+      lines.push('Cihaz: ' + [sys.manufacturer, sys.model].filter(Boolean).join(' ') + ' (Android ' + sys.android + ' / API ' + sys.sdk + ')');
+      if (sys.socModel) lines.push('SoC: ' + sys.socModel + ' | Çekirdek: ' + (device.coreCount || '—'));
+    }
+    lines.push('');
+    lines.push('[1] ANLIK PİL & ŞARJ TELEMETRİSİ');
+    if (snap) {
+      const chg = classifyCharger(snap);
+      lines.push('• Seviye: %' + snap.level + ' (' + chg.label + ')');
+      lines.push('• Güç Kaynağı: ' + pluggedLabel(snap.plugged, snap.usbType));
+      lines.push('• Anlık Akım: ' + (isFiniteNum(snap.currentMa) ? snap.currentMa + ' mA' : '—'));
+      lines.push('• Anlık Güç: ' + (isFiniteNum(snap.powerW) ? snap.powerW + ' W' : '—'));
+      lines.push('• Voltaj: ' + (snap.voltageMv ? (snap.voltageMv / 1000).toFixed(3) + ' V (' + snap.voltageMv + ' mV)' : '—'));
+      lines.push('• Sıcaklık: ' + (isFiniteNum(snap.tempC) ? snap.tempC.toFixed(1) + ' °C' : '—'));
+      lines.push('• Teknoloji: ' + (snap.technology || '—'));
+      lines.push('• Derin Uyku: %' + (isFiniteNum(snap.deepSleepPct) ? snap.deepSleepPct.toFixed(1) : '—') + ' (' + formatDuration(snap.deepSleepMs) + ')');
+    }
+    lines.push('');
+    lines.push('[2] PİL SAĞLIĞI & ÖMÜR ANALİZİ');
+    if (health) {
+      lines.push('• Sağlık Skoru: ' + (health.healthPct > 0 ? '%' + health.healthPct + ' (Not: ' + health.grade + ')' : 'Kalibrasyon Bekleniyor'));
+      lines.push('• Ölçüm Kaynağı: ' + health.source);
+      lines.push('• Tasarım Kapasitesi: ' + (health.designMah > 0 ? health.designMah + ' mAh' : '—'));
+      lines.push('• Etkin Kapasite: ' + (health.effectiveCapMah > 0 ? health.effectiveCapMah + ' mAh' : '—'));
+      lines.push('• İç Direnç: ' + (health.internalResistanceMohm > 0 ? health.internalResistanceMohm + ' mΩ (' + health.resistanceStatus.label + ')' : 'Ölçüm Bekleniyor'));
+      lines.push('• Donanım Döngüsü: ' + (health.hardwareCycleCount !== null ? health.hardwareCycleCount : 'Kernel desteklemiyor'));
+      lines.push('• Uygulama Takip Aşınması: ' + health.trackedWearCycles + ' döngü');
+    }
+    if (device && device.memory) {
+      lines.push('');
+      lines.push('[3] DONANIM & SİSTEM');
+      lines.push('• RAM: ' + formatBytes(device.memory.ramUsed) + ' / ' + formatBytes(device.memory.ramTotal));
+      lines.push('• Depolama: ' + formatBytes(device.memory.diskUsed) + ' / ' + formatBytes(device.memory.diskTotal));
+      if (device.display) {
+        lines.push('• Ekran: ' + (device.display.realWidth || device.display.width) + 'x' + (device.display.realHeight || device.display.height) + ' @' + (device.display.refreshHz || 60) + 'Hz');
+      }
+      if (device.network) {
+        lines.push('• Ağ: ' + device.network.transport + (device.network.wifiLinkMbps ? (' (' + device.network.wifiLinkMbps + ' Mbps, ' + device.network.wifiRssi + ' dBm)') : ''));
+      }
+    }
+    const sessions = state && Array.isArray(state.chargeSessions) ? state.chargeSessions : [];
+    if (sessions.length > 0) {
+      lines.push('');
+      lines.push('[4] SON ŞARJ OTURUMLARI (Son ' + Math.min(5, sessions.length) + ')');
+      for (let i = 0; i < Math.min(5, sessions.length); i++) {
+        const x = sessions[i];
+        lines.push('• ' + new Date(x.startTs).toLocaleString('tr-TR') + ': %' + x.startLevel + ' -> %' + x.endLevel + ' (+' + x.mah + ' mAh, Ort ' + x.avgW + 'W, Pik ' + x.peakW + 'W, Maks ' + x.peakTempC + '°C)');
+      }
+    }
+    return lines.join('\n');
+  }
+
+  function buildSessionsCsv(state) {
+    const rows = ['Tip,Baslangic,Bitis,Sure_dk,Baslangic_Yuzde,Bitis_Yuzde,Fark_Yuzde,mAh,Wh,Ort_W,Pik_W,Pik_mA,Ort_C,Pik_C,Min_mV,Max_mV,Tahmini_Kapasite_mAh,Asinma_Dongu'];
+    const all = []
+      .concat((state && state.chargeSessions) || [])
+      .concat((state && state.dischargeSessions) || [])
+      .sort(function (a, b) { return (b.startTs || 0) - (a.startTs || 0); });
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i];
+      rows.push([
+        s.type || '',
+        new Date(s.startTs || 0).toISOString(),
+        new Date(s.endTs || 0).toISOString(),
+        Math.round((s.durationMs || 0) / 60000),
+        s.startLevel || 0,
+        s.endLevel || 0,
+        s.deltaLevel || 0,
+        s.mah || 0,
+        s.wh || 0,
+        s.avgW || 0,
+        s.peakW || 0,
+        s.peakMa || 0,
+        s.avgTempC || 0,
+        s.peakTempC || 0,
+        s.minMv || 0,
+        s.maxMv || 0,
+        s.estCapacityMah || '',
+        s.wearCycles || 0
+      ].join(','));
+    }
+    return rows.join('\n');
+  }
+
+  return {
+    pluggedLabel: pluggedLabel,
+    healthCodeLabel: healthCodeLabel,
+    thermalStatusLabel: thermalStatusLabel,
+    temperatureBadge: temperatureBadge,
+    classifyCharger: classifyCharger,
+    estimateChargeTimes: estimateChargeTimes,
+    estimateDischargeTimes: estimateDischargeTimes,
+    computeLiIonWearCycles: computeLiIonWearCycles,
+    computeBatteryHealthReport: computeBatteryHealthReport,
+    scoreChargerBenchmark: scoreChargerBenchmark,
+    formatDuration: formatDuration,
+    formatBytes: formatBytes,
+    buildDiagnosticReportText: buildDiagnosticReportText,
+    buildSessionsCsv: buildSessionsCsv
+  };
+});

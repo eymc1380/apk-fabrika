@@ -1,0 +1,115 @@
+const assert = require('assert');
+const A = require('../www/analytics.js');
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log('PASS:', name);
+  } catch (err) {
+    console.error('FAIL:', name);
+    throw err;
+  }
+}
+
+test('classifyCharger identifies Super Fast, Wireless, Slow USB, and Discharging', () => {
+  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 32, level: 40 }).tier, 'super_fast');
+  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 65, level: 30 }).tier, 'ultra');
+  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 4, powerW: 15, level: 50 }).tier, 'wireless_fast');
+  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 2, powerW: 2.5, level: 50 }).tier, 'slow_usb');
+  assert.strictEqual(A.classifyCharger({ isPlugged: false, isCharging: false, plugged: 0, currentMa: -1600, level: 60 }).tier, 'heavy_drain');
+  assert.strictEqual(A.classifyCharger({ isPlugged: true, isFull: true, level: 100 }).tier, 'full');
+});
+
+test('estimateChargeTimes accounts for CC-CV taper above 80%', () => {
+  const res = A.estimateChargeTimes({
+    isPlugged: true,
+    isCharging: true,
+    isFull: false,
+    level: 50,
+    currentMa: 2500,
+    chargeRemainMs: -1
+  }, 5000, 80);
+
+  // 50% -> 80% = 1500 mAh / 2500 mA = 0.6h = 36 min
+  assert.strictEqual(Math.round(res.toTargetMs / 60000), 36);
+  // 80% -> 100% = 1000 mAh / 2500 mA * 1.55 = 0.62h = 37.2 min -> total ~73 min
+  assert.ok(res.toFullMs > res.toTargetMs * 1.8, 'CV phase must slow down final 20%');
+  assert.strictEqual(res.pctPerHour, 50);
+});
+
+test('estimateDischargeTimes computes realistic screen-on, screen-off, and combined estimates', () => {
+  const res = A.estimateDischargeTimes(
+    { level: 50, isPlugged: false, currentMa: -500, screenOn: true, chargeCounterMah: 2500 },
+    { screenOnDrainMa: 500, screenOffDrainMa: 50 },
+    5000
+  );
+  // 2500 mAh / 500 mA = 5 hours screen on
+  assert.strictEqual(Math.round(res.screenOnMs / 3600000), 5);
+  // 2500 mAh / 50 mA = 50 hours screen off
+  assert.strictEqual(Math.round(res.screenOffMs / 3600000), 50);
+  assert.ok(res.combinedMs > res.screenOnMs && res.combinedMs < res.screenOffMs);
+});
+
+test('computeLiIonWearCycles proves 20-80% saves ~3x wear compared to 0-100%', () => {
+  const wear20to80 = A.computeLiIonWearCycles(20, 80);
+  const wear0to100 = A.computeLiIonWearCycles(0, 100);
+  assert.ok(wear20to80 > 0.15 && wear20to80 < 0.35, '20-80 wear expected ~0.23, got ' + wear20to80);
+  assert.ok(wear0to100 > 0.75 && wear0to100 < 1.15, '0-100 wear expected ~0.86-1.0, got ' + wear0to100);
+  assert.ok(wear0to100 / wear20to80 >= 3.0, '0-100 should cause >=3x wear vs 20-80');
+});
+
+test('computeBatteryHealthReport fuses kernel + session capacity and internal resistance', () => {
+  const report = A.computeBatteryHealthReport(
+    { designMah: 5000, kernelFullMah: 4600, hardwareSoh: 92, tempC: 33.2, health: 2, cycleCount: 148, deepSleepPct: 68, elapsedMs: 7200000 },
+    {
+      capacityEstimates: [
+        { estMah: 4550, weight: 0.9 },
+        { estMah: 4620, weight: 0.7 }
+      ],
+      resistanceSamples: [{ mohm: 95 }, { mohm: 105 }, { mohm: 112 }],
+      totalWearCycles: 12.4,
+      settings: { chargeLimitEnabled: true }
+    }
+  );
+  assert.ok(report.healthPct >= 90 && report.healthPct <= 93, 'Expected ~91.6%, got ' + report.healthPct);
+  assert.strictEqual(report.grade, 'A');
+  assert.strictEqual(report.internalResistanceMohm, 105);
+  assert.strictEqual(report.resistanceStatus.tone, 'good');
+  assert.strictEqual(report.hardwareCycleCount, 148);
+  assert.strictEqual(report.lostMah, 5000 - report.effectiveCapMah);
+});
+
+test('scoreChargerBenchmark rewards high stable power and penalizes ripple/heat', () => {
+  const goodSamples = [];
+  for (let i = 0; i < 15; i++) {
+    goodSamples.push({ w: 32.5, ma: 7500, mv: 4320 + (i % 2) * 5, tempC: 32.0 + i * 0.04 });
+  }
+  const good = A.scoreChargerBenchmark(goodSamples, '33W Orijinal PD');
+  assert.strictEqual(good.valid, true);
+  assert.ok(good.score >= 85, 'Expected >=85, got ' + good.score);
+  assert.ok(good.grade === 'A+' || good.grade === 'A');
+
+  const badSamples = [];
+  for (let i = 0; i < 15; i++) {
+    badSamples.push({ w: 3.5 + (i % 2) * 1.5, ma: 800, mv: 3900 + (i % 2) * 220, tempC: 41.0 + i * 0.25 });
+  }
+  const bad = A.scoreChargerBenchmark(badSamples, 'Yıpranmış Kablo');
+  assert.ok(bad.score < 45, 'Expected <45, got ' + bad.score);
+});
+
+test('buildDiagnosticReportText and buildSessionsCsv generate structured output', () => {
+  const snap = { level: 74, isPlugged: true, isCharging: true, plugged: 1, currentMa: 3400, powerW: 14.5, voltageMv: 4265, tempC: 34.1, technology: 'Li-poly', deepSleepPct: 62, deepSleepMs: 7200000 };
+  const state = {
+    chargeSessions: [{ type: 'charge', startTs: 1700000000000, endTs: 1700002400000, durationMs: 2400000, startLevel: 30, endLevel: 80, deltaLevel: 50, mah: 2350, wh: 9.8, avgW: 14.7, peakW: 18.2, peakMa: 4200, avgTempC: 34.5, peakTempC: 36.2, minMv: 3820, maxMv: 4320, estCapacityMah: 4700, wearCycles: 0.21 }],
+    dischargeSessions: []
+  };
+  const health = A.computeBatteryHealthReport(snap, state);
+  const txt = A.buildDiagnosticReportText(snap, state, { system: { manufacturer: 'Samsung', model: 'Galaxy S24', android: '14', sdk: 34 }, memory: { ramUsed: 4e9, ramTotal: 8e9, diskUsed: 60e9, diskTotal: 256e9 } }, health);
+  assert.ok(txt.includes('PİL DOKTORU PRO'));
+  assert.ok(txt.includes('Samsung Galaxy S24'));
+  const csv = A.buildSessionsCsv(state);
+  assert.ok(csv.includes('Tip,Baslangic,Bitis'));
+  assert.ok(csv.includes('charge,'));
+});
+
+console.log('\nAll Pil Doktoru Pro analytics tests passed!');

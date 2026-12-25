@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#060d19</color>
+    <color name="pil_primary">#10b981</color>
+    <color name="pil_primary_dark">#060d19</color>
+    <color name="pil_accent">#38bdf8</color>
+</resources>

@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Pil Doktoru Pro — Canlı Şarj, Sağlık & Donanım Teşhisi</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ÜST ÇUBUK -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">⚡</div>
+        <div>
+          <div class="brand-title">Pil Doktoru <span class="pro-tag">PRO</span></div>
+          <div id="topSubTitle" class="brand-sub">Gerçek zamanlı pil & donanım laboratuvarı</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button id="btnQuickHud" class="hud-chip" title="Yüzen Mini Gösterge">HUD</button>
+        <div id="topLivePill" class="status-pill">--%</div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- =========================================================
+           SEKME 1: ANLIK CANLI MONİTÖR & ŞARJ TESTİ
+      ========================================================== -->
+      <section id="tab-live" class="tab-panel active">
+        <div id="permAlertBanner" class="alert-banner hidden">
+          <div class="alert-banner-row">
+            <div>
+              <div class="alert-banner-title">🛡️ Tam Yetkili İzleme İçin İzin Eksik</div>
+              <div id="permAlertDesc" class="alert-banner-desc"></div>
+            </div>
+            <button id="btnGoPermHub" class="btn btn-sm btn-primary">Yetkileri Aç</button>
+          </div>
+        </div>
+
+        <!-- HERO TELEMETRİ GÖSTERGESİ -->
+        <div class="card hero-card" id="heroCard">
+          <div class="hero-top">
+            <div class="gauge-wrap">
+              <svg class="gauge-svg" viewBox="0 0 140 140">
+                <circle class="gauge-track" cx="70" cy="70" r="58" />
+                <circle id="gaugeArc" class="gauge-arc" cx="70" cy="70" r="58" stroke-dasharray="364.42" stroke-dashoffset="364.42" />
+              </svg>
+              <div class="gauge-center">
+                <div id="heroPct" class="gauge-pct">--%</div>
+                <div id="heroStateShort" class="gauge-state">Ölçülüyor</div>
+              </div>
+            </div>
+            <div class="hero-readouts">
+              <div id="heroChargerBadge" class="charger-badge">Bekleniyor</div>
+              <div class="hero-watt-row">
+                <span id="heroPowerW" class="hero-watt">-- W</span>
+              </div>
+              <div id="heroCurrentLine" class="hero-current">-- mA • -- V</div>
+              <div id="heroSourceLine" class="hero-source">Güç Kaynağı: --</div>
+            </div>
+          </div>
+
+          <div id="heroEtaStrip" class="eta-strip">
+            <div class="eta-item">
+              <span id="etaLabel1" class="eta-lbl">Tahmin 1</span>
+              <strong id="etaVal1" class="eta-val">—</strong>
+            </div>
+            <div class="eta-item">
+              <span id="etaLabel2" class="eta-lbl">Tahmin 2</span>
+              <strong id="etaVal2" class="eta-val">—</strong>
+            </div>
+            <div class="eta-item">
+              <span id="etaLabel3" class="eta-lbl">Hız / Oran</span>
+              <strong id="etaVal3" class="eta-val">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6'LI ANLIK TELEMETRİ KARTLARI -->
+        <div class="metric-grid">
+          <div class="metric-card">
+            <div class="metric-head"><span>Anlık Akım</span><span class="m-ico">⚡</span></div>
+            <div id="mCurrent" class="metric-val tabular">-- mA</div>
+            <div id="mCurrentSub" class="metric-sub">Ort: -- • Pik: --</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Güç / Giriş</span><span class="m-ico">🔌</span></div>
+            <div id="mPower" class="metric-val tabular">-- W</div>
+            <div id="mPowerSub" class="metric-sub">USB: --</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Voltaj</span><span class="m-ico">📈</span></div>
+            <div id="mVoltage" class="metric-val tabular">-- V</div>
+            <div id="mVoltageSub" class="metric-sub">-- mV</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Sıcaklık</span><span class="m-ico">🌡️</span></div>
+            <div id="mTemp" class="metric-val tabular">-- °C</div>
+            <div id="mTempSub" class="metric-sub">Termal: Normal</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Anlık Kapasite</span><span class="m-ico">🔋</span></div>
+            <div id="mCapNow" class="metric-val tabular">-- mAh</div>
+            <div id="mCapNowSub" class="metric-sub">Tasarım: -- mAh</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Aktif Oturum</span><span class="m-ico">⏱️</span></div>
+            <div id="mSession" class="metric-val tabular">-- mAh</div>
+            <div id="mSessionSub" class="metric-sub">Süre: -- • Pik: --W</div>
+          </div>
+        </div>
+
+        <!-- CANLI OSİLOSKOP GRAFİĞİ -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Canlı Telemetri Osiloskopu</div>
+              <div id="chartMeta" class="card-sub">Gerçek zamanlı örnekleme</div>
+            </div>
+            <div id="chartStats" class="chart-stats tabular">Min -- • Maks --</div>
+          </div>
+          <div class="pill-row" id="chartChannelRow">
+            <button class="pill-btn active" data-ch="ma">Akım (mA)</button>
+            <button class="pill-btn" data-ch="w">Güç (W)</button>
+            <button class="pill-btn" data-ch="mv">Voltaj (mV)</button>
+            <button class="pill-btn" data-ch="tempC">Sıcaklık (°C)</button>
+            <button class="pill-btn" data-ch="level">Yüzde (%)</button>
+          </div>
+          <div class="chart-box">
+            <canvas id="liveChart"></canvas>
+          </div>
+        </div>
+
+        <!-- ŞARJ KABLOSU & ADAPTÖR HIZ TESTİ (30 SN BENCHMARK) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🧪 Kablo & Adaptör Hız Testi (30 sn)</div>
+              <div class="card-sub">Farklı adaptör ve USB kabloları bilimsel olarak ölç ve karşılaştır</div>
+            </div>
+          </div>
+          <div class="bench-controls">
+            <input id="benchLabelInput" type="text" class="text-input" placeholder="Örn: Orijinal 45W PD + Örgülü Kablo" maxlength="40" />
+            <button id="btnBenchToggle" class="btn btn-primary">Testi Başlat</button>
+          </div>
+          <div id="benchLiveBox" class="bench-live hidden">
+            <div class="bench-prog-head">
+              <span id="benchProgressText">Ölçüm yapılıyor...</span>
+              <strong id="benchCountdown" class="tabular">30 sn</strong>
+            </div>
+            <div class="progress-bar"><div id="benchProgressFill" class="progress-fill" style="width:0%"></div></div>
+            <div id="benchLiveStats" class="bench-live-stats tabular">Ort: -- W • Pik: -- W • Dalgalanma: -- mV</div>
+          </div>
+          <div id="benchList" class="bench-list"></div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SEKME 2: PİL SAĞLIĞI, ÖMÜR SİMÜLATÖRÜ & OTURUM GEÇMİŞİ
+      ========================================================== -->
+      <section id="tab-health" class="tab-panel">
+        <!-- SAĞLIK KARNESİ HERO -->
+        <div class="card health-hero">
+          <div class="health-hero-top">
+            <div>
+              <div class="health-eyebrow">BİLİMSEL PİL SAĞLIĞI</div>
+              <div id="healthPctBig" class="health-pct-big tabular">--%</div>
+              <div id="healthGradeLabel" class="health-grade-label">Veriler analiz ediliyor...</div>
+              <div id="healthSourceBadge" class="inline-chip">Kaynak: --</div>
+            </div>
+            <div id="healthGradeCircle" class="grade-badge">—</div>
+          </div>
+          <div class="progress-bar lg"><div id="healthBarFill" class="progress-fill" style="width:0%"></div></div>
+          <div class="health-cap-row">
+            <span>Etkin Kapasite: <strong id="healthEffCap" class="tabular">-- mAh</strong></span>
+            <span>Fabrika: <strong id="healthDesignCap" class="tabular">-- mAh</strong></span>
+            <span>Kayıp: <strong id="healthLostCap" class="tabular">-- mAh</strong></span>
+          </div>
+        </div>
+
+        <!-- 4'LÜ SAĞLIK TEŞHİS KARTLARI -->
+        <div class="metric-grid two-col">
+          <div class="metric-card">
+            <div class="metric-head"><span>İç Direnç (Ohm)</span><span class="m-ico">Ω</span></div>
+            <div id="hResistance" class="metric-val tabular">-- mΩ</div>
+            <div id="hResistanceSub" class="metric-sub">Yük değişiminde ölçülür</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Şarj Döngüsü</span><span class="m-ico">🔄</span></div>
+            <div id="hCycles" class="metric-val tabular">--</div>
+            <div id="hCyclesSub" class="metric-sub">Takip aşınması: --</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Donanım Durumu</span><span class="m-ico">🩺</span></div>
+            <div id="hHwStatus" class="metric-val">--</div>
+            <div id="hTechSub" class="metric-sub">Kimya: --</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-head"><span>Ölçüm Güveni</span><span class="m-ico">🎯</span></div>
+            <div id="hConfidence" class="metric-val">--</div>
+            <div id="hSessionsSub" class="metric-sub">0 kalibrasyon oturumu</div>
+          </div>
+        </div>
+
+        <!-- ETKİLEŞİMLİ Lİ-İON AŞINMA SİMÜLATÖRÜ -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🧬 Li-Ion Ömür & Aşınma Simülatörü</div>
+              <div class="card-sub">Şarj aralığını değiştirerek pil ömrüne etkisini görün</div>
+            </div>
+            <div id="wearGainBadge" class="status-pill good">4.1× Ömür</div>
+          </div>
+          <div class="sim-sliders">
+            <div class="slider-row">
+              <div class="slider-lbl"><span>Başlangıç Seviyesi</span><strong id="simFromVal" class="tabular">%20</strong></div>
+              <input id="simFrom" type="range" min="0" max="85" value="20" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-lbl"><span>Şarj Bitiş Limiti</span><strong id="simToVal" class="tabular">%80</strong></div>
+              <input id="simTo" type="range" min="30" max="100" value="80" />
+            </div>
+          </div>
+          <div class="sim-result-grid">
+            <div class="sim-box">
+              <div class="sim-box-lbl">Seçilen Aralık Aşınması</div>
+              <div id="simSelectedWear" class="sim-box-val good tabular">0.24 döngü</div>
+            </div>
+            <div class="sim-box">
+              <div class="sim-box-lbl">%0 → %100 Tam Şarj</div>
+              <div class="sim-box-val danger tabular">1.00 döngü</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AKILLI TAVSİYELER -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">💡 Kişiselleştirilmiş Pil Doktoru Önerileri</div>
+          </div>
+          <div id="healthAdviceList" class="advice-list"></div>
+        </div>
+
+        <!-- ŞARJ / DEŞARJ OTURUM GEÇMİŞİ -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">📜 Şarj & Deşarj Oturum Geçmişi</div>
+              <div class="card-sub">Otomatik kaydedilen her anlamlı şarj/deşarj döngüsü</div>
+            </div>
+          </div>
+          <div class="pill-row" id="sessionFilterRow">
+            <button class="pill-btn active" data-sf="charge">⚡ Şarj Oturumları</button>
+            <button class="pill-btn" data-sf="discharge">🔋 Deşarj Oturumları</button>
+          </div>
+          <div id="sessionHistoryList" class="session-list"></div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SEKME 3: TÜKETİM, DERİN UYKU & UYGULAMA ANALİZİ
+      ========================================================== -->
+      <section id="tab-usage" class="tab-panel">
+        <!-- DERİN UYKU & TÜKETİM ÖZETİ -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🌙 Derin Uyku & Uyanıklık Analizi</div>
+              <div class="card-sub">Cihaz açılışından beri gerçek çekirdek uyku oranı</div>
+            </div>
+            <div id="deepSleepBadge" class="status-pill">--%</div>
+          </div>
+          <div class="sleep-bar">
+            <div id="sleepBarDeep" class="sleep-seg deep" style="width:50%"></div>
+            <div id="sleepBarAwake" class="sleep-seg awake" style="width:50%"></div>
+          </div>
+          <div class="sleep-legend">
+            <span><i class="dot deep"></i>Derin Uyku: <strong id="uDeepSleepDur" class="tabular">--</strong></span>
+            <span><i class="dot awake"></i>Uyanık (Aktif/Wakelock): <strong id="uAwakeDur" class="tabular">--</strong></span>
+          </div>
+          <div class="metric-grid two-col" style="margin-top:12px;">
+            <div class="metric-card compact">
+              <div class="metric-head"><span>Ekran Açık Tüketim</span></div>
+              <div id="uScreenOnRate" class="metric-val tabular">-- mA</div>
+              <div id="uScreenOnSub" class="metric-sub">Kalan ekran açık: --</div>
+            </div>
+            <div class="metric-card compact">
+              <div class="metric-head"><span>Ekran Kapalı Bekleme</span></div>
+              <div id="uScreenOffRate" class="metric-val tabular">-- mA</div>
+              <div id="uScreenOffSub" class="metric-sub">Kalan bekleme: --</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ANLIK PİL TÜKETEN ETKENLER -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">⚡ Anlık Pil Tüketim Etkenleri</div>
+          </div>
+          <div id="drainFactorsGrid" class="factor-chips"></div>
+        </div>
+
+        <!-- UYGULAMA BAZLI KULLANIM & TAHMİNİ PİL TÜKETİMİ -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">📱 Uygulama Pil & Kullanım Analizi</div>
+              <div id="appUsageSub" class="card-sub">Android UsageStatsManager üzerinden gerçek ön plan süresi</div>
+            </div>
+            <button id="btnRefreshUsage" class="btn btn-xs btn-ghost">Yenile</button>
+          </div>
+          <div class="pill-row" id="usageRangeRow">
+            <button class="pill-btn active" data-hrs="24">Son 24 Saat</button>
+            <button class="pill-btn" data-hrs="168">Son 7 Gün</button>
+            <label class="inline-check">
+              <input id="chkShowSysApps" type="checkbox" />
+              <span>Sistem</span>
+            </label>
+          </div>
+          <div id="appUsageContainer"></div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SEKME 4: DONANIM, TERMAL, SENSÖRLER & KERNEL SYSFS
+      ========================================================== -->
+      <section id="tab-hardware" class="tab-panel">
+        <div class="subtabs" id="hwSubtabs">
+          <button class="subtab-btn active" data-hw="sys">⚙️ Sistem & CPU</button>
+          <button class="subtab-btn" data-hw="thermal">🔥 Termal</button>
+          <button class="subtab-btn" data-hw="sensors">🧭 Sensörler</button>
+          <button class="subtab-btn" data-hw="sysfs">🧬 Kernel Sysfs</button>
+        </div>
+
+        <!-- ALT SEKME 4A: SİSTEM, CPU, RAM, EKRAN, AĞ -->
+        <div id="hw-sys" class="hw-pane active">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🧠 İşlemci (CPU) Canlı Frekanslar</div>
+                <div id="cpuMetaSub" class="card-sub">Çekirdekler okunuyor...</div>
+              </div>
+              <button id="btnRefreshHw" class="btn btn-xs btn-ghost">Yenile</button>
+            </div>
+            <div id="cpuCoresGrid" class="cpu-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">💾 Bellek (RAM) & Depolama</div></div>
+            <div class="bar-stat">
+              <div class="bar-stat-head"><span>RAM Kullanımı</span><strong id="ramStatTxt" class="tabular">-- / --</strong></div>
+              <div class="progress-bar"><div id="ramBarFill" class="progress-fill accent" style="width:0%"></div></div>
+            </div>
+            <div class="bar-stat" style="margin-top:12px;">
+              <div class="bar-stat-head"><span>Dahili Depolama</span><strong id="diskStatTxt" class="tabular">-- / --</strong></div>
+              <div class="progress-bar"><div id="diskBarFill" class="progress-fill purple" style="width:0%"></div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">📡 Ağ, Wi-Fi & Hücresel Sinyal</div></div>
+            <div id="netInfoTable" class="kv-table"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header"><div class="card-title">📱 Cihaz, Ekran & Yazılım</div></div>
+            <div id="sysInfoTable" class="kv-table"></div>
+          </div>
+        </div>
+
+        <!-- ALT SEKME 4B: TERMAL BÖLGELER -->
+        <div id="hw-thermal" class="hw-pane">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🔥 Canlı Termal Bölgeler</div>
+                <div id="thermalOverallSub" class="card-sub">Sistem termal sensörleri (/sys/class/thermal)</div>
+              </div>
+              <div id="thermalStatePill" class="status-pill good">Normal</div>
+            </div>
+            <div id="thermalZonesList" class="thermal-list"></div>
+          </div>
+        </div>
+
+        <!-- ALT SEKME 4C: DONANIM SENSÖRLERİ -->
+        <div id="hw-sensors" class="hw-pane">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🧭 Donanım Sensörleri & Güç Tüketimi</div>
+                <div id="sensorCountSub" class="card-sub">Güç tüketimine (mA) göre sıralı</div>
+              </div>
+            </div>
+            <input id="sensorSearchInput" type="search" class="text-input" placeholder="Sensör ara (ivmeölçer, jiroskop, manyetik...)" />
+            <div id="sensorsList" class="sensor-list"></div>
+          </div>
+        </div>
+
+        <!-- ALT SEKME 4D: KERNEL POWER SUPPLY SYSFS MÜFETTİŞİ -->
+        <div id="hw-sysfs" class="hw-pane">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🧬 Kernel Power Supply Müfettişi</div>
+                <div class="card-sub">/sys/class/power_supply/* ham donanım değerleri</div>
+              </div>
+              <button id="btnRefreshSysfs" class="btn btn-xs btn-ghost">Oku</button>
+            </div>
+            <input id="sysfsSearchInput" type="search" class="text-input" placeholder="Anahtar ara (voltage, current, cycle, charge_full...)" />
+            <div id="sysfsDumpContainer" class="sysfs-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SEKME 5: KORUMA, ALARMLAR, KALİBRASYON & TAM YETKİ MERKEZİ
+      ========================================================== -->
+      <section id="tab-protect" class="tab-panel">
+        <!-- TAM YETKİ MERKEZİ -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🔐 Tam Yetki & İzin Merkezi</div>
+              <div class="card-sub">Tüm profesyonel ölçüm ve arka plan modülleri için canlı yetki durumu</div>
+            </div>
+            <button id="btnReqCorePerms" class="btn btn-xs btn-primary">Temel İzinler</button>
+          </div>
+          <div id="permChecklist" class="perm-list"></div>
+          <div class="quick-links-row">
+            <button id="btnOpenSysBattery" class="btn btn-sm btn-ghost">⚙️ Android Pil Ayarları</button>
+            <button id="btnOpenAppDetails" class="btn btn-sm btn-ghost">📱 Uygulama Bilgisi</button>
+          </div>
+        </div>
+
+        <!-- ARKA PLAN SERVİSİ & YÜZEN HUD -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🛰️ Canlı Arka Plan & Yüzen HUD</div>
+              <div class="card-sub">Oyun veya başka uygulamalar üstünde canlı Watt / mA / °C göstergesi</div>
+            </div>
+          </div>
+          <div class="toggle-list">
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">7/24 Arka Plan İzleme & Bildirim HUD</div>
+                <div class="toggle-desc">Şarj oturumlarını kaydeder, alarmları ve bildirim çubuğunu güncel tutar</div>
+              </div>
+              <input id="setMonitorEnabled" type="checkbox" class="switch" />
+            </label>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Yüzen Mini Gösterge (Floating Overlay HUD)</div>
+                <div class="toggle-desc">Ekran üzerinde sürüklenebilir canlı %, W, mA, °C göstergesi</div>
+              </div>
+              <input id="setOverlayEnabled" type="checkbox" class="switch" />
+            </label>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Telefon Açılışında Otomatik Başlat</div>
+                <div class="toggle-desc">Yeniden başlatma sonrası izleme ve koruma kesintisiz devam eder</div>
+              </div>
+              <input id="setAutoStart" type="checkbox" class="switch" />
+            </label>
+          </div>
+        </div>
+
+        <!-- AKILLI PİL KORUMA ALARMLARI -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🔔 Akıllı Pil Koruma Alarmları</div>
+              <div class="card-sub">Pil ömrünü ve güvenliğini koruyan sesli & titreşimli eşikler</div>
+            </div>
+            <button id="btnTestAlarm" class="btn btn-xs btn-ghost">Test Et</button>
+          </div>
+          <div class="toggle-list">
+            <div class="alarm-block">
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">🛡️ Şarj Limiti Alarmı (Ömür Koruyucu)</div>
+                  <div class="toggle-desc">Hedef: <strong id="lblChargeLimit">%80</strong></div>
+                </div>
+                <input id="setChargeLimitEnabled" type="checkbox" class="switch" />
+              </label>
+              <input id="setChargeLimitPct" type="range" min="50" max="95" step="5" value="80" class="range-sm" />
+            </div>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">🔋 Tam Şarj (%100) Alarmı</div>
+                <div class="toggle-desc">Batarya %100 dolunca prizden çekmeniz için uyarır</div>
+              </div>
+              <input id="setFullAlarmEnabled" type="checkbox" class="switch" />
+            </label>
+
+            <div class="alarm-block">
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">🪫 Düşük Pil Alarmı</div>
+                  <div class="toggle-desc">Eşik: <strong id="lblLowAlarm">%20</strong></div>
+                </div>
+                <input id="setLowAlarmEnabled" type="checkbox" class="switch" />
+              </label>
+              <input id="setLowAlarmPct" type="range" min="5" max="35" step="5" value="20" class="range-sm" />
+            </div>
+
+            <div class="alarm-block">
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">🔥 Yüksek Sıcaklık Alarmı</div>
+                  <div class="toggle-desc">Eşik: <strong id="lblHighTemp">42°C</strong></div>
+                </div>
+                <input id="setHighTempEnabled" type="checkbox" class="switch" />
+              </label>
+              <input id="setHighTempC" type="range" min="36" max="50" step="1" value="42" class="range-sm" />
+            </div>
+
+            <div class="alarm-block">
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">❄️ Düşük Sıcaklık Uyarısı</div>
+                  <div class="toggle-desc">Eşik: <strong id="lblLowTemp">5°C</strong></div>
+                </div>
+                <input id="setLowTempEnabled" type="checkbox" class="switch" />
+              </label>
+              <input id="setLowTempC" type="range" min="0" max="12" step="1" value="5" class="range-sm" />
+            </div>
+
+            <div class="alarm-block">
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">⚡ Yüksek Voltaj Alarmı</div>
+                  <div class="toggle-desc">Eşik: <strong id="lblHighVolt">4480 mV (4.48 V)</strong></div>
+                </div>
+                <input id="setHighVoltEnabled" type="checkbox" class="switch" />
+              </label>
+              <input id="setHighVoltMv" type="range" min="4300" max="4650" step="20" value="4480" class="range-sm" />
+            </div>
+
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">🔌 Şarj Kesildi / Kablo Ayrıldı Alarmı</div>
+                <div class="toggle-desc">Gece elektrik kesilirse veya kablo çıkarsa uyarır</div>
+              </div>
+              <input id="setUnplugAlarmEnabled" type="checkbox" class="switch" />
+            </label>
+
+            <div class="dual-toggles">
+              <label class="toggle-row compact">
+                <span class="toggle-title">🔊 Sesli Uyarı</span>
+                <input id="setAlarmSound" type="checkbox" class="switch" />
+              </label>
+              <label class="toggle-row compact">
+                <span class="toggle-title">📳 Titreşim</span>
+                <input id="setAlarmVibrate" type="checkbox" class="switch" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- GELİŞMİŞ KALİBRASYON -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🎛️ Donanım Kalibrasyonu</div>
+              <div class="card-sub">Tüm Android marka ve çift hücreli hızlı şarj telefonlarıyla tam uyum</div>
+            </div>
+          </div>
+          <div class="cal-form">
+            <div class="form-row">
+              <label for="setPolarityMode">Akım Yönü (Polarite)</label>
+              <select id="setPolarityMode" class="select-input">
+                <option value="auto">Otomatik Algıla (Önerilen)</option>
+                <option value="normal">Normal (+ Şarj / - Deşarj)</option>
+                <option value="invert">Ters Çevir (Bazı Samsung/Xiaomi)</option>
+              </select>
+            </div>
+            <label class="toggle-row">
+              <div>
+                <div class="toggle-title">Çift Hücreli Pil Modu (Dual-Cell 2×)</div>
+                <div class="toggle-desc">65W–120W seri çift bataryalı cihazlarda akım/kapasiteyi 2× düzeltir</div>
+              </div>
+              <input id="setDualCell" type="checkbox" class="switch" />
+            </label>
+            <div class="form-row">
+              <label for="setCustomDesign">Özel Tasarım Kapasitesi (mAh) — 0 = Otomatik</label>
+              <div class="inline-input-row">
+                <input id="setCustomDesign" type="number" class="text-input" min="0" max="20000" step="50" placeholder="0 (Otomatik)" />
+                <button id="btnSaveCalib" class="btn btn-sm btn-primary">Kaydet</button>
+              </div>
+              <div id="calibAutoHint" class="metric-sub" style="margin-top:4px;">Otomatik algılanan: -- mAh</div>
+            </div>
+            <div class="form-row">
+              <label for="setSampleInterval">Örnekleme Hızı</label>
+              <select id="setSampleInterval" class="select-input">
+                <option value="1000">1.0 saniye (Ultra Akıcı)</option>
+                <option value="1500">1.5 saniye (Dengeli)</option>
+                <option value="3000">3.0 saniye (Tasarruflu)</option>
+                <option value="5000">5.0 saniye (Minimum Yük)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- RAPOR & DIŞA AKTARMA -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">📤 Teşhis Raporu & Veri Dışa Aktarma</div>
+              <div class="card-sub">Servis, teknik kontrol veya arşiv için tek tuşla rapor oluştur</div>
+            </div>
+          </div>
+          <div class="export-grid">
+            <button id="btnShareReport" class="btn btn-primary">📄 Tam Rapor Paylaş (.txt)</button>
+            <button id="btnExportCsv" class="btn btn-ghost">📊 Oturum Geçmişi (.csv)</button>
+            <button id="btnCopySummary" class="btn btn-ghost">📋 Özeti Kopyala</button>
+            <button id="btnClearHistory" class="btn btn-danger-ghost">🗑️ Geçmişi Sıfırla</button>
+          </div>
+        </div>
+
+        <!-- SON ALARM KAYITLARI -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">🧾 Son Alarm Günlüğü</div>
+          </div>
+          <div id="alarmLogList" class="alarm-log-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ALT GEZİNTİ ÇUBUĞU -->
+    <nav class="bottom-nav" role="tablist">
+      <button class="nav-btn active" data-tab="live" role="tab">
+        <span class="nav-ico">⚡</span><span class="nav-lbl">Anlık</span>
+      </button>
+      <button class="nav-btn" data-tab="health" role="tab">
+        <span class="nav-ico">❤️</span><span class="nav-lbl">Sağlık</span>
+      </button>
+      <button class="nav-btn" data-tab="usage" role="tab">
+        <span class="nav-ico">📊</span><span class="nav-lbl">Tüketim</span>
+      </button>
+      <button class="nav-btn" data-tab="hardware" role="tab">
+        <span class="nav-ico">🔬</span><span class="nav-lbl">Donanım</span>
+      </button>
+      <button class="nav-btn" data-tab="protect" role="tab">
+        <span class="nav-ico">🛡️</span><span class="nav-lbl">Koruma</span>
+      </button>
+    </nav>
+
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="analytics.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
