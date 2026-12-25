@@ -363,7 +363,7 @@
     if (!s) return;
     const health = A.computeBatteryHealthReport(s, latestState);
     const effCap = health.effectiveCapMah || s.designMah || 4500;
-    const chgInfo = A.classifyCharger(s);
+    const chgInfo = A.classifyCharger(s, latestActiveSession);
     const tempInfo = A.temperatureBadge(s.tempC);
     const targetPct = (latestState && latestState.settings && latestState.settings.chargeLimitPct) || 80;
 
@@ -396,7 +396,25 @@
     const curStr = typeof s.currentMa === 'number' ? ((s.currentMa >= 0 ? '+' : '') + Math.round(s.currentMa) + ' mA') : '-- mA';
     const vStr = s.voltageMv > 0 ? (s.voltageMv / 1000).toFixed(3) + ' V' : '-- V';
     $('heroCurrentLine').textContent = curStr + ' • ' + vStr;
-    $('heroSourceLine').textContent = A.pluggedLabel(s.plugged, s.usbType);
+
+    const srcParts = [A.pluggedLabel(s.plugged, s.usbType)];
+    if (s.isPlugged && typeof s.negotiatedMaxW === 'number' && s.negotiatedMaxW > 0) {
+      srcParts.push('Adaptör: ' + s.negotiatedMaxW.toFixed(0) + 'W');
+    }
+    if (s.isPlugged && latestActiveSession && latestActiveSession.screenOffPeakW > 0) {
+      srcParts.push('Kapalı Pik: ' + latestActiveSession.screenOffPeakW + 'W');
+    }
+    $('heroSourceLine').textContent = srcParts.join(' • ');
+
+    const hintEl = $('heroThrottleHint');
+    if (hintEl) {
+      if (chgInfo.throttledHint) {
+        hintEl.textContent = 'ℹ️ ' + chgInfo.throttledHint;
+        hintEl.classList.remove('hidden');
+      } else {
+        hintEl.classList.add('hidden');
+      }
+    }
 
     // ETA şeridi
     if (s.isPlugged && !s.isFull) {
@@ -426,11 +444,17 @@
     $('mCurrentSub').textContent = 'Ort: ' + avgTxt + ' • Pik: ' + pkMa;
 
     $('mPower').textContent = typeof w === 'number' ? ((w >= 0 ? '+' : '') + w.toFixed(2) + ' W') : '-- W';
-    if (s.usbVoltageMv > 0) {
+    if (s.isPlugged && typeof s.negotiatedMaxW === 'number' && s.negotiatedMaxW > 0) {
+      const nv = s.negotiatedVoltageMv ? ((s.negotiatedVoltageMv / 1000).toFixed(1) + 'V/') : '';
+      const na = s.negotiatedCurrentMa ? ((s.negotiatedCurrentMa / 1000).toFixed(2) + 'A') : '';
+      $('mPowerSub').textContent = 'Adaptör: ' + s.negotiatedMaxW.toFixed(0) + 'W (' + nv + na + ')';
+    } else if (s.usbVoltageMv > 0) {
       const uA = typeof s.usbCurrentMa === 'number' ? (' / ' + (Math.abs(s.usbCurrentMa) / 1000).toFixed(2) + 'A') : '';
       $('mPowerSub').textContent = 'Giriş: ' + (s.usbVoltageMv / 1000).toFixed(2) + 'V' + uA;
+    } else if (s.isPlugged && latestActiveSession && latestActiveSession.screenOffPeakW > 0) {
+      $('mPowerSub').textContent = 'Ekran kapalı pik: ' + latestActiveSession.screenOffPeakW + ' W';
     } else {
-      $('mPowerSub').textContent = s.isPlugged ? 'Adaptör bağlı' : 'Batarya beslemesi';
+      $('mPowerSub').textContent = s.isPlugged ? 'Bataryaya net giren güç' : 'Batarya beslemesi';
     }
 
     $('mVoltage').textContent = s.voltageMv > 0 ? (s.voltageMv / 1000).toFixed(3) + ' V' : '-- V';

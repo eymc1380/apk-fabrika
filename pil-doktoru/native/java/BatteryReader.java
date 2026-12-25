@@ -215,6 +215,11 @@ public final class BatteryReader {
             boolean present = true;
             int cycleCount = -1;
             int chargingStatusApi34 = -1;
+            int maxChargingCurRaw = -1;
+            int maxChargingVoltRaw = -1;
+            boolean hvCharger = false;
+            int samsungOnline = -1;
+            int samsungChargeType = -1;
 
             if (intent != null) {
                 level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
@@ -227,11 +232,30 @@ public final class BatteryReader {
                 String t = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY);
                 if (t != null) tech = t;
                 present = intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true);
+
+                // Android SystemUI & Kilit Ekranı anlaşmalı adaptör hız verileri (AOSP standart)
+                maxChargingCurRaw = intent.getIntExtra("max_charging_current", -1);
+                maxChargingVoltRaw = intent.getIntExtra("max_charging_voltage", -1);
+
+                // Samsung One UI Hızlı / Süper Hızlı Şarj belirteçleri
+                hvCharger = intent.getBooleanExtra("hv_charger", false)
+                    || intent.getBooleanExtra("fast_charging", false);
+                samsungOnline = intent.getIntExtra("online", -1);
+                samsungChargeType = intent.getIntExtra("charge_type", -1);
+
                 if (Build.VERSION.SDK_INT >= 34) {
                     cycleCount = intent.getIntExtra("android.os.extra.CYCLE_COUNT", -1);
                     chargingStatusApi34 = intent.getIntExtra("android.os.extra.CHARGING_STATUS", -1);
                 }
             }
+
+            double negotiatedCurrentMa = (maxChargingCurRaw > 0)
+                ? (maxChargingCurRaw >= 15000 ? maxChargingCurRaw / 1000.0 : (double) maxChargingCurRaw)
+                : Double.NaN;
+            int negotiatedVoltageMv = (maxChargingVoltRaw > 0) ? normalizeVoltageMv(maxChargingVoltRaw) : 0;
+            double negotiatedMaxW = (!Double.isNaN(negotiatedCurrentMa) && negotiatedVoltageMv > 0)
+                ? ((negotiatedVoltageMv / 1000.0) * (negotiatedCurrentMa / 1000.0))
+                : Double.NaN;
 
             double pct = (scale > 0 && level >= 0) ? (level * 100.0 / scale) : level;
             boolean isCharging = (status == BatteryManager.BATTERY_STATUS_CHARGING);
@@ -431,6 +455,12 @@ public final class BatteryReader {
             o.put("usbCurrentMa", !Double.isNaN(usbCurRaw) ? Math.round((Math.abs(usbCurRaw) >= 15000 ? usbCurRaw / 1000.0 : usbCurRaw) * 10.0) / 10.0 : JSONObject.NULL);
             o.put("usbMaxCurrentMa", !Double.isNaN(usbMaxCurRaw) && usbMaxCurRaw > 0 ? Math.round(Math.abs(usbMaxCurRaw) >= 15000 ? usbMaxCurRaw / 1000.0 : usbMaxCurRaw) : JSONObject.NULL);
             o.put("usbMaxVoltageMv", !Double.isNaN(usbMaxVoltRaw) && usbMaxVoltRaw > 0 ? normalizeVoltageMv((int) usbMaxVoltRaw) : JSONObject.NULL);
+            o.put("negotiatedMaxW", !Double.isNaN(negotiatedMaxW) && negotiatedMaxW > 0 ? Math.round(negotiatedMaxW * 10.0) / 10.0 : JSONObject.NULL);
+            o.put("negotiatedVoltageMv", negotiatedVoltageMv > 0 ? negotiatedVoltageMv : JSONObject.NULL);
+            o.put("negotiatedCurrentMa", !Double.isNaN(negotiatedCurrentMa) && negotiatedCurrentMa > 0 ? Math.round(negotiatedCurrentMa) : JSONObject.NULL);
+            o.put("hvCharger", hvCharger);
+            o.put("samsungOnline", samsungOnline);
+            o.put("samsungChargeType", samsungChargeType);
             o.put("kernelResistanceMohm", (!Double.isNaN(battResRaw) && battResRaw > 0) ? Math.round(battResRaw > 10000 ? battResRaw / 1000.0 : battResRaw) : JSONObject.NULL);
             o.put("powerSave", powerSave);
             o.put("thermalStatus", thermalStatus);
@@ -841,10 +871,35 @@ public final class BatteryReader {
         return o.toString();
     }
 
-    /** /sys/class/power_supply/* altındaki tüm okunabilir kernel dosyalarını döner. */
-    public static String readSysfsDumpJson() {
+    /** /sys/class/power_supply/* altındaki tüm okunabilir kernel dosyalarını ve ham Battery Broadcast değerlerini döner. */
+    public static String readSysfsDumpJson(Context ctx) {
         JSONArray groups = new JSONArray();
         try {
+            // 1. Android ACTION_BATTERY_CHANGED ham alanları (SELinux'a takılmadan her cihazda çalışır)
+            if (ctx != null) {
+                Intent intent = ctx.getApplicationContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (intent != null && intent.getExtras() != null) {
+                    JSONArray bProps = new JSONArray();
+                    List<String> keys = new ArrayList<String>(intent.getExtras().keySet());
+                    Collections.sort(keys);
+                    for (String k : keys) {
+                        Object val = intent.getExtras().get(k);
+                        if (val != null) {
+                            JSONObject p = new JSONObject();
+                            p.put("k", k);
+                            p.put("v", String.valueOf(val));
+                            bProps.put(p);
+                        }
+                    }
+                    if (bProps.length() > 0) {
+                        JSONObject g = new JSONObject();
+                        g.put("name", "android_battery_broadcast");
+                        g.put("props", bProps);
+                        groups.put(g);
+                    }
+                }
+            }
+            // 2. Kernel /sys/class/power_supply/* dosyaları
             File root = new File("/sys/class/power_supply");
             if (root.exists() && root.isDirectory()) {
                 File[] supplies = root.listFiles();

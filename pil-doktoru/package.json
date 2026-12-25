@@ -1,6 +1,6 @@
 {
   "name": "pil-doktoru",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Pil Doktoru Pro — Gerçek zamanlı şarj, pil sağlığı, iç direnç, yüzen HUD, uygulama tüketimi ve tam donanım teşhis uygulaması",
   "scripts": {
     "test": "node test/analytics.test.js"

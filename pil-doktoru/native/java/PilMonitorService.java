@@ -77,6 +77,8 @@ public class PilMonitorService extends Service {
     private double sessionWearCycles = 0.0;
     private double sessionPeakW = 0.0;
     private double sessionPeakMa = 0.0;
+    private double sessionScreenOffPeakW = 0.0;
+    private double sessionScreenOffPeakMa = 0.0;
     private double sessionPeakTempC = 0.0;
     private double sessionTempSum = 0.0;
     private int sessionTempCount = 0;
@@ -552,6 +554,10 @@ public class PilMonitorService extends Service {
             if (!Double.isNaN(ccMah)) sessionEndChargeCounter = ccMah;
             if (!Double.isNaN(powerW) && Math.abs(powerW) > sessionPeakW) sessionPeakW = Math.abs(powerW);
             if (!Double.isNaN(curMa) && Math.abs(curMa) > sessionPeakMa) sessionPeakMa = Math.abs(curMa);
+            if (sessionCharging && isPlugged && !screenInteractive) {
+                if (!Double.isNaN(powerW) && powerW > sessionScreenOffPeakW) sessionScreenOffPeakW = powerW;
+                if (!Double.isNaN(curMa) && curMa > sessionScreenOffPeakMa) sessionScreenOffPeakMa = curMa;
+            }
             if (tempC > sessionPeakTempC) sessionPeakTempC = tempC;
             if (tempC > 0) { sessionTempSum += tempC; sessionTempCount++; }
             if (voltMv > 0) {
@@ -658,6 +664,8 @@ public class PilMonitorService extends Service {
         sessionWearCycles = 0.0;
         sessionPeakW = 0.0;
         sessionPeakMa = 0.0;
+        sessionScreenOffPeakW = 0.0;
+        sessionScreenOffPeakMa = 0.0;
         sessionPeakTempC = 0.0;
         sessionTempSum = 0.0;
         sessionTempCount = 0;
@@ -1106,6 +1114,8 @@ public class PilMonitorService extends Service {
             curSess.put("energyWh", Math.round(sessionEnergyWh * 100.0) / 100.0);
             curSess.put("peakW", Math.round(sessionPeakW * 10.0) / 10.0);
             curSess.put("peakMa", Math.round(sessionPeakMa));
+            curSess.put("screenOffPeakW", Math.round(sessionScreenOffPeakW * 10.0) / 10.0);
+            curSess.put("screenOffPeakMa", Math.round(sessionScreenOffPeakMa));
             curSess.put("peakTempC", Math.round(sessionPeakTempC * 10.0) / 10.0);
             curSess.put("minMv", sessionMinMv == Integer.MAX_VALUE ? 0 : sessionMinMv);
             curSess.put("maxMv", sessionMaxMv);

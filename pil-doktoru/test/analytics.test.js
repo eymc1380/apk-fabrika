@@ -18,6 +18,12 @@ test('classifyCharger identifies Super Fast, Wireless, Slow USB, and Discharging
   assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 2, powerW: 2.5, level: 50 }).tier, 'slow_usb');
   assert.strictEqual(A.classifyCharger({ isPlugged: false, isCharging: false, plugged: 0, currentMa: -1600, level: 60 }).tier, 'heavy_drain');
   assert.strictEqual(A.classifyCharger({ isPlugged: true, isFull: true, level: 100 }).tier, 'full');
+  // Samsung ekran açıkken net güç 8.2W'a düşse bile anlaşmalı 25W/hv_charger Hızlı/Süper Hızlı olarak tanınmalı
+  const sam25 = A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 8.2, negotiatedMaxW: 25.0, hvCharger: true, screenOn: true, level: 55 });
+  assert.strictEqual(sam25.tier, 'super_fast');
+  assert.ok(sam25.throttledHint.length > 10);
+  const sam15 = A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 7.4, hvCharger: true, screenOn: true, level: 48 });
+  assert.strictEqual(sam15.tier, 'fast');
 });
 
 test('estimateChargeTimes accounts for CC-CV taper above 80%', () => {

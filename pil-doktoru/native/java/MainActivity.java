@@ -162,7 +162,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public String getSysfsDump() {
-            return BatteryReader.readSysfsDumpJson();
+            return BatteryReader.readSysfsDumpJson(MainActivity.this);
         }
 
         @JavascriptInterface
