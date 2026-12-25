@@ -234,6 +234,32 @@
           </div>
         </div>
 
+        <!-- 0->%100 ŞARJ HIZI & ISINMA (THROTTLING) EĞRİSİ -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">📈 0→%100 Şarj Eğrisi & Termal Kısma</div>
+              <div id="curveMetaSub" class="card-sub">Her %5 adımda ortalama Watt ve sıcaklık profili</div>
+            </div>
+            <div id="curvePeakBadge" class="status-pill accent">-- W</div>
+          </div>
+          <div class="chart-box sm">
+            <canvas id="chargeCurveChart"></canvas>
+          </div>
+          <div id="curveNoteBox" class="form-hint" style="margin-top:8px;">Şarj ettikçe %5'lik dilimlerde otomatik grafik oluşur.</div>
+        </div>
+
+        <!-- GECE BEKLEME (OVERNIGHT DRAIN) RAPORLARI -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🌙 Gece Bekleme (Overnight Drain) Raporu</div>
+              <div class="card-sub">90 dk+ ekran kapalı beklemelerde saatlik düşüş ve uyandıran uygulamalar</div>
+            </div>
+          </div>
+          <div id="standbyReportList" class="session-list"></div>
+        </div>
+
         <!-- AKILLI TAVSİYELER -->
         <div class="card">
           <div class="card-header">
@@ -259,66 +285,199 @@
       </section>
 
       <!-- =========================================================
-           SEKME 3: TÜKETİM, DERİN UYKU & UYGULAMA ANALİZİ
+           SEKME 3: GENEL YÖNETİM ODASI (OPTİMİZASYON, UYGULAMALAR, AKIŞ, ÖNBELLEK)
       ========================================================== -->
       <section id="tab-usage" class="tab-panel">
-        <!-- DERİN UYKU & TÜKETİM ÖZETİ -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">🌙 Derin Uyku & Uyanıklık Analizi</div>
-              <div class="card-sub">Cihaz açılışından beri gerçek çekirdek uyku oranı</div>
+        <div class="subtabs" id="cmdSubtabs">
+          <button class="subtab-btn active" data-cmd="center">🎛️ Merkez</button>
+          <button class="subtab-btn" data-cmd="apps">📱 Uygulama</button>
+          <button class="subtab-btn" data-cmd="flow">📡 Akış</button>
+          <button class="subtab-btn" data-cmd="cache">🧹 Önbellek</button>
+        </div>
+
+        <!-- ALT SEKME 3A: GENEL YÖNETİM MERKEZİ -->
+        <div id="cmd-center" class="cmd-pane active">
+          <!-- OPTİMİZASYON PUANI HERO -->
+          <div class="card cmd-hero">
+            <div class="health-hero-top">
+              <div>
+                <div class="health-eyebrow">PİL & PERFORMANS YÖNETİM ODASI</div>
+                <div id="optScoreBig" class="health-pct-big tabular">-- / 100</div>
+                <div id="optScoreLabel" class="health-grade-label">Sistem verimliliği ölçülüyor...</div>
+              </div>
+              <div id="optGradeCircle" class="grade-badge">—</div>
             </div>
-            <div id="deepSleepBadge" class="status-pill">--%</div>
-          </div>
-          <div class="sleep-bar">
-            <div id="sleepBarDeep" class="sleep-seg deep" style="width:50%"></div>
-            <div id="sleepBarAwake" class="sleep-seg awake" style="width:50%"></div>
-          </div>
-          <div class="sleep-legend">
-            <span><i class="dot deep"></i>Derin Uyku: <strong id="uDeepSleepDur" class="tabular">--</strong></span>
-            <span><i class="dot awake"></i>Uyanık (Aktif/Wakelock): <strong id="uAwakeDur" class="tabular">--</strong></span>
-          </div>
-          <div class="metric-grid two-col" style="margin-top:12px;">
-            <div class="metric-card compact">
-              <div class="metric-head"><span>Ekran Açık Tüketim</span></div>
-              <div id="uScreenOnRate" class="metric-val tabular">-- mA</div>
-              <div id="uScreenOnSub" class="metric-sub">Kalan ekran açık: --</div>
+            <div class="progress-bar lg"><div id="optBarFill" class="progress-fill" style="width:0%"></div></div>
+            <div class="cmd-hero-actions">
+              <button id="btnRunRamOpt" class="btn btn-primary">🧹 Akıllı RAM Temizle</button>
+              <button id="btnRefreshCmd" class="btn btn-ghost">↻ Kontrol Et</button>
             </div>
-            <div class="metric-card compact">
-              <div class="metric-head"><span>Ekran Kapalı Bekleme</span></div>
-              <div id="uScreenOffRate" class="metric-val tabular">-- mA</div>
-              <div id="uScreenOffSub" class="metric-sub">Kalan bekleme: --</div>
+          </div>
+
+          <!-- CANLI İŞLEM AKIŞ KONSOLU -->
+          <div class="card" id="flowConsoleCard">
+            <div class="card-header">
+              <div>
+                <div class="card-title">⚡ Canlı İşlem Akış Takibi</div>
+                <div id="flowStatusSub" class="card-sub">Yapılan optimizasyon ve müdahale adımları anlık akar</div>
+              </div>
+              <span id="flowLiveBadge" class="status-pill">Hazır</span>
             </div>
+            <div id="flowLiveProgressWrap" class="hidden" style="margin-bottom:8px;">
+              <div class="progress-bar"><div id="flowProgressFill" class="progress-fill" style="width:0%"></div></div>
+            </div>
+            <div id="flowStepsConsole" class="flow-console"></div>
+          </div>
+
+          <!-- OTOMATİK AKILLI RAM KORUMA -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🤖 Otomatik Akıllı RAM Koruma</div>
+                <div class="card-sub">Yalnızca ekran açıldığında, RAM eşiği aşılırsa (30 dk korumalı)</div>
+              </div>
+              <span id="wlCountBadge" class="status-pill good">🛡️ 4 Korumalı</span>
+            </div>
+            <div class="alarm-block">
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">Otomatik RAM Eşiği Koruması</div>
+                  <div class="toggle-desc">Tetik eşiği: <strong id="lblAutoRamPct">%85</strong> (Korumalı liste hariç)</div>
+                </div>
+                <input id="setAutoRamGuard" type="checkbox" class="switch" />
+              </label>
+              <input id="setAutoRamThreshold" type="range" min="75" max="92" step="1" value="85" class="range-sm" />
+            </div>
+          </div>
+
+          <!-- ANLIK PİL İYİLEŞTİRME MÜDAHALELERİ -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🛠️ Pil Tüketimini İyileştirici Müdahaleler</div>
+                <div class="card-sub">Tespit edilen tüketim etkenlerine tek dokunuşla müdahale edin</div>
+              </div>
+            </div>
+            <div id="optActionsList" class="advice-list"></div>
+          </div>
+
+          <!-- DERİN UYKU & EKRAN ÖZETİ -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🌙 Derin Uyku & Uyanıklık Analizi</div>
+                <div class="card-sub">Cihaz açılışından beri gerçek çekirdek uyku oranı</div>
+              </div>
+              <div id="deepSleepBadge" class="status-pill">--%</div>
+            </div>
+            <div class="sleep-bar">
+              <div id="sleepBarDeep" class="sleep-seg deep" style="width:50%"></div>
+              <div id="sleepBarAwake" class="sleep-seg awake" style="width:50%"></div>
+            </div>
+            <div class="sleep-legend">
+              <span><i class="dot deep"></i>Derin Uyku: <strong id="uDeepSleepDur" class="tabular">--</strong></span>
+              <span><i class="dot awake"></i>Uyanık: <strong id="uAwakeDur" class="tabular">--</strong></span>
+            </div>
+            <div class="metric-grid two-col" style="margin-top:10px;margin-bottom:0;">
+              <div class="metric-card compact">
+                <div class="metric-head"><span>Ekran Açık Tüketim</span></div>
+                <div id="uScreenOnRate" class="metric-val tabular">-- mA</div>
+                <div id="uScreenOnSub" class="metric-sub">Kalan ekran açık: --</div>
+              </div>
+              <div class="metric-card compact">
+                <div class="metric-head"><span>Ekran Kapalı Bekleme</span></div>
+                <div id="uScreenOffRate" class="metric-val tabular">-- mA</div>
+                <div id="uScreenOffSub" class="metric-sub">Kalan bekleme: --</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ANLIK PİL TÜKETİM ETKENLERİ -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">⚡ Anlık Pil Tüketim Etkenleri</div>
+            </div>
+            <div id="drainFactorsGrid" class="factor-chips"></div>
           </div>
         </div>
 
-        <!-- ANLIK PİL TÜKETEN ETKENLER -->
-        <div class="card">
-          <div class="card-header">
-            <div class="card-title">⚡ Anlık Pil Tüketim Etkenleri</div>
+        <!-- ALT SEKME 3B: UYGULAMA MÜDAHALE (UYKUYA AL / DURDUR / KORU / KALDIR) -->
+        <div id="cmd-apps" class="cmd-pane">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">📱 Pili Sömüren Uygulamalar & Müdahale</div>
+                <div id="appUsageSub" class="card-sub">Uykuya al (pil kısıtla), arka planı durdur, koru veya kaldır</div>
+              </div>
+              <button id="btnRefreshUsage" class="btn btn-xs btn-ghost">Yenile</button>
+            </div>
+            <div class="pill-row" id="usageRangeRow">
+              <button class="pill-btn active" data-hrs="24">Son 24 Saat</button>
+              <button class="pill-btn" data-hrs="168">Son 7 Gün</button>
+              <label class="inline-check">
+                <input id="chkShowSysApps" type="checkbox" />
+                <span>Sistem</span>
+              </label>
+            </div>
+            <div id="appUsageContainer"></div>
           </div>
-          <div id="drainFactorsGrid" class="factor-chips"></div>
         </div>
 
-        <!-- UYGULAMA BAZLI KULLANIM & TAHMİNİ PİL TÜKETİMİ -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">📱 Uygulama Pil & Kullanım Analizi</div>
-              <div id="appUsageSub" class="card-sub">Android UsageStatsManager üzerinden gerçek ön plan süresi</div>
+        <!-- ALT SEKME 3C: CANLI İŞLEM AKIŞ RADARI (USAGE EVENTS) -->
+        <div id="cmd-flow" class="cmd-pane">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">📡 Canlı İşlem & Arka Plan Servis Radarı</div>
+                <div id="liveFlowSub" class="card-sub">Son aktif uygulamalar ve arka plan servis başlangıçları</div>
+              </div>
+              <button id="btnRefreshFlow" class="btn btn-xs btn-ghost">Yenile</button>
             </div>
-            <button id="btnRefreshUsage" class="btn btn-xs btn-ghost">Yenile</button>
+            <div class="pill-row" id="flowRangeRow">
+              <button class="pill-btn active" data-mins="15">Son 15 dk</button>
+              <button class="pill-btn" data-mins="60">Son 1 Saat</button>
+              <button class="pill-btn" data-mins="360">Son 6 Saat</button>
+            </div>
+            <div id="topWakeAppsBox" class="factor-chips" style="margin-bottom:10px;"></div>
+            <div id="liveFlowEventsList" class="flow-events-list"></div>
           </div>
-          <div class="pill-row" id="usageRangeRow">
-            <button class="pill-btn active" data-hrs="24">Son 24 Saat</button>
-            <button class="pill-btn" data-hrs="168">Son 7 Gün</button>
-            <label class="inline-check">
-              <input id="chkShowSysApps" type="checkbox" />
-              <span>Sistem</span>
-            </label>
+        </div>
+
+        <!-- ALT SEKME 3D: %100 RİSKSİZ UYGULAMA ÖNBELLEK (CACHE) DENETÇİSİ -->
+        <div id="cmd-cache" class="cmd-pane">
+          <div class="card safety-card">
+            <div class="safety-title">🛡️ %100 Güvenli Önbellek Denetimi</div>
+            <div class="safety-desc">
+              Kişisel dosya yollarınıza (<code>Documents/</code>, <code>Download/</code>, <code>OtoSMS</code>, fotoğraflar vb.) <strong>ASLA</strong> dokunulmaz ve dosya silme izni istenmez. Yalnızca Android'in resmi paket önbellek boyutları okunur.
+            </div>
           </div>
-          <div id="appUsageContainer"></div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🧹 Uygulama Önbellek (Cache) Analizi</div>
+                <div id="cacheAuditSub" class="card-sub">En çok önbellek biriktiren uygulamalar</div>
+              </div>
+              <button id="btnScanCache" class="btn btn-xs btn-primary">Tara</button>
+            </div>
+            <div class="metric-grid two-col" style="margin-bottom:10px;">
+              <div class="metric-card compact">
+                <div class="metric-head"><span>Toplam Önbellek</span></div>
+                <div id="cTotalCache" class="metric-val warn tabular">--</div>
+                <div class="metric-sub">Güvenle temizlenebilir</div>
+              </div>
+              <div class="metric-card compact">
+                <div class="metric-head"><span>Kişisel Uygulama Verisi</span></div>
+                <div id="cTotalData" class="metric-val good tabular">--</div>
+                <div class="metric-sub">🛡️ Tamamen korumalı</div>
+              </div>
+            </div>
+            <div class="quick-links-row" style="margin-top:0;margin-bottom:12px;">
+              <button id="btnClearOwnCache" class="btn btn-sm btn-ghost">🧹 Kendi Geçici Önbelleğim</button>
+              <button id="btnOpenAndroidStorage" class="btn btn-sm btn-ghost">💾 Android Depolama</button>
+            </div>
+            <div id="cacheAuditList"></div>
+          </div>
         </div>
       </section>
 
@@ -648,7 +807,7 @@
         <span class="nav-ico">❤️</span><span class="nav-lbl">Sağlık</span>
       </button>
       <button class="nav-btn" data-tab="usage" role="tab">
-        <span class="nav-ico">📊</span><span class="nav-lbl">Tüketim</span>
+        <span class="nav-ico">🎛️</span><span class="nav-lbl">Yönetim</span>
       </button>
       <button class="nav-btn" data-tab="hardware" role="tab">
         <span class="nav-ico">🔬</span><span class="nav-lbl">Donanım</span>

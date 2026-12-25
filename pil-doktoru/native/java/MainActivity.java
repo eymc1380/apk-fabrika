@@ -394,6 +394,136 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+
+        // === YÖNETİM ODASI (v1.2.0) ===
+
+        @JavascriptInterface
+        public void runSmartRamCleanup() {
+            bgExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    JSONObject res = CommandCenterEngine.runSmartRamCleanup(
+                        getApplicationContext(),
+                        false,
+                        new CommandCenterEngine.FlowListener() {
+                            @Override
+                            public void onStep(int step, int total, String message, String tone) {
+                                try {
+                                    JSONObject ev = new JSONObject();
+                                    ev.put("step", step);
+                                    ev.put("total", total);
+                                    ev.put("message", message);
+                                    ev.put("tone", tone);
+                                    ev.put("ts", System.currentTimeMillis());
+                                    notifyWebCallback("onNativeFlowStep", ev.toString());
+                                } catch (Throwable ignored) {}
+                            }
+                        }
+                    );
+                    PilWidgetProvider.updateAllWidgets(getApplicationContext(), null);
+                    notifyWebCallback("onNativeRamCleanupDone", res.toString());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String killAppBackground(String pkg) {
+            String out = CommandCenterEngine.killSingleAppBackgroundJson(MainActivity.this, pkg);
+            PilWidgetProvider.updateAllWidgets(getApplicationContext(), null);
+            return out;
+        }
+
+        @JavascriptInterface
+        public void openAppSettings(final String pkg) {
+            if (pkg == null || pkg.isEmpty()) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+                        startActivity(i);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void uninstallApp(final String pkg) {
+            if (pkg == null || pkg.isEmpty() || pkg.equals(getPackageName())) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+                        startActivity(i);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getLiveProcessFlow(int minutesBack) {
+            return CommandCenterEngine.readLiveProcessFlowJson(MainActivity.this, minutesBack);
+        }
+
+        @JavascriptInterface
+        public void startAppCacheAudit() {
+            bgExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    String json = CommandCenterEngine.readAppCacheAuditJson(getApplicationContext());
+                    notifyWebCallback("onNativeCacheAuditDone", json);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public long clearOwnAppCache() {
+            return CommandCenterEngine.clearOwnTempCache(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getQuickControlStates() {
+            return CommandCenterEngine.readQuickControlStatesJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean saveWhitelist(String whitelistJson) {
+            return PilStorage.saveWhitelist(MainActivity.this, whitelistJson);
+        }
+
+        @JavascriptInterface
+        public void refreshWidget() {
+            bgExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    PilWidgetProvider.updateAllWidgets(getApplicationContext(), null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openSystemSetting(final String kind) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String action = Settings.ACTION_SETTINGS;
+                        if ("display".equals(kind)) action = Settings.ACTION_DISPLAY_SETTINGS;
+                        else if ("battery_saver".equals(kind)) action = Settings.ACTION_BATTERY_SAVER_SETTINGS;
+                        else if ("wifi".equals(kind)) action = Settings.ACTION_WIFI_SETTINGS;
+                        else if ("bluetooth".equals(kind)) action = Settings.ACTION_BLUETOOTH_SETTINGS;
+                        else if ("location".equals(kind)) action = Settings.ACTION_LOCATION_SOURCE_SETTINGS;
+                        else if ("storage".equals(kind)) action = Settings.ACTION_INTERNAL_STORAGE_SETTINGS;
+                        else if ("battery_usage".equals(kind)) action = Intent.ACTION_POWER_USAGE_SUMMARY;
+                        else if ("battery_opt".equals(kind)) action = Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS;
+                        startActivity(new Intent(action));
+                    } catch (Throwable ignored) {
+                        try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Throwable ignored2) {}
+                    }
+                }
+            });
+        }
     }
 
     private String buildPermissionsJson() {

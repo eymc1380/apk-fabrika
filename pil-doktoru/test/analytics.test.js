@@ -112,4 +112,42 @@ test('buildDiagnosticReportText and buildSessionsCsv generate structured output'
   assert.ok(csv.includes('charge,'));
 });
 
+test('computeOptimizationScore flags high brightness, RAM, weak signal, and heat', () => {
+  const res = A.computeOptimizationScore(
+    { tempC: 41.5, level: 22, isPlugged: false, powerSave: false, deepSleepPct: 28, elapsedMs: 7200000 },
+    { display: { brightnessPct: 85, refreshHz: 120 }, network: { cellDbm: -115, wifiConnected: false } },
+    { brightnessPct: 85, ramUsedPct: 88, wifiOn: true, bluetoothOn: true }
+  );
+  assert.ok(res.score < 50, 'Expected low score under multiple drains, got ' + res.score);
+  assert.ok(res.actions.length >= 6);
+  const clean = A.computeOptimizationScore(
+    { tempC: 30, level: 70, isPlugged: false, powerSave: false, deepSleepPct: 72, elapsedMs: 7200000 },
+    { display: { brightnessPct: 40, refreshHz: 60 }, network: { cellDbm: -82, wifiConnected: true } },
+    { brightnessPct: 40, ramUsedPct: 55, wifiOn: true, bluetoothOn: false }
+  );
+  assert.ok(clean.score >= 95 && clean.grade === 'A+');
+});
+
+test('analyzeChargingCurve detects thermal throttling and evaluateStandbyDrain classifies hourly drop', () => {
+  const throttled = A.analyzeChargingCurve([
+    { pct: 20, avgW: 32.0, tempC: 33.5 },
+    { pct: 35, avgW: 31.0, tempC: 36.8 },
+    { pct: 50, avgW: 19.5, tempC: 40.2 },
+    { pct: 65, avgW: 18.0, tempC: 39.8 }
+  ]);
+  assert.strictEqual(throttled.throttled, true);
+  assert.strictEqual(throttled.throttlePct, 50);
+
+  const healthy = A.analyzeChargingCurve([
+    { pct: 20, avgW: 26.0, tempC: 32.0 },
+    { pct: 50, avgW: 25.0, tempC: 34.5 },
+    { pct: 85, avgW: 12.0, tempC: 35.0 }
+  ]);
+  assert.strictEqual(healthy.throttled, false);
+
+  assert.strictEqual(A.evaluateStandbyDrain({ pctPerHour: 0.4 }).tone, 'good');
+  assert.strictEqual(A.evaluateStandbyDrain({ pctPerHour: 2.6 }).tone, 'danger');
+  assert.strictEqual(A.formatSpeed(2 * 1024 * 1024), '2.0 MB/s');
+});
+
 console.log('\nAll Pil Doktoru Pro analytics tests passed!');

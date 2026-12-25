@@ -57,17 +57,37 @@
   // =========================================================================
   // DEMO / TARAYICI ÖNİZLEME SİMÜLATÖRÜ (Sadece Native Android dışında)
   // =========================================================================
+  let currentCmdPane = 'center';
+  let currentFlowMinutes = 15;
+  let latestControls = null;
+  let latestFlowData = null;
+  let latestCacheAudit = null;
+  let liveFlowSteps = [];
+  let ramOptRunning = false;
+
   const demoState = {
     settings: {
       monitorEnabled: true, overlayEnabled: false, autoStartOnBoot: true,
-      sampleIntervalMs: 1500, polarityMode: 'auto', dualCell: false, customDesignMah: 0,
+      powerMode: 'eco', sampleIntervalMs: 2000, polarityMode: 'auto', dualCell: false, customDesignMah: 0,
       chargeLimitEnabled: true, chargeLimitPct: 80, fullAlarmEnabled: true,
       lowAlarmEnabled: true, lowAlarmPct: 20, highTempEnabled: true, highTempC: 42,
       lowTempEnabled: false, lowTempC: 5, highVoltEnabled: true, highVoltMv: 4480,
-      unplugAlarmEnabled: false, alarmSound: true, alarmVibrate: true
+      unplugAlarmEnabled: false, alarmSound: true, alarmVibrate: true,
+      autoRamGuardEnabled: false, autoRamThresholdPct: 85
     },
     chargeSessions: [
-      { id: 1, type: 'charge', startTs: Date.now() - 18000000, endTs: Date.now() - 15600000, durationMs: 2400000, startLevel: 24, endLevel: 80, deltaLevel: 56, mah: 2630, wh: 10.9, avgW: 16.4, peakW: 27.8, peakMa: 6420, avgTempC: 34.8, peakTempC: 37.1, minMv: 3810, maxMv: 4315, estCapacityMah: 4696, wearCycles: 0.23 }
+      {
+        id: 1, type: 'charge', startTs: Date.now() - 18000000, endTs: Date.now() - 15600000, durationMs: 2400000,
+        startLevel: 24, endLevel: 80, deltaLevel: 56, mah: 2630, wh: 10.9, avgW: 16.4, peakW: 27.8, peakMa: 6420,
+        avgTempC: 34.8, peakTempC: 37.1, minMv: 3810, maxMv: 4315, estCapacityMah: 4696, wearCycles: 0.23,
+        curve: [
+          { pct: 25, avgW: 27.4, tempC: 32.1 },
+          { pct: 35, avgW: 26.8, tempC: 34.4 },
+          { pct: 50, avgW: 24.5, tempC: 36.2 },
+          { pct: 65, avgW: 21.0, tempC: 37.1 },
+          { pct: 80, avgW: 14.2, tempC: 35.8 }
+        ]
+      }
     ],
     dischargeSessions: [
       { id: 2, type: 'discharge', startTs: Date.now() - 42000000, endTs: Date.now() - 18200000, durationMs: 23800000, startLevel: 81, endLevel: 24, deltaLevel: 57, mah: 2610, wh: 10.2, avgW: 1.5, peakW: 6.4, peakMa: 1580, avgTempC: 31.2, peakTempC: 35.4, minMv: 3740, maxMv: 4250, wearCycles: 0 }
@@ -78,7 +98,12 @@
     totalWearCycles: 14.32,
     screenOnDrainMa: 465,
     screenOffDrainMa: 34,
-    alarmLogs: []
+    alarmLogs: [],
+    whitelistPackages: ['com.erhan.pildoktoru', 'com.erhan.otosms', 'com.whatsapp'],
+    standbyReports: [
+      { id: 10, startTs: Date.now() - 36000000, endTs: Date.now() - 10800000, durationMs: 25200000, startLevel: 82, endLevel: 79, dropPct: 3, pctPerHour: 0.43, deepSleepPct: 91.2, avgTempC: 26.4, topWakeApps: [{ pkg: 'com.whatsapp', name: 'WhatsApp', wakes: 3 }] }
+    ],
+    actionLogs: []
   };
   let demoStep = 0;
 
@@ -700,6 +725,9 @@
     $('hConfidence').textContent = h.confidence;
     $('hSessionsSub').textContent = h.sessionCount + ' kapasite oturumu' + (h.kernelFullMah > 0 ? (' • Kernel: ' + h.kernelFullMah + 'mAh') : '');
 
+    drawChargeCurveChart();
+    renderStandbyReports();
+
     // Öneriler
     $('healthAdviceList').innerHTML = h.advice.map(function (a) {
       return '<div class="advice-item ' + escapeHtml(a.tone) + '">' +
@@ -709,6 +737,133 @@
     }).join('');
 
     renderSessionHistory();
+  }
+
+  function drawChargeCurveChart() {
+    const canvas = $('chargeCurveChart');
+    if (!canvas) return;
+    // Önce aktif şarj oturumunun eğrisini, yoksa son kaydedilen şarj oturumunun eğrisini göster
+    let curve = [];
+    let sourceLabel = 'Canlı Şarj Oturumu';
+    if (latestActiveSession && latestActiveSession.charging && Array.isArray(latestActiveSession.curve) && latestActiveSession.curve.length >= 2) {
+      curve = latestActiveSession.curve;
+    } else if (latestState && Array.isArray(latestState.chargeSessions)) {
+      for (let i = 0; i < latestState.chargeSessions.length; i++) {
+        const s = latestState.chargeSessions[i];
+        if (s && Array.isArray(s.curve) && s.curve.length >= 2) {
+          curve = s.curve;
+          sourceLabel = 'Son Şarj (' + new Date(s.startTs).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' }) + ')';
+          break;
+        }
+      }
+    }
+
+    const analysis = A.analyzeChargingCurve(curve);
+    $('curvePeakBadge').textContent = analysis.hasData ? ('Pik ' + analysis.peakW + 'W') : '-- W';
+    $('curvePeakBadge').className = 'status-pill ' + (analysis.throttled ? 'warn' : (analysis.hasData ? 'good' : 'accent'));
+    $('curveMetaSub').textContent = analysis.hasData
+      ? (sourceLabel + ' • Ort ' + analysis.avgW + 'W • Maks ' + analysis.peakTempC + '°C')
+      : 'Her %5 adımda ortalama Watt ve sıcaklık profili';
+    $('curveNoteBox').textContent = analysis.note;
+
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const w = Math.round(rect.width), h = Math.round(rect.height);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    if (!analysis.hasData || analysis.points.length < 2) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Şarj eğrisi için en az %10 şarj ilerlemesi bekleniyor...', w / 2, h / 2);
+      return;
+    }
+
+    const pts = analysis.points;
+    const padL = 36, padR = 34, padT = 14, padB = 22;
+    const gw = w - padL - padR, gh = h - padT - padB;
+    const maxW = Math.max(10, analysis.peakW * 1.15);
+
+    ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px ui-monospace, monospace';
+    for (let g = 0; g <= 3; g++) {
+      const y = padT + (gh * g) / 3;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillStyle = '#10b981'; ctx.textAlign = 'right';
+      ctx.fillText(Math.round(maxW * (1 - g / 3)) + 'W', padL - 4, y + 3);
+      ctx.fillStyle = '#f59e0b'; ctx.textAlign = 'left';
+      ctx.fillText(Math.round(50 - g * 10) + '°', w - padR + 4, y + 3);
+    }
+
+    // X ekseni %0 - %100
+    ctx.fillStyle = '#64748b'; ctx.textAlign = 'center';
+    [0, 25, 50, 75, 100].forEach(function (p) {
+      const x = padL + (gw * p) / 100;
+      ctx.fillText('%' + p, x, h - 5);
+    });
+
+    // Watt eğrisi (yeşil)
+    ctx.beginPath();
+    pts.forEach(function (p, i) {
+      const x = padL + (gw * p.pct) / 100;
+      const y = padT + gh * (1 - Math.min(1, p.avgW / maxW));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Sıcaklık eğrisi (amber kesikli, 20..50°C ölçeği)
+    ctx.beginPath();
+    pts.forEach(function (p, i) {
+      const x = padL + (gw * p.pct) / 100;
+      const tNorm = Math.max(0, Math.min(1, ((p.tempC || 30) - 20) / 30));
+      const y = padT + gh * (1 - tNorm);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = '#f59e0b';
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function renderStandbyReports() {
+    const el = $('standbyReportList');
+    if (!el) return;
+    const list = (latestState && Array.isArray(latestState.standbyReports)) ? latestState.standbyReports : [];
+    if (list.length === 0) {
+      el.innerHTML = '<div class="empty-box">Henüz kayıtlı Gece Bekleme raporu yok. Telefon prizsiz ve ekran kapalı 90 dk+ kaldığında (örn. gece uykusu) otomatik oluşur.</div>';
+      return;
+    }
+    el.innerHTML = list.slice(0, 10).map(function (r) {
+      const ev = A.evaluateStandbyDrain(r);
+      const dt = new Date(r.startTs).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const wakes = Array.isArray(r.topWakeApps) && r.topWakeApps.length > 0
+        ? ('<div class="metric-sub" style="margin-top:4px;">Uyandıranlar: ' + r.topWakeApps.map(function (w) { return escapeHtml(w.name) + ' (' + w.wakes + ')'; }).join(', ') + '</div>')
+        : '';
+      return '<div class="session-item">' +
+        '<div class="session-top tabular">' +
+          '<span>🌙 %' + Math.round(r.startLevel) + ' → %' + Math.round(r.endLevel) + ' (-%' + r.dropPct + ' • ' + r.pctPerHour + '%/sa)</span>' +
+          '<span class="status-pill ' + ev.tone + '" style="font-size:10.5px;padding:3px 7px;">' + escapeHtml(ev.label) + '</span>' +
+        '</div>' +
+        '<div class="session-meta tabular">' +
+          '<span>⏱️ ' + A.formatDuration(r.durationMs) + '</span>' +
+          '<span>Derin Uyku: %' + r.deepSleepPct + '</span>' +
+          '<span>🌡️ ' + r.avgTempC + '°C</span>' +
+          '<span>' + dt + '</span>' +
+        '</div>' +
+        wakes +
+      '</div>';
+    }).join('');
   }
 
   function updateWearSimulator() {
@@ -757,8 +912,203 @@
   }
 
   // =========================================================================
-  // SEKME 3: TÜKETİM, DERİN UYKU & UYGULAMA KULLANIMI
+  // SEKME 3: GENEL YÖNETİM ODASI (MERKEZ, UYGULAMALAR, CANLI AKIŞ, ÖNBELLEK)
   // =========================================================================
+  function getWhitelistSet() {
+    const arr = (latestState && Array.isArray(latestState.whitelistPackages)) ? latestState.whitelistPackages : [];
+    return new Set(arr);
+  }
+
+  function toggleWhitelistPkg(pkg, appName) {
+    const set = getWhitelistSet();
+    let added = false;
+    if (set.has(pkg)) {
+      if (pkg === 'com.erhan.pildoktoru') { showToast('Pil Doktoru Pro her zaman korumalıdır.'); return; }
+      set.delete(pkg);
+    } else {
+      set.add(pkg);
+      added = true;
+    }
+    const nextArr = Array.from(set);
+    if (latestState) latestState.whitelistPackages = nextArr;
+    if (isNative) window.PilNative.saveWhitelist(JSON.stringify(nextArr));
+    else demoState.whitelistPackages = nextArr;
+    renderAppUsage();
+    renderCommandCenter();
+    showToast(added ? ('🛡️ ' + appName + ' korumalı listeye eklendi') : (appName + ' korumalı listeden çıkarıldı'));
+  }
+
+  function fetchQuickControls() {
+    try {
+      if (isNative) {
+        latestControls = JSON.parse(window.PilNative.getQuickControlStates());
+      } else {
+        latestControls = { brightnessPct: 68, brightnessAuto: true, bluetoothOn: true, locationOn: true, wifiOn: true, powerSave: false, ramUsedPct: 78, ramAvailMb: 2640, ramTotalMb: 12000 };
+      }
+      renderCommandCenter();
+    } catch (e) {}
+  }
+
+  function renderCommandCenter() {
+    if (!latestSnap) return;
+    const opt = A.computeOptimizationScore(latestSnap, latestDevice, latestControls);
+    $('optScoreBig').textContent = opt.score + ' / 100';
+    $('optScoreLabel').textContent = opt.label;
+    const og = $('optGradeCircle');
+    og.textContent = opt.grade;
+    og.className = 'grade-badge ' + opt.tone;
+    const ob = $('optBarFill');
+    ob.style.width = opt.score + '%';
+    ob.className = 'progress-fill ' + (opt.score >= 82 ? '' : (opt.score >= 65 ? 'warn' : 'danger'));
+
+    // Korumalı liste sayısı & Otomatik RAM ayarı
+    const wlCount = getWhitelistSet().size;
+    $('wlCountBadge').textContent = '🛡️ ' + wlCount + ' Korumalı';
+    const st = (latestState && latestState.settings) ? latestState.settings : {};
+    $('setAutoRamGuard').checked = !!st.autoRamGuardEnabled;
+    $('setAutoRamThreshold').value = st.autoRamThresholdPct || 85;
+    $('lblAutoRamPct').textContent = '%' + (st.autoRamThresholdPct || 85);
+
+    // Müdahale kartları
+    const actEl = $('optActionsList');
+    if (opt.actions.length === 0) {
+      actEl.innerHTML = '<div class="advice-item good"><div class="advice-title">✅ Tüm Pil Etkenleri İdeal</div><div class="advice-text">Parlaklık, sıcaklık, RAM ve bağlantı ayarları şu an dengeli görünüyor.</div></div>';
+    } else {
+      actEl.innerHTML = '';
+      opt.actions.forEach(function (a) {
+        const row = document.createElement('div');
+        row.className = 'opt-action-row ' + a.tone;
+        row.innerHTML = '<div class="opt-action-info"><div class="advice-title">' + escapeHtml(a.title) + '</div><div class="advice-text">' + escapeHtml(a.desc) + '</div></div>';
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-xs btn-primary';
+        btn.textContent = a.btnText;
+        btn.onclick = function () {
+          haptic();
+          if (a.action === 'ram_cleanup') triggerSmartRamCleanup();
+          else if (a.action === 'goto_flow') switchCmdPane('flow');
+          else if (a.action === 'goto_apps') switchCmdPane('apps');
+          else if (a.setting && isNative) window.PilNative.openSystemSetting(a.setting);
+          else showToast(a.btnText + ' (Android cihazda sistem ayarını açar)');
+        };
+        row.appendChild(btn);
+        actEl.appendChild(row);
+      });
+    }
+
+    renderFlowConsole();
+  }
+
+  function renderFlowConsole() {
+    const el = $('flowStepsConsole');
+    if (!el) return;
+    const lines = [];
+    // Önce canlı akış adımları
+    for (let i = liveFlowSteps.length - 1; i >= 0; i--) {
+      lines.push(liveFlowSteps[i]);
+    }
+    // Sonra kalıcı işlem geçmişi
+    const hist = (latestState && Array.isArray(latestState.actionLogs)) ? latestState.actionLogs : [];
+    for (let i = 0; i < hist.length && lines.length < 15; i++) {
+      const h = hist[i];
+      lines.push({ ts: h.ts, message: h.title + ' — ' + h.detail, tone: 'good' });
+    }
+    if (lines.length === 0) {
+      el.innerHTML = '<div class="flow-line"><span class="flow-msg" style="color:var(--muted)">Henüz işlem akışı yok. "Akıllı RAM Temizle" veya uygulama müdahalelerini başlattığınızda her adım burada canlı akar.</span></div>';
+      return;
+    }
+    el.innerHTML = lines.map(function (l) {
+      const t = new Date(l.ts || Date.now()).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      return '<div class="flow-line"><span class="flow-msg ' + escapeHtml(l.tone || '') + '">' + escapeHtml(l.message) + '</span><span class="flow-ts tabular">' + t + '</span></div>';
+    }).join('');
+  }
+
+  function triggerSmartRamCleanup() {
+    if (ramOptRunning) return;
+    haptic();
+    ramOptRunning = true;
+    liveFlowSteps = [];
+    $('btnRunRamOpt').disabled = true;
+    $('btnRunRamOpt').textContent = '⏳ Çalışıyor...';
+    $('flowLiveBadge').textContent = 'Akış Aktif';
+    $('flowLiveBadge').className = 'status-pill warn';
+    $('flowLiveProgressWrap').classList.remove('hidden');
+    $('flowProgressFill').style.width = '12%';
+    renderFlowConsole();
+
+    if (isNative) {
+      window.PilNative.runSmartRamCleanup();
+    } else {
+      const demoSteps = [
+        { step: 1, total: 5, message: 'Bellek durumu okundu: %78 kullanımda (Boş: 2640 MB)', tone: 'accent' },
+        { step: 2, total: 5, message: 'Korumalı liste uygulandı (3 kullanıcı + sistem uygulaması hariç)', tone: 'good' },
+        { step: 3, total: 5, message: '16 arka plan paketi analiz ediliyor ve önbellek süreçleri serbest bırakılıyor...', tone: 'accent' },
+        { step: 4, total: 5, message: '16 paketin arka plan süreci kırpıldı • Boş RAM: 3120 MB (+480 MB)', tone: 'good' },
+        { step: 5, total: 5, message: 'Tamamlandı! Manuel RAM optimizasyonu: +480 MB serbest (%78 → %74)', tone: 'good' }
+      ];
+      demoSteps.forEach(function (st, idx) {
+        setTimeout(function () {
+          window.onNativeFlowStep(JSON.stringify(Object.assign({ ts: Date.now() }, st)));
+          if (idx === demoSteps.length - 1) {
+            window.onNativeRamCleanupDone(JSON.stringify({ ok: true, freedMb: 480, killedPackages: 16 }));
+          }
+        }, (idx + 1) * 320);
+      });
+    }
+  }
+
+  window.onNativeFlowStep = function (rawJson) {
+    try {
+      const ev = JSON.parse(rawJson);
+      liveFlowSteps.push({
+        ts: ev.ts || Date.now(),
+        message: '[' + ev.step + '/' + ev.total + '] ' + ev.message,
+        tone: ev.tone || 'accent'
+      });
+      const pct = ev.total > 0 ? Math.round((ev.step / ev.total) * 100) : 50;
+      $('flowProgressFill').style.width = pct + '%';
+      renderFlowConsole();
+    } catch (e) {}
+  };
+
+  window.onNativeRamCleanupDone = function (rawJson) {
+    ramOptRunning = false;
+    $('btnRunRamOpt').disabled = false;
+    $('btnRunRamOpt').textContent = '🧹 Akıllı RAM Temizle';
+    $('flowLiveBadge').textContent = 'Tamamlandı';
+    $('flowLiveBadge').className = 'status-pill good';
+    setTimeout(function () { $('flowLiveProgressWrap').classList.add('hidden'); }, 1500);
+    try {
+      const res = JSON.parse(rawJson);
+      if (res.ok) {
+        showToast('+' + res.freedMb + ' MB RAM serbest bırakıldı (' + res.killedPackages + ' paket)');
+      }
+    } catch (e) {}
+    fetchLiveTelemetry();
+    fetchQuickControls();
+    fetchDeviceDiagnostics();
+  };
+
+  function switchCmdPane(pane) {
+    haptic();
+    currentCmdPane = pane;
+    $('cmdSubtabs').querySelectorAll('.subtab-btn').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.cmd === pane);
+    });
+    document.querySelectorAll('.cmd-pane').forEach(function (p) {
+      p.classList.toggle('active', p.id === 'cmd-' + pane);
+    });
+    if (pane === 'center') {
+      fetchQuickControls();
+      renderUsageSummary();
+    } else if (pane === 'apps') {
+      fetchAppUsage();
+    } else if (pane === 'flow') {
+      fetchLiveProcessFlow();
+    } else if (pane === 'cache') {
+      startAppCacheAudit();
+    }
+  }
+
   function renderUsageSummary() {
     if (!latestSnap) return;
     const s = latestSnap;
@@ -778,6 +1128,7 @@
     $('uScreenOffSub').textContent = 'Kalan bekleme: ' + A.formatDuration(dis.screenOffMs);
 
     renderDrainFactors();
+    renderCommandCenter();
   }
 
   function renderDrainFactors() {
@@ -820,7 +1171,7 @@
     if (!latestUsage || !latestUsage.permissionGranted) {
       el.innerHTML = '<div class="empty-box">' +
         '<div style="font-weight:700;color:var(--text);margin-bottom:6px;">🔐 Kullanım Erişimi İzni Gerekli</div>' +
-        '<div style="margin-bottom:10px;">Hangi uygulamanın ne kadar süre ve tahmini mAh pil tükettiğini ölçmek için Android Kullanım Erişimi iznini verin.</div>' +
+        '<div style="margin-bottom:10px;">Pili sömüren uygulamaları görmek ve doğrudan müdahale etmek için Android Kullanım Erişimi iznini verin.</div>' +
         '<button id="btnGrantUsageInline" class="btn btn-sm btn-primary">Kullanım Erişimini Aç</button>' +
       '</div>';
       const btn = $('btnGrantUsageInline');
@@ -830,23 +1181,211 @@
 
     const showSys = $('chkShowSysApps').checked;
     const apps = (latestUsage.apps || []).filter(function (a) { return showSys || !a.isSystem; });
-    $('appUsageSub').textContent = 'Referans ekran açık tüketimi: ~' + (latestUsage.usedDrainRateMa || 420) + ' mA';
+    const wl = getWhitelistSet();
+    $('appUsageSub').textContent = 'Ekran açık referans: ~' + (latestUsage.usedDrainRateMa || 420) + ' mA • 🛡️ ' + wl.size + ' korumalı';
 
     if (apps.length === 0) {
       el.innerHTML = '<div class="empty-box">Seçilen zaman aralığında uygulama kullanım kaydı bulunamadı.</div>';
       return;
     }
 
-    el.innerHTML = apps.map(function (a) {
-      return '<div class="usage-item">' +
+    el.innerHTML = '';
+    apps.forEach(function (a) {
+      const isProtected = wl.has(a.pkg);
+      const wrap = document.createElement('div');
+      wrap.className = 'usage-item';
+      wrap.innerHTML =
         '<div class="usage-row">' +
-          '<span class="usage-name">' + escapeHtml(a.name) + (a.isSystem ? ' <span style="font-size:10px;color:var(--muted)">(Sistem)</span>' : '') + '</span>' +
+          '<span class="usage-name">' + (isProtected ? '🛡️ ' : '') + escapeHtml(a.name) + (a.isSystem ? ' <span style="font-size:10px;color:var(--muted)">(Sistem)</span>' : '') + '</span>' +
           '<span class="usage-val tabular">~' + a.estMah + ' mAh (~%' + a.estBattPct + ')</span>' +
         '</div>' +
         '<div class="usage-sub tabular">Ön Plan: ' + A.formatDuration(a.fgMs) + ' • Pay: %' + a.sharePct + '</div>' +
-        '<div class="progress-bar"><div class="progress-fill accent" style="width:' + Math.min(100, Math.max(3, a.sharePct)) + '%"></div></div>' +
-      '</div>';
+        '<div class="progress-bar"><div class="progress-fill accent" style="width:' + Math.min(100, Math.max(3, a.sharePct)) + '%"></div></div>';
+
+      const bar = document.createElement('div');
+      bar.className = 'app-action-bar';
+
+      const btnSleep = document.createElement('button');
+      btnSleep.className = 'act-pill sleep';
+      btnSleep.textContent = '🌙 Uykuya Al / Kısıtla';
+      btnSleep.onclick = function () {
+        haptic();
+        if (isNative) window.PilNative.openAppSettings(a.pkg);
+        else showToast(a.name + ' pil kısıtlama ayarları');
+      };
+      bar.appendChild(btnSleep);
+
+      if (a.pkg !== 'com.erhan.pildoktoru') {
+        const btnStop = document.createElement('button');
+        btnStop.className = 'act-pill stop';
+        btnStop.textContent = '⏹ Durdur';
+        btnStop.onclick = function () {
+          haptic();
+          if (isNative) {
+            try {
+              const r = JSON.parse(window.PilNative.killAppBackground(a.pkg));
+              liveFlowSteps.push({ ts: Date.now(), message: a.name + ' arka plan süreci durduruldu' + (r.freedMb > 0 ? (' (+' + r.freedMb + ' MB)') : ''), tone: 'good' });
+              showToast(a.name + ' arka planı durduruldu' + (r.freedMb > 0 ? (' (+' + r.freedMb + ' MB)') : ''));
+              fetchQuickControls();
+            } catch (e) {}
+          } else {
+            showToast(a.name + ' arka planı durduruldu');
+          }
+        };
+        bar.appendChild(btnStop);
+      }
+
+      const btnProt = document.createElement('button');
+      btnProt.className = 'act-pill protect' + (isProtected ? ' on' : '');
+      btnProt.textContent = isProtected ? '🛡️ Korumalı' : '🛡️ Koru';
+      btnProt.onclick = function () { haptic(); toggleWhitelistPkg(a.pkg, a.name); };
+      bar.appendChild(btnProt);
+
+      if (!a.isSystem && a.pkg !== 'com.erhan.pildoktoru') {
+        const btnDel = document.createElement('button');
+        btnDel.className = 'act-pill del';
+        btnDel.textContent = '🗑️ Kaldır';
+        btnDel.onclick = function () {
+          haptic();
+          if (isNative) window.PilNative.uninstallApp(a.pkg);
+          else showToast(a.name + ' kaldırma penceresi');
+        };
+        bar.appendChild(btnDel);
+      }
+
+      wrap.appendChild(bar);
+      el.appendChild(wrap);
+    });
+  }
+
+  function fetchLiveProcessFlow() {
+    try {
+      if (isNative) {
+        latestFlowData = JSON.parse(window.PilNative.getLiveProcessFlow(currentFlowMinutes));
+      } else {
+        const now = Date.now();
+        latestFlowData = {
+          permissionGranted: true,
+          minutesBack: currentFlowMinutes,
+          totalEvents: 4,
+          topWakeApps: [{ pkg: 'com.whatsapp', name: 'WhatsApp', events: 5, fgsStarts: 2 }, { pkg: 'com.google.android.youtube', name: 'YouTube', events: 3, fgsStarts: 1 }],
+          events: [
+            { ts: now - 45000, pkg: 'com.whatsapp', name: 'WhatsApp', label: '🛰️ Arka Plan Servisi Başladı', tone: 'warn', isService: true },
+            { ts: now - 120000, pkg: 'com.google.android.youtube', name: 'YouTube', label: '▶ Ön Planda Açıldı', tone: 'good', isService: false },
+            { ts: now - 240000, pkg: 'com.android.chrome', name: 'Chrome', label: '⏸ Arka Plana Geçti', tone: 'muted', isService: false }
+          ]
+        };
+      }
+      renderLiveProcessFlow();
+    } catch (e) {}
+  }
+
+  function renderLiveProcessFlow() {
+    const wakeEl = $('topWakeAppsBox');
+    const listEl = $('liveFlowEventsList');
+    if (!latestFlowData || !latestFlowData.permissionGranted) {
+      wakeEl.innerHTML = '';
+      listEl.innerHTML = '<div class="empty-box">Canlı arka plan servis ve işlem akışını izlemek için Kullanım Erişimi izni gereklidir.<br><br><button id="btnGrantFlowPerm" class="btn btn-sm btn-primary">İzni Aç</button></div>';
+      const b = $('btnGrantFlowPerm');
+      if (b) b.onclick = function () { if (isNative) window.PilNative.openUsageAccessSettings(); };
+      return;
+    }
+
+    $('liveFlowSub').textContent = 'Son ' + latestFlowData.minutesBack + ' dk içinde ' + (latestFlowData.totalEvents || 0) + ' gerçek sistem olayı';
+    const wakes = latestFlowData.topWakeApps || [];
+    wakeEl.innerHTML = wakes.map(function (w) {
+      return '<span class="factor-chip ' + (w.fgsStarts > 0 ? 'warn' : '') + '">' + escapeHtml(w.name) + ' • ' + w.events + (w.fgsStarts > 0 ? (' (' + w.fgsStarts + ' servis)') : '') + '</span>';
     }).join('');
+
+    const evs = latestFlowData.events || [];
+    if (evs.length === 0) {
+      listEl.innerHTML = '<div class="empty-box">Bu aralıkta kaydedilmiş işlem olayı yok.</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    evs.forEach(function (ev) {
+      const row = document.createElement('div');
+      row.className = 'flow-event-item';
+      const t = new Date(ev.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      row.innerHTML = '<div><div class="sensor-name">' + escapeHtml(ev.name) + ' <span style="font-size:10.5px;color:var(--muted)">' + t + '</span></div>' +
+        '<div class="flow-msg ' + escapeHtml(ev.tone || '') + '" style="font-size:11.5px;margin-top:2px;">' + escapeHtml(ev.label) + '</div></div>';
+      if (ev.pkg !== 'com.erhan.pildoktoru') {
+        const btn = document.createElement('button');
+        btn.className = 'act-pill sleep';
+        btn.textContent = '🌙 Kısıtla';
+        btn.onclick = function () { haptic(); if (isNative) window.PilNative.openAppSettings(ev.pkg); };
+        row.appendChild(btn);
+      }
+      listEl.appendChild(row);
+    });
+  }
+
+  function startAppCacheAudit() {
+    $('cacheAuditList').innerHTML = '<div class="empty-box">⏳ Paket önbellekleri güvenli (salt-okunur) olarak taranıyor...</div>';
+    if (isNative) {
+      window.PilNative.startAppCacheAudit();
+    } else {
+      setTimeout(function () {
+        window.onNativeCacheAuditDone(JSON.stringify({
+          supported: true, permissionGranted: true, ownCacheBytes: 245000,
+          totalCacheBytes: 1.42 * 1024 ** 3, totalDataBytes: 6.8 * 1024 ** 3, scannedApps: 94,
+          apps: [
+            { pkg: 'com.google.android.youtube', name: 'YouTube', isSystem: false, cacheBytes: 512 * 1024 ** 2, dataBytes: 140 * 1024 ** 2 },
+            { pkg: 'com.android.chrome', name: 'Chrome', isSystem: false, cacheBytes: 380 * 1024 ** 2, dataBytes: 290 * 1024 ** 2 },
+            { pkg: 'com.whatsapp', name: 'WhatsApp', isSystem: false, cacheBytes: 124 * 1024 ** 2, dataBytes: 1850 * 1024 ** 2 }
+          ]
+        }));
+      }, 250);
+    }
+  }
+
+  window.onNativeCacheAuditDone = function (rawJson) {
+    try {
+      latestCacheAudit = JSON.parse(rawJson);
+      renderCacheAudit();
+    } catch (e) {}
+  };
+
+  function renderCacheAudit() {
+    const d = latestCacheAudit;
+    const listEl = $('cacheAuditList');
+    if (!d) return;
+    if (!d.permissionGranted) {
+      $('cTotalCache').textContent = '--';
+      $('cTotalData').textContent = '--';
+      listEl.innerHTML = '<div class="empty-box">Uygulama önbellek boyutlarını güvenle okumak için Android Kullanım Erişimi izni gerekir.<br><br><button id="btnGrantCachePerm" class="btn btn-sm btn-primary">İzni Aç</button></div>';
+      const b = $('btnGrantCachePerm');
+      if (b) b.onclick = function () { if (isNative) window.PilNative.openUsageAccessSettings(); };
+      return;
+    }
+
+    $('cTotalCache').textContent = A.formatBytes(d.totalCacheBytes || 0);
+    $('cTotalData').textContent = A.formatBytes(d.totalDataBytes || 0);
+    $('cacheAuditSub').textContent = (d.scannedApps || 0) + ' paket incelendi • Kendi geçici: ' + A.formatBytes(d.ownCacheBytes || 0);
+
+    const apps = d.apps || [];
+    if (apps.length === 0) {
+      listEl.innerHTML = '<div class="empty-box">1 MB üstü önbellek biriktiren uygulama bulunamadı — sistem tertemiz!</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    apps.forEach(function (a) {
+      const row = document.createElement('div');
+      row.className = 'cache-item';
+      row.innerHTML = '<div><div class="sensor-name">' + escapeHtml(a.name) + '</div>' +
+        '<div class="sensor-vendor tabular">Önbellek: <strong style="color:var(--warn)">' + A.formatBytes(a.cacheBytes) + '</strong> • Veri (Korumalı): ' + A.formatBytes(a.dataBytes) + '</div></div>';
+      const btn = document.createElement('button');
+      btn.className = 'act-pill stop';
+      btn.textContent = '🧹 Önbellek';
+      btn.onclick = function () {
+        haptic();
+        showToast(a.name + ' → Depolama → Önbelleği Temizle seçin (Veriyi Sil\'e basmayın!)');
+        if (isNative) window.PilNative.openAppSettings(a.pkg);
+      };
+      row.appendChild(btn);
+      listEl.appendChild(row);
+    });
   }
 
   // =========================================================================
@@ -1134,8 +1673,11 @@
     } else if (tab === 'health') {
       renderHealthTab();
     } else if (tab === 'usage') {
+      fetchQuickControls();
       renderUsageSummary();
-      fetchAppUsage();
+      if (currentCmdPane === 'apps') fetchAppUsage();
+      else if (currentCmdPane === 'flow') fetchLiveProcessFlow();
+      else if (currentCmdPane === 'cache') startAppCacheAudit();
     } else if (tab === 'hardware') {
       fetchDeviceDiagnostics();
       if (currentHwPane === 'sysfs') fetchSysfs();
@@ -1195,6 +1737,54 @@
       currentSessionFilter = btn.dataset.sf;
       $('sessionFilterRow').querySelectorAll('.pill-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
       renderSessionHistory();
+    });
+
+    // Yönetim Odası alt sekmeleri ve aksiyonları (v1.2.0)
+    $('cmdSubtabs').addEventListener('click', function (ev) {
+      const btn = ev.target.closest('.subtab-btn');
+      if (!btn) return;
+      switchCmdPane(btn.dataset.cmd);
+    });
+    $('btnRunRamOpt').addEventListener('click', triggerSmartRamCleanup);
+    $('btnRefreshCmd').addEventListener('click', function () {
+      haptic();
+      fetchQuickControls();
+      fetchDeviceDiagnostics();
+      showToast('Yönetim Odası verileri güncellendi');
+    });
+    $('setAutoRamGuard').addEventListener('change', function () {
+      haptic();
+      persistSettingsPatch({ autoRamGuardEnabled: this.checked });
+      showToast(this.checked ? 'Otomatik Akıllı RAM Koruma açıldı' : 'Otomatik RAM Koruma kapatıldı');
+    });
+    $('setAutoRamThreshold').addEventListener('input', function () {
+      $('lblAutoRamPct').textContent = '%' + this.value;
+    });
+    $('setAutoRamThreshold').addEventListener('change', function () {
+      persistSettingsPatch({ autoRamThresholdPct: parseInt(this.value, 10) });
+      showToast('RAM tetik eşiği: %' + this.value);
+    });
+    $('flowRangeRow').addEventListener('click', function (ev) {
+      const btn = ev.target.closest('.pill-btn');
+      if (!btn) return;
+      haptic();
+      currentFlowMinutes = parseInt(btn.dataset.mins, 10) || 15;
+      $('flowRangeRow').querySelectorAll('.pill-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+      fetchLiveProcessFlow();
+    });
+    $('btnRefreshFlow').addEventListener('click', function () { haptic(); fetchLiveProcessFlow(); showToast('Canlı işlem akışı yenilendi'); });
+    $('btnScanCache').addEventListener('click', function () { haptic(); startAppCacheAudit(); });
+    $('btnClearOwnCache').addEventListener('click', function () {
+      haptic();
+      const cleared = isNative ? window.PilNative.clearOwnAppCache() : 245000;
+      liveFlowSteps.push({ ts: Date.now(), message: 'Pil Doktoru geçici önbelleği temizlendi (' + A.formatBytes(cleared) + ')', tone: 'good' });
+      showToast('Geçici önbellek temizlendi (' + A.formatBytes(cleared) + ')');
+      startAppCacheAudit();
+    });
+    $('btnOpenAndroidStorage').addEventListener('click', function () {
+      haptic();
+      if (isNative) window.PilNative.openSystemSetting('storage');
+      else showToast('Android Depolama ayarlarını açar');
     });
 
     // Uygulama kullanım filtresi
@@ -1372,7 +1962,10 @@
       showToast('Geçmiş veriler temizlendi.');
     });
 
-    window.addEventListener('resize', drawLiveChart);
+    window.addEventListener('resize', function () {
+      drawLiveChart();
+      drawChargeCurveChart();
+    });
   }
 
   function downloadBrowserFile(filename, content, mime) {
@@ -1393,6 +1986,7 @@
     fetchPermissions();
     fetchLiveTelemetry();
     fetchDeviceDiagnostics();
+    fetchQuickControls();
     syncSettingsControls();
     manageUiPolling();
 

@@ -62,14 +62,16 @@ jobs:
           rm -f android/app/src/main/res/drawable/splash.png
           rm -rf android/app/src/main/res/drawable-land-* android/app/src/main/res/drawable-port-*
 
-          # Tema, XML ve simge kaynaklarını kopyala
+          # Tema, XML, Widget layout ve simge kaynaklarını kopyala
           mkdir -p android/app/src/main/res/values
           mkdir -p android/app/src/main/res/drawable
+          mkdir -p android/app/src/main/res/layout
           mkdir -p android/app/src/main/res/xml
           mkdir -p android/app/src/main/res/mipmap-anydpi-v26
 
           cp native/res/values/*.xml android/app/src/main/res/values/
           cp native/res/drawable/*.xml android/app/src/main/res/drawable/
+          cp native/res/layout/*.xml android/app/src/main/res/layout/
           cp native/res/xml/*.xml android/app/src/main/res/xml/
 
           # Özel Pil Doktoru Pro simgelerini üret (tüm yoğunluklar + Android 8+ adaptive)
@@ -108,7 +110,7 @@ jobs:
           android {
               defaultConfig {
                   versionCode = 100 + ${{ github.run_number }}
-                  versionName = "1.1.1"
+                  versionName = "1.2.0"
               }
               signingConfigs {
                   release {
@@ -135,24 +137,33 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --max-workers=2
 
-      - name: 7. İmzalı APK Dosyasını Hazırla
+      - name: 7. Sürümlü İmzalı APK Dosyasını Hazırla
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk pil-doktoru-signed.apk
+          APP_VER=$(node -p "require('./package.json').version")
+          echo "APP_VER=$APP_VER" >> $GITHUB_ENV
+          echo "APK_FILE=pil-doktoru-v${APP_VER}.apk" >> $GITHUB_ENV
+          cp android/app/build/outputs/apk/release/app-release.apk "pil-doktoru-v${APP_VER}.apk"
 
       - name: 8. APK Artifact Olarak Yükle
         uses: actions/upload-artifact@v4
         with:
-          name: pil-doktoru-signed
-          path: pil-doktoru/pil-doktoru-signed.apk
+          name: pil-doktoru-v${{ env.APP_VER }}
+          path: pil-doktoru/${{ env.APK_FILE }}
 
       - name: 9. Doğrudan İndirilebilir APK Release Yayınla
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          NOTES="Pil Doktoru Pro v${APP_VER}: Genel Yönetim Odası (uygulama uyku/durdur/koru/kaldır), Canlı İşlem Akış Radarı, Akıllı RAM + Korumalı Liste + Otomatik Eşik (%85+), %100 Risksiz Önbellek Denetçisi (StorageStatsManager), Ana Ekran Widget'ı, 0->%100 Şarj Eğrisi, Gece Bekleme Raporu ve Eco arka plan motoru."
           if gh release view pil-doktoru-latest >/dev/null 2>&1; then
-            gh release upload pil-doktoru-latest pil-doktoru-signed.apk --clobber
+            # Önceki APK dosyalarını temizle ki tarayıcı/İndirilenler çakışması olmasın
+            for OLD_ASSET in $(gh release view pil-doktoru-latest --json assets --jq '.assets[].name'); do
+              gh release delete-asset pil-doktoru-latest "$OLD_ASSET" --yes || true
+            done
+            gh release upload pil-doktoru-latest "${APK_FILE}" --clobber
+            gh release edit pil-doktoru-latest --title "Pil Doktoru Pro v${APP_VER} (Doğrudan APK İndir)" --notes "$NOTES"
           else
-            gh release create pil-doktoru-latest pil-doktoru-signed.apk \
-              --title "Pil Doktoru Pro (Doğrudan APK İndir)" \
-              --notes "Gerçek zamanlı Watt/mA/V/°C ölçümü, canlı osiloskop, 30sn kablo/adaptör hız testi, Coulomb pil sağlığı & iç direnç (mΩ) analizi, Li-Ion ömür simülatörü, uygulama pil kullanımı, CPU/termal/sensör/kernel sysfs teşhisi, sürüklenebilir yüzen mini HUD ve akıllı pil koruma alarmları. Doğrudan indirmek için pil-doktoru-signed.apk dosyasına tıklayın."
+            gh release create pil-doktoru-latest "${APK_FILE}" \
+              --title "Pil Doktoru Pro v${APP_VER} (Doğrudan APK İndir)" \
+              --notes "$NOTES"
           fi

@@ -26,6 +26,8 @@ import androidx.core.content.ContextCompat;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -33,8 +35,8 @@ import org.json.JSONObject;
  * Pil Doktoru Pro — Ultra Tasarruflu (Eco-Telemetry) 7/24 Arka Plan İzleme Servisi.
  * - Ekran kapalı ve prizde değilken zamanlayıcıyı TAMAMEN durdurur (sıfır uyandırma, %100 Derin Uyku).
  * - Broadcast olaylarını akıllı kısıtlama (throttle) ile işler.
- * - Örnekleme ayrı bir arka plan HandlerThread üzerinde çalışır; disk okuması sıfırdır.
- * - WebView'e yalnızca UI açıkken hafif (<1 KB) anlık paket gönderir.
+ * - 0→%100 şarj eğrisi (her %5 adımda Watt & °C), Gece Bekleme (Overnight Drain) dedektörü,
+ *   ekran açılışında opsiyonel Akıllı RAM Koruma (%85+) ve Ana Ekran Widget senkronizasyonu içerir.
  */
 public class PilMonitorService extends Service {
     public static final String ACTION_START = "com.erhan.pildoktoru.START";
@@ -84,6 +86,20 @@ public class PilMonitorService extends Service {
     private long sessionScreenOffMs = 0L;
     private int sessionPluggedType = 0;
 
+    // 0->100% Şarj Eğrisi (her %5 basamak: [wSum, maSum, tempSum, mvSum, count])
+    private final TreeMap<Integer, double[]> sessionCurveBuckets = new TreeMap<Integer, double[]>();
+
+    // Gece Bekleme / Uzun Ekran-Kapalı Bekleme (Overnight Drain) takibi
+    private boolean standbyTracking = false;
+    private long standbyStartTs = 0L;
+    private double standbyStartLevel = -1;
+    private long standbyStartDeepSleepMs = 0L;
+    private double standbyTempSum = 0.0;
+    private int standbyTempCount = 0;
+
+    // Otomatik RAM Koruma bekleme zamanı (en az 30 dk arayla çalışır)
+    private long lastAutoRamTs = 0L;
+
     // Alarm tek-sefer / bekleme (cooldown) durumları
     private boolean chargeLimitFired = false;
     private boolean fullAlarmFired = false;
@@ -124,6 +140,8 @@ public class PilMonitorService extends Service {
                     @Override
                     public void run() {
                         sampleOnce(false, false);
+                        maybeFinishStandbyWindow();
+                        maybeRunAutoRamGuard();
                         scheduleNextTick();
                     }
                 });
@@ -133,6 +151,7 @@ public class PilMonitorService extends Service {
                     @Override
                     public void run() {
                         sampleOnce(false, false);
+                        maybeStartStandbyWindow();
                         scheduleNextTick();
                     }
                 });
@@ -140,7 +159,13 @@ public class PilMonitorService extends Service {
                 workerHandler.post(new Runnable() {
                     @Override
                     public void run() {
+                        if (Intent.ACTION_POWER_CONNECTED.equals(act)) {
+                            maybeFinishStandbyWindow();
+                        }
                         sampleOnce(true, true);
+                        if (Intent.ACTION_POWER_DISCONNECTED.equals(act) && !screenInteractive) {
+                            maybeStartStandbyWindow();
+                        }
                         scheduleNextTick();
                     }
                 });
@@ -534,6 +559,27 @@ public class PilMonitorService extends Service {
                 if (voltMv > sessionMaxMv) sessionMaxMv = voltMv;
             }
 
+            // 0->100% Şarj Eğrisi: Her %5 diliminde ortalama W, mA, °C, mV biriktir
+            if (sessionCharging && isPlugged && !Double.isNaN(powerW) && powerW > 0.2) {
+                int bucket = Math.max(0, Math.min(100, (int) (Math.round(level / 5.0) * 5)));
+                double[] acc = sessionCurveBuckets.get(bucket);
+                if (acc == null) {
+                    acc = new double[5];
+                    sessionCurveBuckets.put(bucket, acc);
+                }
+                acc[0] += powerW;
+                acc[1] += Double.isNaN(curMa) ? 0.0 : Math.max(0.0, curMa);
+                acc[2] += tempC;
+                acc[3] += voltMv;
+                acc[4] += 1.0;
+            }
+
+            // Gece Bekleme sıcaklık izleme
+            if (standbyTracking && !screenInteractive && !isPlugged && tempC > 0) {
+                standbyTempSum += tempC;
+                standbyTempCount++;
+            }
+
             // 4. Koruma Alarmlarını Değerlendir
             evaluateAlarms(settings, state, now, level, isPlugged, isCharging, isFull, tempC, voltMv);
 
@@ -565,13 +611,16 @@ public class PilMonitorService extends Service {
                 pendingDiskFlush = false;
             }
 
-            // Bildirim güncellemesi: yalnızca içerik gerçekten değiştiyse ve yeterli süre geçtiyse (SystemUI pil tasarrufu)
+            // Bildirim & Widget güncellemesi: yalnızca içerik değiştiyse ve yeterli süre geçtiyse
             long minNotifGap = isPlugged ? 5000L : (screenInteractive ? 12000L : 45000L);
             if (forceNotif || (now - lastNotifUpdateTs) >= minNotifGap) {
                 String nKey = String.format(Locale.US, "%d|%b|%d|%.0f",
                     Math.round(level), isPlugged, Double.isNaN(powerW) ? 0 : Math.round(powerW), tempC);
                 if (forceNotif || !nKey.equals(lastNotifKey)) {
                     updateMonitorNotification(snap);
+                    if (screenInteractive) {
+                        PilWidgetProvider.updateAllWidgets(this, snap);
+                    }
                     lastNotifKey = nKey;
                     lastNotifUpdateTs = now;
                 }
@@ -617,6 +666,108 @@ public class PilMonitorService extends Service {
         sessionScreenOnMs = 0L;
         sessionScreenOffMs = 0L;
         sessionPluggedType = pluggedType;
+        sessionCurveBuckets.clear();
+    }
+
+    private JSONArray buildCurveJson() {
+        JSONArray arr = new JSONArray();
+        try {
+            for (Map.Entry<Integer, double[]> e : sessionCurveBuckets.entrySet()) {
+                double[] v = e.getValue();
+                if (v == null || v[4] <= 0) continue;
+                JSONObject pt = new JSONObject();
+                pt.put("pct", e.getKey());
+                pt.put("avgW", Math.round((v[0] / v[4]) * 10.0) / 10.0);
+                pt.put("avgMa", Math.round(v[1] / v[4]));
+                pt.put("tempC", Math.round((v[2] / v[4]) * 10.0) / 10.0);
+                pt.put("mv", Math.round(v[3] / v[4]));
+                arr.put(pt);
+            }
+        } catch (Throwable ignored) {}
+        return arr;
+    }
+
+    private void maybeStartStandbyWindow() {
+        try {
+            if (lastSnapshot == null || lastSnapshot.optBoolean("isPlugged", false)) {
+                standbyTracking = false;
+                return;
+            }
+            standbyTracking = true;
+            standbyStartTs = System.currentTimeMillis();
+            standbyStartLevel = lastSnapshot.optDouble("level", -1);
+            standbyStartDeepSleepMs = lastSnapshot.optLong("deepSleepMs", 0L);
+            standbyTempSum = 0.0;
+            standbyTempCount = 0;
+        } catch (Throwable ignored) {}
+    }
+
+    private void maybeFinishStandbyWindow() {
+        if (!standbyTracking || lastSnapshot == null) {
+            standbyTracking = false;
+            return;
+        }
+        try {
+            long endTs = System.currentTimeMillis();
+            long durMs = endTs - standbyStartTs;
+            double endLevel = lastSnapshot.optDouble("level", standbyStartLevel);
+            standbyTracking = false;
+
+            // En az 90 dakikalık (1.5 saat) kesintisiz ekran-kapalı bekleme penceresini raporla
+            if (durMs < 5400000L || standbyStartLevel < 0 || endLevel > standbyStartLevel + 1.0) {
+                return;
+            }
+            double dropPct = Math.max(0.0, Math.round((standbyStartLevel - endLevel) * 10.0) / 10.0);
+            double hours = durMs / 3600000.0;
+            double pctPerHour = Math.round((dropPct / hours) * 100.0) / 100.0;
+            long deepDelta = Math.max(0L, lastSnapshot.optLong("deepSleepMs", standbyStartDeepSleepMs) - standbyStartDeepSleepMs);
+            double deepPct = Math.min(100.0, Math.round((deepDelta * 1000.0) / durMs) / 10.0);
+            double avgTemp = standbyTempCount > 0 ? Math.round((standbyTempSum / standbyTempCount) * 10.0) / 10.0 : lastSnapshot.optDouble("tempC", 0);
+
+            JSONArray wakeApps = CommandCenterEngine.findTopWakeAppsInRange(this, standbyStartTs, endTs, 5);
+
+            JSONObject rep = new JSONObject();
+            rep.put("id", endTs);
+            rep.put("startTs", standbyStartTs);
+            rep.put("endTs", endTs);
+            rep.put("durationMs", durMs);
+            rep.put("startLevel", standbyStartLevel);
+            rep.put("endLevel", endLevel);
+            rep.put("dropPct", dropPct);
+            rep.put("pctPerHour", pctPerHour);
+            rep.put("deepSleepPct", deepPct);
+            rep.put("avgTempC", avgTemp);
+            rep.put("topWakeApps", wakeApps);
+
+            JSONObject state = PilStorage.loadStateObject(this);
+            JSONArray reports = state.optJSONArray("standbyReports");
+            if (reports == null) { reports = new JSONArray(); state.put("standbyReports", reports); }
+            PilStorage.prependCapped(reports, rep, 20);
+            PilStorage.saveStateObject(this, state);
+        } catch (Throwable ignored) {}
+    }
+
+    private void maybeRunAutoRamGuard() {
+        try {
+            long now = System.currentTimeMillis();
+            // En az 30 dakika bekleme (sık temizlik pili artırır, bu yüzden kısıtlı)
+            if ((now - lastAutoRamTs) < 1800000L) return;
+            JSONObject s = PilStorage.getSettings(this);
+            if (s == null || !s.optBoolean("autoRamGuardEnabled", false)) return;
+            int threshold = s.optInt("autoRamThresholdPct", 85);
+
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return;
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            if (mi.totalMem <= 0) return;
+            int usedPct = (int) Math.round(((mi.totalMem - mi.availMem) * 100.0) / mi.totalMem);
+            if (usedPct >= threshold) {
+                lastAutoRamTs = now;
+                CommandCenterEngine.runSmartRamCleanup(this, true, null);
+                PilWidgetProvider.updateAllWidgets(this, lastSnapshot);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void finalizeActiveSessionSync() {
@@ -700,6 +851,10 @@ public class PilMonitorService extends Service {
             item.put("pluggedType", sessionPluggedType);
             item.put("screenOnMs", sessionScreenOnMs);
             item.put("screenOffMs", sessionScreenOffMs);
+            if (sessionCharging) {
+                JSONArray curveArr = buildCurveJson();
+                if (curveArr.length() > 0) item.put("curve", curveArr);
+            }
             if (estCapacityMah > 0) item.put("estCapacityMah", estCapacityMah);
 
             String key = sessionCharging ? "chargeSessions" : "dischargeSessions";
@@ -957,6 +1112,9 @@ public class PilMonitorService extends Service {
             curSess.put("wearCycles", Math.round(sessionWearCycles * 1000.0) / 1000.0);
             curSess.put("screenOnMs", sessionScreenOnMs);
             curSess.put("screenOffMs", sessionScreenOffMs);
+            if (sessionCharging) {
+                curSess.put("curve", buildCurveJson());
+            }
         } catch (Throwable ignored) {}
         return curSess;
     }

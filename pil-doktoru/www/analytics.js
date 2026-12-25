@@ -587,6 +587,180 @@
     return rows.join('\n');
   }
 
+  /**
+   * Yönetim Odası: Canlı Pil & Performans Optimizasyon Puanı (0-100) + Tek-Tık Müdahale Kartları.
+   */
+  function computeOptimizationScore(snap, device, controls) {
+    let score = 100;
+    const actions = [];
+    const c = controls || {};
+    const disp = (device && device.display) || {};
+    const net = (device && device.network) || {};
+
+    const bright = isFiniteNum(c.brightnessPct) ? c.brightnessPct : (isFiniteNum(disp.brightnessPct) ? disp.brightnessPct : -1);
+    if (bright >= 75) {
+      score -= 14;
+      actions.push({
+        id: 'brightness', tone: 'warn', title: 'Ekran Parlaklığı Yüksek (%' + bright + ')',
+        desc: 'Parlaklığı %50 civarına düşürmek ekran pil tüketimini %25–35 azaltır.',
+        btnText: 'Ekran Ayarları', setting: 'display'
+      });
+    } else if (bright >= 60) {
+      score -= 5;
+    }
+
+    if (isFiniteNum(disp.refreshHz) && disp.refreshHz >= 90) {
+      score -= 8;
+      actions.push({
+        id: 'refresh', tone: 'accent', title: Math.round(disp.refreshHz) + ' Hz Yüksek Yenileme Hızı',
+        desc: 'Pil öncelikli günlerde 60 Hz seçmek ekran süresini %15–20 uzatır.',
+        btnText: 'Ekran Ayarları', setting: 'display'
+      });
+    }
+
+    if (isFiniteNum(c.ramUsedPct) && c.ramUsedPct >= 82) {
+      score -= 14;
+      actions.push({
+        id: 'ram', tone: 'warn', title: 'RAM Doluluğu Yüksek (%' + c.ramUsedPct + ')',
+        desc: 'Korumalı liste dışındaki önbellek süreçlerini serbest bırakarak akıcılığı artırın.',
+        btnText: 'RAM Temizle', action: 'ram_cleanup'
+      });
+    } else if (isFiniteNum(c.ramUsedPct) && c.ramUsedPct >= 72) {
+      score -= 5;
+    }
+
+    if (snap && isFiniteNum(snap.tempC) && snap.tempC >= 40) {
+      score -= 18;
+      actions.push({
+        id: 'temp', tone: 'danger', title: 'Batarya Sıcak (' + snap.tempC.toFixed(1) + '°C)',
+        desc: 'Arka plandaki aktif servisleri durdurup telefonu birkaç dakika dinlendirin.',
+        btnText: 'Canlı Akışı Gör', action: 'goto_flow'
+      });
+    } else if (snap && isFiniteNum(snap.tempC) && snap.tempC >= 37.5) {
+      score -= 6;
+    }
+
+    if (snap && !snap.isPlugged && isFiniteNum(snap.level) && snap.level <= 30 && !snap.powerSave) {
+      score -= 12;
+      actions.push({
+        id: 'powersave', tone: 'warn', title: 'Pil %' + Math.round(snap.level) + ' — Güç Tasarrufu Kapalı',
+        desc: 'Android Güç Tasarrufu modunu açmak kalan kullanım süresini belirgin uzatır.',
+        btnText: 'Güç Tasarrufu', setting: 'battery_saver'
+      });
+    }
+
+    if (isFiniteNum(net.cellDbm) && net.cellDbm < -108) {
+      score -= 10;
+      actions.push({
+        id: 'signal', tone: 'warn', title: 'Zayıf Hücresel Sinyal (' + net.cellDbm + ' dBm)',
+        desc: 'Zayıf sinyal modemin verici gücünü artırarak gizli pil tüketimine yol açar. Mümkünse Wi-Fi kullanın.',
+        btnText: 'Wi-Fi Ayarları', setting: 'wifi'
+      });
+    }
+
+    if (c.wifiOn && net.wifiConnected === false) {
+      score -= 5;
+      actions.push({
+        id: 'wifi_idle', tone: 'accent', title: 'Wi-Fi Açık Ama Ağ Bağlı Değil',
+        desc: 'Bağlı değilken sürekli ağ taraması yapmak gereksiz pil harcar.',
+        btnText: 'Wi-Fi', setting: 'wifi'
+      });
+    }
+
+    if (c.bluetoothOn) {
+      score -= 4;
+      actions.push({
+        id: 'bt', tone: 'accent', title: 'Bluetooth Aktif',
+        desc: 'Kulaklık/saat bağlı değilse Bluetooth kapatmak bekleme tüketimini düşürür.',
+        btnText: 'Bluetooth', setting: 'bluetooth'
+      });
+    }
+
+    if (snap && isFiniteNum(snap.deepSleepPct) && snap.deepSleepPct < 35 && snap.elapsedMs > 3600000) {
+      score -= 12;
+      actions.push({
+        id: 'deepsleep', tone: 'warn', title: 'Derin Uyku Düşük (%' + snap.deepSleepPct.toFixed(0) + ')',
+        desc: 'Arka planda cihazı uyandıran uygulamaları Uykuya Al (Kısıtla) ile dizginleyin.',
+        btnText: 'Uygulamaları Gör', action: 'goto_apps'
+      });
+    }
+
+    score = Math.round(clamp(score, 15, 100));
+    let grade = 'A+';
+    let tone = 'good';
+    let label = 'Harika — Pil ve sistem verimliliği çok iyi';
+    if (score < 55) { grade = 'D'; tone = 'danger'; label = 'Yüksek tüketim etkenleri tespit edildi'; }
+    else if (score < 70) { grade = 'C'; tone = 'warn'; label = 'İyileştirilebilir pil etkenleri var'; }
+    else if (score < 84) { grade = 'B'; tone = 'accent'; label = 'İyi — birkaç ufak ayar daha kazandırır'; }
+    else if (score < 93) { grade = 'A'; tone = 'good'; label = 'Çok iyi verimlilik'; }
+
+    return { score: score, grade: grade, tone: tone, label: label, actions: actions };
+  }
+
+  /**
+   * 0->100% Şarj Eğrisi (Watt & Sıcaklık) ve Termal Kısma (Throttling) analizi.
+   */
+  function analyzeChargingCurve(curve) {
+    const pts = Array.isArray(curve) ? curve.filter(function (p) {
+      return p && isFiniteNum(p.pct) && isFiniteNum(p.avgW);
+    }).sort(function (a, b) { return a.pct - b.pct; }) : [];
+
+    if (pts.length === 0) {
+      return { hasData: false, points: [], peakW: 0, avgW: 0, peakTempC: 0, throttled: false, note: 'Şarj eğrisi henüz oluşmadı.' };
+    }
+
+    let peakW = 0, sumW = 0, peakTempC = 0, peakIdx = 0;
+    for (let i = 0; i < pts.length; i++) {
+      sumW += pts[i].avgW;
+      if (pts[i].avgW > peakW) { peakW = pts[i].avgW; peakIdx = i; }
+      if (isFiniteNum(pts[i].tempC) && pts[i].tempC > peakTempC) peakTempC = pts[i].tempC;
+    }
+    const avgW = Math.round((sumW / pts.length) * 10) / 10;
+
+    // Termal kısma: %78 altındayken sıcaklık >= 38.5°C olup güç pik değerinin %70'inin altına indiyse
+    let throttled = false;
+    let throttlePct = -1;
+    let throttleTemp = 0;
+    for (let i = peakIdx + 1; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.pct <= 78 && peakW >= 12 && p.avgW <= peakW * 0.70 && isFiniteNum(p.tempC) && p.tempC >= 38.5) {
+        throttled = true;
+        throttlePct = p.pct;
+        throttleTemp = p.tempC;
+        break;
+      }
+    }
+
+    const note = throttled
+      ? ('🔥 Termal hız kısma tespit edildi: %' + throttlePct + ' civarında ' + throttleTemp.toFixed(1) + '°C ısıda şarj gücü düştü.')
+      : (peakTempC >= 40 ? 'Sıcaklık 40°C üstüne çıktı; serin ortamda şarj daha hızlı ve sağlıklı olur.' : '✅ Şarj eğrisi dengeli — erken termal hız kısma görülmedi.');
+
+    return {
+      hasData: true,
+      points: pts,
+      peakW: Math.round(peakW * 10) / 10,
+      avgW: avgW,
+      peakTempC: Math.round(peakTempC * 10) / 10,
+      throttled: throttled,
+      throttlePct: throttlePct,
+      note: note
+    };
+  }
+
+  /**
+   * Gece Bekleme (Overnight / Uzun Bekleme) raporu değerlendirmesi.
+   */
+  function evaluateStandbyDrain(report) {
+    if (!report || !isFiniteNum(report.pctPerHour)) {
+      return { label: 'Bilinmiyor', tone: 'muted' };
+    }
+    const r = report.pctPerHour;
+    if (r <= 0.55) return { label: 'Mükemmel Derin Uyku', tone: 'good' };
+    if (r <= 1.1) return { label: 'İyi / Normal Bekleme', tone: 'good' };
+    if (r <= 2.0) return { label: 'Orta (Arka Plan Aktivitesi)', tone: 'warn' };
+    return { label: 'Yüksek Gece Tüketimi (Wakelock!)', tone: 'danger' };
+  }
+
   return {
     pluggedLabel: pluggedLabel,
     healthCodeLabel: healthCodeLabel,
@@ -598,6 +772,9 @@
     computeLiIonWearCycles: computeLiIonWearCycles,
     computeBatteryHealthReport: computeBatteryHealthReport,
     scoreChargerBenchmark: scoreChargerBenchmark,
+    computeOptimizationScore: computeOptimizationScore,
+    analyzeChargingCurve: analyzeChargingCurve,
+    evaluateStandbyDrain: evaluateStandbyDrain,
     formatDuration: formatDuration,
     formatBytes: formatBytes,
     formatSpeed: formatSpeed,

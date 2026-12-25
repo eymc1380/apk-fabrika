@@ -53,14 +53,27 @@ public final class PilStorage {
             s.put("unplugAlarmEnabled", false);
             s.put("alarmSound", true);
             s.put("alarmVibrate", true);
+
+            // Yönetim Odası: Otomatik Akıllı RAM Koruma
+            s.put("autoRamGuardEnabled", false);
+            s.put("autoRamThresholdPct", 85);
         } catch (Throwable ignored) {}
         return s;
+    }
+
+    public static JSONArray defaultWhitelist() {
+        JSONArray a = new JSONArray();
+        a.put("com.erhan.pildoktoru");
+        a.put("com.erhan.otosms");
+        a.put("com.whatsapp");
+        a.put("com.whatsapp.w4b");
+        return a;
     }
 
     public static JSONObject defaultState() {
         JSONObject root = new JSONObject();
         try {
-            root.put("version", 2);
+            root.put("version", 3);
             root.put("settings", defaultSettings());
             root.put("chargeSessions", new JSONArray());
             root.put("dischargeSessions", new JSONArray());
@@ -73,6 +86,9 @@ public final class PilStorage {
             root.put("screenOnDrainSamples", 0);
             root.put("screenOffDrainSamples", 0);
             root.put("alarmLogs", new JSONArray());
+            root.put("whitelistPackages", defaultWhitelist());
+            root.put("standbyReports", new JSONArray());
+            root.put("actionLogs", new JSONArray());
         } catch (Throwable ignored) {}
         return root;
     }
@@ -132,6 +148,9 @@ public final class PilStorage {
             if (!root.has("capacityEstimates")) root.put("capacityEstimates", new JSONArray());
             if (!root.has("resistanceSamples")) root.put("resistanceSamples", new JSONArray());
             if (!root.has("alarmLogs")) root.put("alarmLogs", new JSONArray());
+            if (!root.has("whitelistPackages")) root.put("whitelistPackages", defaultWhitelist());
+            if (!root.has("standbyReports")) root.put("standbyReports", new JSONArray());
+            if (!root.has("actionLogs")) root.put("actionLogs", new JSONArray());
         } catch (Throwable ignored) {}
     }
 
@@ -222,6 +241,19 @@ public final class PilStorage {
         }
     }
 
+    public static boolean saveWhitelist(Context ctx, String whitelistJson) {
+        synchronized (LOCK) {
+            try {
+                JSONObject state = loadStateObject(ctx);
+                JSONArray arr = new JSONArray(whitelistJson);
+                state.put("whitelistPackages", arr);
+                return saveStateObject(ctx, state);
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+    }
+
     public static boolean clearHistory(Context ctx) {
         synchronized (LOCK) {
             try {
@@ -231,6 +263,8 @@ public final class PilStorage {
                 state.put("capacityEstimates", new JSONArray());
                 state.put("resistanceSamples", new JSONArray());
                 state.put("alarmLogs", new JSONArray());
+                state.put("standbyReports", new JSONArray());
+                state.put("actionLogs", new JSONArray());
                 state.put("totalWearCycles", 0.0);
                 state.put("screenOnDrainMa", 0.0);
                 state.put("screenOffDrainMa", 0.0);
