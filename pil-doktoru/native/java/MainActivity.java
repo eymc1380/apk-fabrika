@@ -524,6 +524,77 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+
+        // === TARAYICISIZ UYGULAMA İÇİ GÜNCELLEYİCİ (v1.3.0) ===
+
+        @JavascriptInterface
+        public String getAppVersionJson() {
+            return AppUpdater.getAppVersionJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void checkAppUpdate() {
+            bgExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    JSONObject res = AppUpdater.checkForUpdate(getApplicationContext());
+                    notifyWebCallback("onNativeUpdateChecked", res.toString());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(final String downloadUrl, final String fileName) {
+            bgExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    JSONObject res = AppUpdater.downloadAndInstall(
+                        MainActivity.this,
+                        downloadUrl,
+                        fileName,
+                        new AppUpdater.ProgressListener() {
+                            @Override
+                            public void onProgress(int pct, long downloadedBytes, long totalBytes, String statusText) {
+                                try {
+                                    JSONObject ev = new JSONObject();
+                                    ev.put("pct", pct);
+                                    ev.put("downloadedBytes", downloadedBytes);
+                                    ev.put("totalBytes", totalBytes);
+                                    ev.put("status", statusText);
+                                    notifyWebCallback("onNativeUpdateProgress", ev.toString());
+                                } catch (Throwable ignored) {}
+                            }
+                        }
+                    );
+                    notifyWebCallback("onNativeUpdateDone", res.toString());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String installCachedUpdate() {
+            return AppUpdater.installCachedApk(MainActivity.this).toString();
+        }
+
+        @JavascriptInterface
+        public void openInstallUnknownAppsSettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        try {
+                            Intent i = new Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName())
+                            );
+                            startActivity(i);
+                            return;
+                        } catch (Throwable ignored) {}
+                    }
+                    openAppDetailsSettings();
+                }
+            });
+        }
     }
 
     private String buildPermissionsJson() {
@@ -535,6 +606,7 @@ public class MainActivity extends BridgeActivity {
             boolean location = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
             boolean usageStats = BatteryReader.hasUsageStatsPermission(this);
             boolean overlay = FloatingHudManager.canDraw(this);
+            boolean installPackages = AppUpdater.canInstallPackages(this);
             boolean batteryIgnored = true;
             if (Build.VERSION.SDK_INT >= 23) {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -545,6 +617,7 @@ public class MainActivity extends BridgeActivity {
             obj.put("batteryIgnored", batteryIgnored);
             obj.put("usageStats", usageStats);
             obj.put("overlay", overlay);
+            obj.put("installPackages", installPackages);
             obj.put("phoneState", phoneState);
             obj.put("location", location);
             obj.put("serviceRunning", PilMonitorService.isRunning());

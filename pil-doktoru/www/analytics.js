@@ -795,6 +795,24 @@
     return { label: 'Yüksek Gece Tüketimi (Wakelock!)', tone: 'danger' };
   }
 
+  /**
+   * Semver sürüm karşılaştırıcı ("v1.3.0", "pil-doktoru-v1.3.1.apk" vb. destekler).
+   * a > b => 1, a < b => -1, eşit => 0.
+   */
+  function compareSemver(a, b) {
+    function parse(raw) {
+      const m = String(raw || '').match(/(\d+)\.(\d+)\.(\d+)/);
+      if (!m) return [0, 0, 0];
+      return [parseInt(m[1], 10) || 0, parseInt(m[2], 10) || 0, parseInt(m[3], 10) || 0];
+    }
+    const pa = parse(a);
+    const pb = parse(b);
+    for (let i = 0; i < 3; i++) {
+      if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
+    }
+    return 0;
+  }
+
   return {
     pluggedLabel: pluggedLabel,
     healthCodeLabel: healthCodeLabel,
@@ -809,6 +827,7 @@
     computeOptimizationScore: computeOptimizationScore,
     analyzeChargingCurve: analyzeChargingCurve,
     evaluateStandbyDrain: evaluateStandbyDrain,
+    compareSemver: compareSemver,
     formatDuration: formatDuration,
     formatBytes: formatBytes,
     formatSpeed: formatSpeed,

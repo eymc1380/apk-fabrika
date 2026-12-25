@@ -105,12 +105,13 @@ jobs:
           }
           EOF
 
-          cat << 'EOF' >> android/app/build.gradle
+          APP_VER=$(node -p "require('./package.json').version")
+          cat << EOF >> android/app/build.gradle
 
           android {
               defaultConfig {
                   versionCode = 100 + ${{ github.run_number }}
-                  versionName = "1.2.1"
+                  versionName = "${APP_VER}"
               }
               signingConfigs {
                   release {
@@ -154,7 +155,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Pil Doktoru Pro v${APP_VER}: Genel Yönetim Odası (uygulama uyku/durdur/koru/kaldır), Canlı İşlem Akış Radarı, Akıllı RAM + Korumalı Liste + Otomatik Eşik (%85+), %100 Risksiz Önbellek Denetçisi (StorageStatsManager), Ana Ekran Widget'ı, 0->%100 Şarj Eğrisi, Gece Bekleme Raporu ve Eco arka plan motoru."
+          NOTES="Pil Doktoru Pro v${APP_VER}: Tarayıcısız Uygulama İçi Tek-Tık Güncelleyici (Koruma sekmesinden doğrudan indir & kur), Samsung/PD Hızlı Şarj tespiti, Genel Yönetim Odası (uygulama uyku/durdur/koru/kaldır), Canlı İşlem Radarı, Akıllı RAM + Korumalı Liste, %100 Risksiz Önbellek Denetçisi, Ana Ekran Widget'ı ve Eco arka plan motoru."
           if gh release view pil-doktoru-latest >/dev/null 2>&1; then
             # Önceki APK dosyalarını temizle ki tarayıcı/İndirilenler çakışması olmasın
             for OLD_ASSET in $(gh release view pil-doktoru-latest --json assets --jq '.assets[].name'); do

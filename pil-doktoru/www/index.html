@@ -13,7 +13,7 @@
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">⚡</div>
         <div>
-          <div class="brand-title">Pil Doktoru <span class="pro-tag">PRO v1.2.1</span></div>
+          <div class="brand-title">Pil Doktoru <span id="appVersionBadge" class="pro-tag">PRO v1.3.0</span></div>
           <div id="topSubTitle" class="brand-sub">Gerçek zamanlı pil & donanım laboratuvarı</div>
         </div>
       </div>
@@ -35,6 +35,16 @@
               <div id="permAlertDesc" class="alert-banner-desc"></div>
             </div>
             <button id="btnGoPermHub" class="btn btn-sm btn-primary">Yetkileri Aç</button>
+          </div>
+        </div>
+
+        <div id="updateBanner" class="update-banner hidden">
+          <div class="alert-banner-row">
+            <div>
+              <div id="updateBannerTitle" class="update-banner-title">🚀 Yeni Sürüm Hazır!</div>
+              <div id="updateBannerDesc" class="update-banner-desc">Tarayıcısız tek tıkla güncelleyin</div>
+            </div>
+            <button id="btnGoUpdater" class="btn btn-sm btn-primary">Güncelle</button>
           </div>
         </div>
 
@@ -577,6 +587,42 @@
            SEKME 5: KORUMA, ALARMLAR, KALİBRASYON & TAM YETKİ MERKEZİ
       ========================================================== -->
       <section id="tab-protect" class="tab-panel">
+        <!-- TARAYICISIZ UYGULAMA İÇİ GÜNCELLEYİCİ (v1.3.0) -->
+        <div id="updaterCard" class="card updater-card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🔄 Uygulama İçi Güncelleme (Tek Tık)</div>
+              <div id="updSubtitle" class="card-sub">Tarayıcı açmadan doğrudan indirir; mevcut ayar ve izinleri koruyarak günceller</div>
+            </div>
+            <span id="updStatusPill" class="status-pill good">v1.3.0</span>
+          </div>
+          <div class="upd-meta-grid">
+            <div class="upd-meta-box">
+              <div class="upd-meta-lbl">Kurulu Sürüm</div>
+              <div id="updCurrentVal" class="upd-meta-val tabular">v1.3.0</div>
+            </div>
+            <div class="upd-meta-box">
+              <div class="upd-meta-lbl">GitHub Son Sürüm</div>
+              <div id="updLatestVal" class="upd-meta-val tabular">Kontrol edilmedi</div>
+            </div>
+          </div>
+          <div id="updNotesBox" class="upd-notes hidden"></div>
+          <div id="updProgressWrap" class="upd-progress-wrap hidden">
+            <div class="upd-progress-head">
+              <span id="updProgressText">İndiriliyor...</span>
+              <strong id="updProgressPct" class="tabular">0%</strong>
+            </div>
+            <div class="progress-bar"><div id="updProgressFill" class="progress-fill good" style="width:0%"></div></div>
+            <div id="updProgressBytes" class="metric-sub tabular" style="margin-top:4px;">0 MB / -- MB</div>
+          </div>
+          <div class="upd-actions">
+            <button id="btnCheckUpdate" class="btn btn-sm btn-ghost">🔍 Güncelleme Kontrol Et</button>
+            <button id="btnDownloadUpdate" class="btn btn-sm btn-primary hidden">⬇️ İndir & Güncelle</button>
+            <button id="btnGrantInstallPerm" class="btn btn-sm btn-ghost hidden">🔓 Yükleme İzni Ver</button>
+          </div>
+          <div id="updHintText" class="form-hint" style="margin-top:8px;">APK yalnızca uygulamanın kendi geçici önbelleğine indirilir; kişisel dosyalarınıza dokunulmaz.</div>
+        </div>
+
         <!-- TAM YETKİ MERKEZİ -->
         <div class="card">
           <div class="card-header">

@@ -156,4 +156,12 @@ test('analyzeChargingCurve detects thermal throttling and evaluateStandbyDrain c
   assert.strictEqual(A.formatSpeed(2 * 1024 * 1024), '2.0 MB/s');
 });
 
+test('compareSemver accurately compares release asset names and version strings', () => {
+  assert.strictEqual(A.compareSemver('1.3.0', '1.2.1'), 1);
+  assert.strictEqual(A.compareSemver('pil-doktoru-v1.3.1.apk', 'v1.3.0'), 1);
+  assert.strictEqual(A.compareSemver('1.3.0', '1.3.0'), 0);
+  assert.strictEqual(A.compareSemver('1.2.9', '1.3.0'), -1);
+  assert.strictEqual(A.compareSemver('1.10.0', '1.9.9'), 1);
+});
+
 console.log('\nAll Pil Doktoru Pro analytics tests passed!');

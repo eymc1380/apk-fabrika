@@ -65,6 +65,14 @@
   let liveFlowSteps = [];
   let ramOptRunning = false;
 
+  // Uygulama içi güncelleyici durumu (v1.3.0)
+  let latestVersionInfo = { versionName: '1.3.0', versionCode: 0, canInstall: true, cachedApkReady: false };
+  let latestUpdateInfo = null;
+  let updateChecking = false;
+  let updateDownloading = false;
+  let updateCachedReady = false;
+  let updateSilentCheck = false;
+
   const demoState = {
     settings: {
       monitorEnabled: true, overlayEnabled: false, autoStartOnBoot: true,
@@ -192,9 +200,26 @@
       if (isNative) {
         latestPerms = JSON.parse(window.PilNative.getPermissionsStatus());
       } else {
-        latestPerms = { notifications: true, batteryIgnored: true, usageStats: true, overlay: true, phoneState: true, location: true, serviceRunning: true, sdkInt: 35, manufacturer: 'Preview' };
+        latestPerms = { notifications: true, batteryIgnored: true, usageStats: true, overlay: true, installPackages: true, phoneState: true, location: true, serviceRunning: true, sdkInt: 35, manufacturer: 'Preview' };
       }
       renderPermissions();
+      renderUpdaterCard();
+    } catch (e) {}
+  }
+
+  function fetchAppVersion() {
+    try {
+      if (isNative && window.PilNative.getAppVersionJson) {
+        latestVersionInfo = JSON.parse(window.PilNative.getAppVersionJson());
+        updateCachedReady = !!latestVersionInfo.cachedApkReady;
+      } else {
+        latestVersionInfo = { versionName: '1.3.0', versionCode: 106, canInstall: true, cachedApkReady: false };
+      }
+      const badge = $('appVersionBadge');
+      if (badge && latestVersionInfo.versionName) {
+        badge.textContent = 'PRO v' + latestVersionInfo.versionName;
+      }
+      renderUpdaterCard();
     } catch (e) {}
   }
 
@@ -297,9 +322,73 @@
 
   window.onNativePermissionsUpdated = function (rawJson) {
     try {
+      const prevInstall = latestPerms ? !!latestPerms.installPackages : false;
       latestPerms = JSON.parse(rawJson);
       renderPermissions();
+      renderUpdaterCard();
+      if (!prevInstall && latestPerms.installPackages && updateCachedReady) {
+        showToast('Yükleme izni açıldı! Hazır APK için "Kurulumu Başlat"a dokunun.');
+      }
     } catch (e) {}
+  };
+
+  window.onNativeUpdateChecked = function (rawJson) {
+    updateChecking = false;
+    try {
+      const res = JSON.parse(rawJson);
+      latestUpdateInfo = res;
+      if (res && res.cachedApkReady) updateCachedReady = true;
+      renderUpdaterCard();
+      if (!updateSilentCheck) {
+        if (!res || !res.ok) {
+          showToast((res && res.error) ? res.error : 'Güncelleme kontrol edilemedi.');
+        } else if (res.hasUpdate) {
+          showToast('Yeni sürüm hazır: v' + res.latestVersion);
+        } else {
+          showToast('Uygulama güncel (v' + (res.currentVersion || latestVersionInfo.versionName) + ').');
+        }
+      }
+    } catch (e) {
+      renderUpdaterCard();
+    }
+    updateSilentCheck = false;
+  };
+
+  window.onNativeUpdateProgress = function (rawJson) {
+    try {
+      const ev = JSON.parse(rawJson);
+      const wrap = $('updProgressWrap');
+      if (wrap) wrap.classList.remove('hidden');
+      const pct = Math.max(0, Math.min(100, parseInt(ev.pct, 10) || 0));
+      if ($('updProgressText')) $('updProgressText').textContent = ev.status || 'İndiriliyor...';
+      if ($('updProgressPct')) $('updProgressPct').textContent = pct + '%';
+      if ($('updProgressFill')) $('updProgressFill').style.width = pct + '%';
+      if ($('updProgressBytes')) {
+        const dl = A.formatBytes(ev.downloadedBytes || 0);
+        const tot = ev.totalBytes > 0 ? A.formatBytes(ev.totalBytes) : '—';
+        $('updProgressBytes').textContent = dl + ' / ' + tot;
+      }
+    } catch (e) {}
+  };
+
+  window.onNativeUpdateDone = function (rawJson) {
+    updateDownloading = false;
+    try {
+      const res = JSON.parse(rawJson);
+      if (res && res.ok) {
+        updateCachedReady = true;
+        if (res.needsPermission) {
+          showToast('APK indirildi! Kurulum için "Yükleme İzni Ver" butonuna dokunun.');
+        } else if (res.installedLaunched) {
+          showToast('Paket yükleyici açıldı — "Güncelle"ye dokunun.');
+        }
+      } else {
+        showToast((res && res.error) ? res.error : 'İndirme başarısız oldu.');
+      }
+    } catch (e) {
+      showToast('Güncelleme yanıtı işlenemedi.');
+    }
+    renderUpdaterCard();
   };
 
   window.handleNativeBack = function () {
@@ -1584,6 +1673,7 @@
       { key: 'batteryIgnored', name: 'Kısıtsız Arka Plan (Pil Optimizasyonu)', desc: '7/24 şarj oturumu, sağlık ve alarm takibi kesilmez', ok: p.batteryIgnored, action: function () { if (isNative) window.PilNative.openBatteryOptSettings(); } },
       { key: 'usageStats', name: 'Kullanım Erişimi (Uygulama Analizi)', desc: 'Hangi uygulamanın pil tükettiğini ölçmek için', ok: p.usageStats, action: function () { if (isNative) window.PilNative.openUsageAccessSettings(); } },
       { key: 'overlay', name: 'Üstte Göster (Yüzen Mini HUD)', desc: 'Diğer uygulamalar üzerinde canlı W/mA/°C göstergesi', ok: p.overlay, action: function () { if (isNative) window.PilNative.openOverlaySettings(); } },
+      { key: 'installPackages', name: 'Uygulama İçi Güncelleme (Bilinmeyen Kaynak)', desc: 'Tarayıcı açmadan yeni sürümleri tek tıkla yüklemek için', ok: p.installPackages !== false, optional: true, action: function () { if (isNative && window.PilNative.openInstallUnknownAppsSettings) window.PilNative.openInstallUnknownAppsSettings(); } },
       { key: 'phoneState', name: 'Hücresel Ağ & 5G/LTE Teşhisi', desc: 'Mobil veri durumu, 5G/LTE ağ tipi ve operatör bilgisi için', ok: p.phoneState, action: function () { if (isNative) window.PilNative.requestCorePermissions(); } },
       { key: 'location', name: 'Konum (Opsiyonel — Wi-Fi Adı / SSID)', desc: 'Sadece bağlı Wi-Fi ağ adını göstermek için (sinyal/hız izinsiz çalışır)', ok: p.location, optional: true, action: function () { if (isNative) window.PilNative.requestCorePermissions(); } }
     ];
@@ -1617,6 +1707,179 @@
       }
       listEl.appendChild(row);
     });
+  }
+
+  // =========================================================================
+  // TARAYICISIZ UYGULAMA İÇİ GÜNCELLEYİCİ (v1.3.0)
+  // =========================================================================
+  function renderUpdaterCard() {
+    const curVer = (latestVersionInfo && latestVersionInfo.versionName) ? latestVersionInfo.versionName : '1.3.0';
+    const curCode = (latestVersionInfo && latestVersionInfo.versionCode) ? latestVersionInfo.versionCode : 0;
+    const canInstall = latestPerms
+      ? (latestPerms.installPackages !== false)
+      : (latestVersionInfo ? latestVersionInfo.canInstall !== false : true);
+
+    if ($('updCurrentVal')) {
+      $('updCurrentVal').textContent = 'v' + curVer + (curCode > 0 ? (' (#' + curCode + ')') : '');
+    }
+
+    const pill = $('updStatusPill');
+    const latestVal = $('updLatestVal');
+    const notesBox = $('updNotesBox');
+    const btnCheck = $('btnCheckUpdate');
+    const btnDl = $('btnDownloadUpdate');
+    const btnPerm = $('btnGrantInstallPerm');
+    const banner = $('updateBanner');
+
+    if (btnCheck) {
+      btnCheck.disabled = updateChecking || updateDownloading;
+      btnCheck.textContent = updateChecking ? '⏳ Kontrol Ediliyor...' : '🔍 Güncelleme Kontrol Et';
+    }
+
+    let hasUpdate = false;
+    if (!latestUpdateInfo) {
+      if (latestVal) latestVal.textContent = updateChecking ? 'Kontrol ediliyor...' : 'Kontrol edilmedi';
+      if (pill) { pill.textContent = 'v' + curVer; pill.className = 'status-pill good'; }
+      if (notesBox) notesBox.classList.add('hidden');
+      if (banner) banner.classList.add('hidden');
+    } else if (!latestUpdateInfo.ok) {
+      if (latestVal) latestVal.textContent = 'Bağlantı hatası';
+      if (pill) { pill.textContent = 'Hata'; pill.className = 'status-pill warn'; }
+      if (notesBox) {
+        notesBox.textContent = latestUpdateInfo.error || 'GitHub sunucusuna ulaşılamadı.';
+        notesBox.classList.remove('hidden');
+      }
+      if (banner) banner.classList.add('hidden');
+    } else {
+      const latVer = latestUpdateInfo.latestVersion || curVer;
+      hasUpdate = !!latestUpdateInfo.hasUpdate || A.compareSemver(latVer, curVer) > 0;
+      const sizeTxt = latestUpdateInfo.sizeBytes > 0 ? (' (' + A.formatBytes(latestUpdateInfo.sizeBytes) + ')') : '';
+      if (latestVal) latestVal.textContent = 'v' + latVer + sizeTxt;
+
+      if (hasUpdate) {
+        if (pill) { pill.textContent = 'Yeni: v' + latVer; pill.className = 'status-pill accent'; }
+        if (banner) {
+          banner.classList.remove('hidden');
+          if ($('updateBannerTitle')) $('updateBannerTitle').textContent = '🚀 Yeni Sürüm Hazır: v' + latVer;
+          if ($('updateBannerDesc')) $('updateBannerDesc').textContent = 'Tarayıcısız tek tıkla mevcut verileri koruyarak güncelleyin' + sizeTxt;
+        }
+      } else {
+        if (pill) { pill.textContent = '✓ Güncel'; pill.className = 'status-pill good'; }
+        if (banner) banner.classList.add('hidden');
+      }
+
+      if (notesBox) {
+        const notes = (latestUpdateInfo.notes || '').trim();
+        if (notes) {
+          notesBox.textContent = notes;
+          notesBox.classList.remove('hidden');
+        } else {
+          notesBox.classList.add('hidden');
+        }
+      }
+    }
+
+    if (btnDl) {
+      if (updateDownloading) {
+        btnDl.classList.remove('hidden');
+        btnDl.disabled = true;
+        btnDl.textContent = '⏳ İndiriliyor...';
+      } else if (updateCachedReady && canInstall) {
+        btnDl.classList.remove('hidden');
+        btnDl.disabled = false;
+        btnDl.textContent = '📦 Hazır APK\'yı Kur';
+      } else if (hasUpdate && latestUpdateInfo && latestUpdateInfo.downloadUrl) {
+        btnDl.classList.remove('hidden');
+        btnDl.disabled = false;
+        btnDl.textContent = '⬇️ v' + latestUpdateInfo.latestVersion + ' İndir & Güncelle';
+      } else {
+        btnDl.classList.add('hidden');
+      }
+    }
+
+    if (btnPerm) {
+      if (!canInstall && (hasUpdate || updateCachedReady)) {
+        btnPerm.classList.remove('hidden');
+      } else {
+        btnPerm.classList.add('hidden');
+      }
+    }
+
+    if ($('updProgressWrap') && !updateDownloading && !updateCachedReady) {
+      $('updProgressWrap').classList.add('hidden');
+    }
+  }
+
+  function triggerUpdateCheck(silent) {
+    if (updateChecking || updateDownloading) return;
+    updateChecking = true;
+    updateSilentCheck = !!silent;
+    renderUpdaterCard();
+    if (isNative && window.PilNative.checkAppUpdate) {
+      window.PilNative.checkAppUpdate();
+    } else {
+      setTimeout(function () {
+        window.onNativeUpdateChecked(JSON.stringify({
+          ok: true,
+          currentVersion: latestVersionInfo.versionName || '1.3.0',
+          latestVersion: latestVersionInfo.versionName || '1.3.0',
+          hasUpdate: false,
+          assetName: 'pil-doktoru-v1.3.0.apk',
+          sizeBytes: 2950000,
+          notes: 'Tarayıcısız Uygulama İçi Tek-Tık Güncelleyici aktif. Tüm modüller güncel.'
+        }));
+      }, 450);
+    }
+  }
+
+  function triggerUpdateDownload() {
+    if (updateDownloading) return;
+    const canInstall = latestPerms
+      ? (latestPerms.installPackages !== false)
+      : (latestVersionInfo ? latestVersionInfo.canInstall !== false : true);
+
+    if (updateCachedReady && canInstall && isNative && window.PilNative.installCachedUpdate) {
+      try {
+        const res = JSON.parse(window.PilNative.installCachedUpdate());
+        if (res && res.ok) {
+          showToast('Paket yükleyici açıldı — "Güncelle"ye dokunun.');
+          return;
+        }
+        updateCachedReady = false;
+      } catch (e) {
+        updateCachedReady = false;
+      }
+    }
+
+    if (!latestUpdateInfo || !latestUpdateInfo.downloadUrl) {
+      triggerUpdateCheck(false);
+      return;
+    }
+
+    updateDownloading = true;
+    updateCachedReady = false;
+    if ($('updProgressWrap')) $('updProgressWrap').classList.remove('hidden');
+    if ($('updProgressText')) $('updProgressText').textContent = 'Bağlanılıyor...';
+    if ($('updProgressPct')) $('updProgressPct').textContent = '0%';
+    if ($('updProgressFill')) $('updProgressFill').style.width = '0%';
+    renderUpdaterCard();
+
+    if (isNative && window.PilNative.downloadAndInstallUpdate) {
+      window.PilNative.downloadAndInstallUpdate(
+        latestUpdateInfo.downloadUrl,
+        latestUpdateInfo.assetName || 'pil-doktoru-update.apk'
+      );
+    } else {
+      let p = 0;
+      const t = setInterval(function () {
+        p += 25;
+        window.onNativeUpdateProgress(JSON.stringify({ pct: p, downloadedBytes: p * 29000, totalBytes: 2900000, status: 'İndiriliyor...' }));
+        if (p >= 100) {
+          clearInterval(t);
+          window.onNativeUpdateDone(JSON.stringify({ ok: true, needsPermission: false, installedLaunched: true }));
+        }
+      }, 200);
+    }
   }
 
   function syncSettingsControls() {
@@ -1707,6 +1970,7 @@
       if (currentHwPane === 'sysfs') fetchSysfs();
     } else if (tab === 'protect') {
       fetchPermissions();
+      fetchAppVersion();
       syncSettingsControls();
     }
   }
@@ -1734,6 +1998,25 @@
     });
 
     $('btnGoPermHub').addEventListener('click', function () { switchTab('protect'); });
+    if ($('btnGoUpdater')) {
+      $('btnGoUpdater').addEventListener('click', function () { switchTab('protect'); });
+    }
+    if ($('btnCheckUpdate')) {
+      $('btnCheckUpdate').addEventListener('click', function () { haptic(); triggerUpdateCheck(false); });
+    }
+    if ($('btnDownloadUpdate')) {
+      $('btnDownloadUpdate').addEventListener('click', function () { haptic(); triggerUpdateDownload(); });
+    }
+    if ($('btnGrantInstallPerm')) {
+      $('btnGrantInstallPerm').addEventListener('click', function () {
+        haptic();
+        if (isNative && window.PilNative.openInstallUnknownAppsSettings) {
+          window.PilNative.openInstallUnknownAppsSettings();
+        } else {
+          showToast('Android yükleme izni ekranını açar.');
+        }
+      });
+    }
 
     // Grafik kanalı
     $('chartChannelRow').addEventListener('click', function (ev) {
@@ -2007,12 +2290,20 @@
   // =========================================================================
   function init() {
     bindEvents();
+    fetchAppVersion();
     fetchPermissions();
     fetchLiveTelemetry();
     fetchDeviceDiagnostics();
     fetchQuickControls();
     syncSettingsControls();
     manageUiPolling();
+
+    // Açılıştan 2.5 sn sonra yalnızca 1 kez sessiz sürüm kontrolü yap (pil dostu)
+    setTimeout(function () {
+      if (appVisible && !updateChecking && !updateDownloading) {
+        triggerUpdateCheck(true);
+      }
+    }, 2500);
 
     document.addEventListener('visibilitychange', function () {
       appVisible = !document.hidden;
