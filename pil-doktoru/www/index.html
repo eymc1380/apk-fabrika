@@ -327,10 +327,10 @@
       ========================================================== -->
       <section id="tab-hardware" class="tab-panel">
         <div class="subtabs" id="hwSubtabs">
-          <button class="subtab-btn active" data-hw="sys">⚙️ Sistem & CPU</button>
+          <button class="subtab-btn active" data-hw="sys">⚙️ Sistem</button>
           <button class="subtab-btn" data-hw="thermal">🔥 Termal</button>
-          <button class="subtab-btn" data-hw="sensors">🧭 Sensörler</button>
-          <button class="subtab-btn" data-hw="sysfs">🧬 Kernel Sysfs</button>
+          <button class="subtab-btn" data-hw="sensors">🧭 Sensör</button>
+          <button class="subtab-btn" data-hw="sysfs">🧬 Sysfs</button>
         </div>
 
         <!-- ALT SEKME 4A: SİSTEM, CPU, RAM, EKRAN, AĞ -->
@@ -593,11 +593,20 @@
               <div id="calibAutoHint" class="metric-sub" style="margin-top:4px;">Otomatik algılanan: -- mAh</div>
             </div>
             <div class="form-row">
-              <label for="setSampleInterval">Örnekleme Hızı</label>
+              <label for="setPowerMode">Uygulama Güç Modu (Kendi Pil Tüketimi)</label>
+              <select id="setPowerMode" class="select-input">
+                <option value="eco">Ultra Tasarruf (Eco — Önerilen, &lt;%1/gün)</option>
+                <option value="balanced">Dengeli (Arka plan 10 sn)</option>
+                <option value="lab">Laboratuvar (Yüksek hassasiyet)</option>
+              </select>
+              <div class="form-hint">Eco modda ekran kapalıyken periyodik uyandırma yapılmaz; cihaz %100 Derin Uyku'ya geçer.</div>
+            </div>
+            <div class="form-row">
+              <label for="setSampleInterval">Ön Plan Örnekleme Hızı (Uygulama Açıkken)</label>
               <select id="setSampleInterval" class="select-input">
                 <option value="1000">1.0 saniye (Ultra Akıcı)</option>
-                <option value="1500">1.5 saniye (Dengeli)</option>
-                <option value="3000">3.0 saniye (Tasarruflu)</option>
+                <option value="2000">2.0 saniye (Önerilen / Tasarruflu)</option>
+                <option value="3000">3.0 saniye (Ekstra Tasarruf)</option>
                 <option value="5000">5.0 saniye (Minimum Yük)</option>
               </select>
             </div>
@@ -613,8 +622,8 @@
             </div>
           </div>
           <div class="export-grid">
-            <button id="btnShareReport" class="btn btn-primary">📄 Tam Rapor Paylaş (.txt)</button>
-            <button id="btnExportCsv" class="btn btn-ghost">📊 Oturum Geçmişi (.csv)</button>
+            <button id="btnShareReport" class="btn btn-primary">📄 Tam Rapor (.txt)</button>
+            <button id="btnExportCsv" class="btn btn-ghost">📊 Oturumlar (.csv)</button>
             <button id="btnCopySummary" class="btn btn-ghost">📋 Özeti Kopyala</button>
             <button id="btnClearHistory" class="btn btn-danger-ghost">🗑️ Geçmişi Sıfırla</button>
           </div>

@@ -97,11 +97,20 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         activeInstance = new WeakReference<MainActivity>(this);
+        PilMonitorService.setUiVisible(true);
+        notifyWebCallback("onNativeAppVisibility", "true");
         notifyWebCallback("onNativePermissionsUpdated", buildPermissionsJson());
         PilMonitorService svc = PilMonitorService.getInstance();
         if (svc != null) {
             svc.applyOverlayPreference();
         }
+    }
+
+    @Override
+    public void onPause() {
+        PilMonitorService.setUiVisible(false);
+        notifyWebCallback("onNativeAppVisibility", "false");
+        super.onPause();
     }
 
     @Override
@@ -112,6 +121,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        PilMonitorService.setUiVisible(false);
         if (activeInstance.get() == this) {
             activeInstance = new WeakReference<MainActivity>(null);
         }
@@ -181,6 +191,7 @@ public class MainActivity extends BridgeActivity {
                         if (s != null) {
                             if (s.optBoolean("monitorEnabled", true)) {
                                 PilMonitorService.startMonitor(MainActivity.this);
+                                PilMonitorService.rescheduleNow();
                             } else {
                                 PilMonitorService.stopMonitor(MainActivity.this);
                             }
@@ -218,6 +229,9 @@ public class MainActivity extends BridgeActivity {
                     }
                     if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
                         needed.add(Manifest.permission.READ_PHONE_STATE);
+                    }
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
                     }
                     if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                         needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);
@@ -388,7 +402,7 @@ public class MainActivity extends BridgeActivity {
             boolean notifications = Build.VERSION.SDK_INT < 33
                 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
             boolean phoneState = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
-            boolean location = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            boolean location = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
             boolean usageStats = BatteryReader.hasUsageStatsPermission(this);
             boolean overlay = FloatingHudManager.canDraw(this);
             boolean batteryIgnored = true;

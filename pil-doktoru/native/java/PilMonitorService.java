@@ -13,11 +13,12 @@ import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
-import android.os.Looper;
-import android.os.SystemClock;
+import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import androidx.core.app.NotificationCompat;
@@ -29,14 +30,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Pil Doktoru Pro 7/24 Arka Plan Canlı İzleme, Coulomb Kapasite Tahmini,
- * İç Direnç (mΩ) Ölçümü, Şarj/Deşarj Oturum Kaydı, Yüzen HUD ve Akıllı Alarm Servisi.
+ * Pil Doktoru Pro — Ultra Tasarruflu (Eco-Telemetry) 7/24 Arka Plan İzleme Servisi.
+ * - Ekran kapalı ve prizde değilken zamanlayıcıyı TAMAMEN durdurur (sıfır uyandırma, %100 Derin Uyku).
+ * - Broadcast olaylarını akıllı kısıtlama (throttle) ile işler.
+ * - Örnekleme ayrı bir arka plan HandlerThread üzerinde çalışır; disk okuması sıfırdır.
+ * - WebView'e yalnızca UI açıkken hafif (<1 KB) anlık paket gönderir.
  */
 public class PilMonitorService extends Service {
     public static final String ACTION_START = "com.erhan.pildoktoru.START";
     public static final String ACTION_STOP = "com.erhan.pildoktoru.STOP";
     public static final String ACTION_REFRESH = "com.erhan.pildoktoru.REFRESH";
-    public static final String ACTION_OVERLAY_SYNC = "com.erhan.pildoktoru.OVERLAY_SYNC";
     public static final String ACTION_TEST_ALARM = "com.erhan.pildoktoru.TEST_ALARM";
 
     private static final String CH_MONITOR = "pil_monitor_hud";
@@ -45,12 +48,12 @@ public class PilMonitorService extends Service {
     private static final int NOTIF_ALARM_BASE = 7100;
 
     private static volatile boolean running = false;
+    private static volatile boolean uiVisible = false;
     private static volatile PilMonitorService instance = null;
 
-    // Bellek içi son 180 örnek (grafik / osiloskop için)
-    private static final int MAX_HISTORY_SAMPLES = 180;
+    private static final int MAX_HISTORY_SAMPLES = 150;
     private final Deque<JSONObject> liveHistory = new ArrayDeque<JSONObject>();
-    private JSONObject lastSnapshot = null;
+    private volatile JSONObject lastSnapshot = null;
 
     // Önceki örnek (coulomb entegrasyonu & iç direnç ΔV/ΔI için)
     private long prevSampleTs = 0L;
@@ -79,7 +82,6 @@ public class PilMonitorService extends Service {
     private int sessionMaxMv = 0;
     private long sessionScreenOnMs = 0L;
     private long sessionScreenOffMs = 0L;
-    private long sessionDeepSleepStart = 0L;
     private int sessionPluggedType = 0;
 
     // Alarm tek-sefer / bekleme (cooldown) durumları
@@ -91,37 +93,78 @@ public class PilMonitorService extends Service {
     private long lastHighVoltAlarmTs = 0L;
     private long lastUnplugAlarmTs = 0L;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private FloatingHudManager hudManager;
-    private boolean screenInteractive = true;
+    // Bildirim & disk yazma kısıtlayıcıları
+    private String lastNotifKey = "";
     private long lastNotifUpdateTs = 0L;
     private long lastStatePersistTs = 0L;
+    private boolean pendingDiskFlush = false;
+    private boolean screenInteractive = true;
+
+    private HandlerThread workerThread;
+    private Handler workerHandler;
+    private FloatingHudManager hudManager;
 
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
             if (!running) return;
-            sampleOnce(false);
-            long delay = computeNextIntervalMs();
-            handler.postDelayed(this, delay);
+            sampleOnce(false, false);
+            scheduleNextTick();
         }
     };
 
     private final BroadcastReceiver sysReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (intent == null || intent.getAction() == null) return;
-            String act = intent.getAction();
+            if (intent == null || intent.getAction() == null || workerHandler == null) return;
+            final String act = intent.getAction();
             if (Intent.ACTION_SCREEN_ON.equals(act)) {
                 screenInteractive = true;
-                sampleOnce(true);
+                workerHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        sampleOnce(false, false);
+                        scheduleNextTick();
+                    }
+                });
             } else if (Intent.ACTION_SCREEN_OFF.equals(act)) {
                 screenInteractive = false;
-                sampleOnce(false);
-            } else if (Intent.ACTION_POWER_CONNECTED.equals(act)
-                    || Intent.ACTION_POWER_DISCONNECTED.equals(act)
-                    || Intent.ACTION_BATTERY_CHANGED.equals(act)) {
-                sampleOnce(true);
+                workerHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        sampleOnce(false, false);
+                        scheduleNextTick();
+                    }
+                });
+            } else if (Intent.ACTION_POWER_CONNECTED.equals(act) || Intent.ACTION_POWER_DISCONNECTED.equals(act)) {
+                workerHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        sampleOnce(true, true);
+                        scheduleNextTick();
+                    }
+                });
+            } else if (Intent.ACTION_BATTERY_CHANGED.equals(act)) {
+                // OEM'ler voltaj/ısı oynamasında saniyede 5-10 kez yayın yapabilir;
+                // yalnızca seviye/priz değiştiyse veya minimum aralık dolduysa örnekle!
+                final int lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                final int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                final double pct = scale > 0 && lvl >= 0 ? Math.round((lvl * 1000.0 / scale)) / 10.0 : -1;
+                final boolean pluggedNow = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+                final long now = System.currentTimeMillis();
+                final boolean importantChange = (hasPrevPlugged && pluggedNow != prevPlugged)
+                    || (prevLevel >= 0 && pct >= 0 && Math.abs(pct - prevLevel) >= 0.9);
+
+                long minGap = uiVisible ? 1500L : (screenInteractive ? 8000L : (pluggedNow ? 20000L : 45000L));
+                if (!importantChange && (now - prevSampleTs) < minGap) {
+                    return;
+                }
+                workerHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        sampleOnce(importantChange, importantChange);
+                    }
+                });
             }
         }
     };
@@ -132,6 +175,20 @@ public class PilMonitorService extends Service {
 
     public static PilMonitorService getInstance() {
         return instance;
+    }
+
+    public static void setUiVisible(boolean visible) {
+        uiVisible = visible;
+        PilMonitorService svc = instance;
+        if (svc != null && svc.workerHandler != null) {
+            svc.workerHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (visible) svc.sampleOnce(false, false);
+                    svc.scheduleNextTick();
+                }
+            });
+        }
     }
 
     public static void startMonitor(Context ctx) {
@@ -158,6 +215,12 @@ public class PilMonitorService extends Service {
         PilMonitorService svc = instance;
         if (svc != null) {
             svc.applyOverlayPreference();
+            if (svc.workerHandler != null) {
+                svc.workerHandler.post(new Runnable() {
+                    @Override
+                    public void run() { svc.scheduleNextTick(); }
+                });
+            }
         } else {
             JSONObject s = PilStorage.getSettings(ctx);
             if (s != null && s.optBoolean("overlayEnabled", false) && FloatingHudManager.canDraw(ctx)) {
@@ -166,11 +229,26 @@ public class PilMonitorService extends Service {
         }
     }
 
+    public static void rescheduleNow() {
+        PilMonitorService svc = instance;
+        if (svc != null && svc.workerHandler != null) {
+            svc.workerHandler.post(new Runnable() {
+                @Override
+                public void run() { svc.scheduleNextTick(); }
+            });
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         instance = this;
+        workerThread = new HandlerThread("PilEcoSampler", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        workerThread.start();
+        workerHandler = new Handler(workerThread.getLooper());
         hudManager = new FloatingHudManager(this);
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) screenInteractive = pm.isInteractive();
         ensureChannels();
     }
 
@@ -178,10 +256,10 @@ public class PilMonitorService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
-            finalizeActiveSessionIfMeaningful();
+            if (workerHandler != null) workerHandler.removeCallbacks(tickRunnable);
+            finalizeActiveSessionSync();
             if (hudManager != null) hudManager.hide();
             running = false;
-            handler.removeCallbacks(tickRunnable);
             try { unregisterReceiver(sysReceiver); } catch (Throwable ignored) {}
             stopForeground(true);
             stopSelf();
@@ -197,11 +275,21 @@ public class PilMonitorService extends Service {
             running = true;
             startForegroundCompat(buildMonitorNotification(null));
             registerSystemReceivers();
-            sampleOnce(true);
-            handler.removeCallbacks(tickRunnable);
-            handler.postDelayed(tickRunnable, computeNextIntervalMs());
+            workerHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    sampleOnce(true, false);
+                    scheduleNextTick();
+                }
+            });
         } else if (ACTION_REFRESH.equals(action)) {
-            sampleOnce(true);
+            workerHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    sampleOnce(true, false);
+                    scheduleNextTick();
+                }
+            });
         }
 
         applyOverlayPreference();
@@ -210,12 +298,15 @@ public class PilMonitorService extends Service {
 
     @Override
     public void onDestroy() {
-        finalizeActiveSessionIfMeaningful();
         running = false;
+        if (workerHandler != null) workerHandler.removeCallbacks(tickRunnable);
+        finalizeActiveSessionSync();
         instance = null;
-        handler.removeCallbacks(tickRunnable);
         if (hudManager != null) hudManager.hide();
         try { unregisterReceiver(sysReceiver); } catch (Throwable ignored) {}
+        if (workerThread != null) {
+            try { workerThread.quitSafely(); } catch (Throwable ignored) {}
+        }
         super.onDestroy();
     }
 
@@ -265,19 +356,57 @@ public class PilMonitorService extends Service {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * Ultra-Düşük Güç zamanlayıcısı:
+     * - Ekran kapalı ve pildeyken timer KURMAZ (<=0 döner) -> sıfır CPU uyanması, %100 saf Derin Uyku!
+     * - Ekran kapalı & şarjdayken 15-30 sn aralıkla hafif izler.
+     * - Ekran açık & arka planda HUD kapalıysa 10-15 sn, HUD açıksa 3 sn.
+     * - Uygulama ekranda açıkken seçilen hızda (1.0s / 1.5s / 2.0s / 3.0s) akıcı izler.
+     */
     private long computeNextIntervalMs() {
         JSONObject s = PilStorage.getSettings(this);
-        long base = s != null ? s.optLong("sampleIntervalMs", 1500L) : 1500L;
-        if (base < 1000L) base = 1000L;
-        if (base > 10000L) base = 10000L;
-        // Ekran kapalı ve şarjda değilse pil dostu 15sn aralık kullan
+        String mode = s != null ? s.optString("powerMode", "eco") : "eco";
+        long uiInterval = s != null ? s.optLong("sampleIntervalMs", 2000L) : 2000L;
+        if (uiInterval < 1000L) uiInterval = 1000L;
+        if (uiInterval > 10000L) uiInterval = 10000L;
+
         boolean plugged = lastSnapshot != null && lastSnapshot.optBoolean("isPlugged", false);
-        if (!screenInteractive && !plugged) return 15000L;
-        if (!screenInteractive && plugged) return Math.max(base, 4000L);
-        return base;
+        boolean hudOn = hudManager != null && hudManager.isAttached();
+
+        // Uygulama ön planda ve ekran açık: akıcı canlı izleme
+        if (uiVisible && screenInteractive) {
+            return uiInterval;
+        }
+        // Ekran kapalı ve şarjda değil: SIFIR periyodik uyandırma (sadece pasif OS yayını)
+        if (!screenInteractive && !plugged) {
+            return -1L;
+        }
+        // Ekran kapalı ama şarjda: akıllı aralık
+        if (!screenInteractive && plugged) {
+            if ("lab".equals(mode)) return 10000L;
+            if ("balanced".equals(mode)) return 20000L;
+            return 30000L;
+        }
+        // Ekran açık ama uygulama arka planda:
+        if (hudOn) {
+            return "lab".equals(mode) ? 1500L : 3000L;
+        }
+        if ("lab".equals(mode)) return 4000L;
+        if ("balanced".equals(mode)) return 10000L;
+        return 15000L;
     }
 
-    private synchronized void sampleOnce(boolean forceUi) {
+    private void scheduleNextTick() {
+        if (workerHandler == null) return;
+        workerHandler.removeCallbacks(tickRunnable);
+        if (!running) return;
+        long delay = computeNextIntervalMs();
+        if (delay > 0) {
+            workerHandler.postDelayed(tickRunnable, delay);
+        }
+    }
+
+    private synchronized void sampleOnce(boolean forceNotif, boolean forceFlush) {
         try {
             JSONObject state = PilStorage.loadStateObject(this);
             JSONObject settings = state.optJSONObject("settings");
@@ -301,7 +430,7 @@ public class PilMonitorService extends Service {
             double ccMah = snap.isNull("chargeCounterMah") ? Double.NaN : snap.optDouble("chargeCounterMah", Double.NaN);
             screenInteractive = snap.optBoolean("screenOn", screenInteractive);
 
-            boolean stateDirty = false;
+            boolean sessionEnded = false;
 
             // 1. İç direnç (Internal Resistance mΩ = |ΔV_mV| / |ΔI_mA| * 1000) temiz yük adımında ölç
             if (prevSampleTs > 0 && (now - prevSampleTs) <= 6000L
@@ -320,16 +449,15 @@ public class PilMonitorService extends Service {
                         JSONArray rArr = state.optJSONArray("resistanceSamples");
                         if (rArr == null) { rArr = new JSONArray(); state.put("resistanceSamples", rArr); }
                         PilStorage.prependCapped(rArr, rSample, 25);
-                        stateDirty = true;
+                        pendingDiskFlush = true;
                     }
                 }
             }
 
             // 2. Kablo takıldı/çıkarıldı geçişi
             if (hasPrevPlugged && prevPlugged && !isPlugged) {
-                // Kablo koptu/çıkarıldı
-                finalizeActiveSession(state);
-                stateDirty = true;
+                if (finalizeActiveSession(state)) sessionEnded = true;
+                pendingDiskFlush = true;
                 chargeLimitFired = false;
                 fullAlarmFired = false;
                 if (settings.optBoolean("unplugAlarmEnabled", false) && (now - lastUnplugAlarmTs) > 15000L) {
@@ -337,20 +465,18 @@ public class PilMonitorService extends Service {
                     triggerAlarm("unplug", "🔌 Şarj Kablosu Ayrıldı", String.format(Locale.US, "Şarj kesildi (Seviye: %%%.0f). Gece şarj kontrolü uyarısı.", level), false);
                 }
             } else if (hasPrevPlugged && !prevPlugged && isPlugged) {
-                // Kablo takıldı -> önceki deşarj oturumunu kapat, şarj oturumu başlat
-                finalizeActiveSession(state);
-                stateDirty = true;
+                if (finalizeActiveSession(state)) sessionEnded = true;
+                pendingDiskFlush = true;
                 lowAlarmFired = false;
             }
 
-            // Oturum başlat
             if (!sessionActive) {
-                startSession(isPlugged, now, level, ccMah, pluggedType, snap.optLong("deepSleepMs", 0L));
+                startSession(isPlugged, now, level, ccMah, pluggedType);
             }
 
             // 3. Aktif oturum Coulomb & aşınma & tüketim entegrasyonu
             if (prevSampleTs > 0 && now > prevSampleTs) {
-                long dtMs = Math.min(now - prevSampleTs, 60000L);
+                long dtMs = Math.min(now - prevSampleTs, 120000L);
                 double dtHours = dtMs / 3600000.0;
                 if (screenInteractive) sessionScreenOnMs += dtMs;
                 else sessionScreenOffMs += dtMs;
@@ -368,7 +494,6 @@ public class PilMonitorService extends Service {
                         if (!Double.isNaN(powerW)) {
                             sessionEnergyWh += Math.abs(powerW) * dtHours;
                         }
-                        // Ekran açık / kapalı ortalama deşarj akımını güncelle (EMA)
                         if (absI > 10 && absI < 6000) {
                             if (screenInteractive) {
                                 double old = state.optDouble("screenOnDrainMa", 0.0);
@@ -383,19 +508,19 @@ public class PilMonitorService extends Service {
                                 state.put("screenOffDrainMa", Math.round(next * 10.0) / 10.0);
                                 state.put("screenOffDrainSamples", Math.min(100000, n + 1));
                             }
+                            pendingDiskFlush = true;
                         }
                     }
                 }
 
-                // Li-Ion voltaj-stres aşınma hesabı (şarj ederken % artışına göre)
+                // Li-Ion voltaj-stres aşınma hesabı
                 if (isPlugged && prevLevel >= 0 && level > prevLevel) {
                     double dPct = level - prevLevel;
-                    double wearFactor = computeLiIonWearFactor(level);
-                    double deltaWear = (dPct / 100.0) * wearFactor;
+                    double deltaWear = (dPct / 100.0) * computeLiIonWearFactor(level);
                     sessionWearCycles += deltaWear;
                     double totalWear = state.optDouble("totalWearCycles", 0.0) + deltaWear;
                     state.put("totalWearCycles", Math.round(totalWear * 10000.0) / 10000.0);
-                    stateDirty = true;
+                    pendingDiskFlush = true;
                 }
             }
 
@@ -412,7 +537,7 @@ public class PilMonitorService extends Service {
             // 4. Koruma Alarmlarını Değerlendir
             evaluateAlarms(settings, state, now, level, isPlugged, isCharging, isFull, tempC, voltMv);
 
-            // 5. Rolling grafik geçmişine ekle
+            // 5. Rolling grafik noktası
             JSONObject point = new JSONObject();
             point.put("ts", now);
             point.put("level", level);
@@ -433,31 +558,37 @@ public class PilMonitorService extends Service {
             prevPlugged = isPlugged;
             hasPrevPlugged = true;
 
-            if (stateDirty || (now - lastStatePersistTs) > 30000L) {
+            // Diske sadece önemli değişikliklerde veya en fazla 3 dakikada bir asenkron yaz
+            if (sessionEnded || forceFlush || (pendingDiskFlush && (now - lastStatePersistTs) > 180000L)) {
                 PilStorage.saveStateObject(this, state);
                 lastStatePersistTs = now;
+                pendingDiskFlush = false;
             }
 
-            // Bildirim & Floating HUD güncelle
-            if (forceUi || (now - lastNotifUpdateTs) >= 2500L) {
-                updateMonitorNotification(snap);
-                lastNotifUpdateTs = now;
+            // Bildirim güncellemesi: yalnızca içerik gerçekten değiştiyse ve yeterli süre geçtiyse (SystemUI pil tasarrufu)
+            long minNotifGap = isPlugged ? 5000L : (screenInteractive ? 12000L : 45000L);
+            if (forceNotif || (now - lastNotifUpdateTs) >= minNotifGap) {
+                String nKey = String.format(Locale.US, "%d|%b|%d|%.0f",
+                    Math.round(level), isPlugged, Double.isNaN(powerW) ? 0 : Math.round(powerW), tempC);
+                if (forceNotif || !nKey.equals(lastNotifKey)) {
+                    updateMonitorNotification(snap);
+                    lastNotifKey = nKey;
+                    lastNotifUpdateTs = now;
+                }
             }
-            if (hudManager != null && hudManager.isAttached()) {
+
+            // Yüzen HUD yalnızca ekran açık ve bağlıysa güncellenir
+            if (screenInteractive && hudManager != null && hudManager.isAttached()) {
                 hudManager.update(snap);
             }
 
-            // Açık WebView varsa anlık it
-            MainActivity.pushLiveTick(buildTelemetryPayloadJson());
+            // WebView'e YALNIZCA uygulama ekranda açıkken hafif tick (<1 KB) gönder!
+            if (uiVisible) {
+                MainActivity.pushLiveTick(buildLightTickJson(point, sessionEnded));
+            }
         } catch (Throwable ignored) {}
     }
 
-    /**
-     * Li-Ion elektrokimyasal aşınma katsayısı:
-     * %0-70 arası düşük voltaj stresi (~0.25x), %70-80 orta (~0.55x),
-     * %80-90 yüksek (~1.4x), %90-100 çok yüksek (~2.6x).
-     * 0->100% toplamı ~1.0 tam aşınma döngüsüne denk gelir.
-     */
     public static double computeLiIonWearFactor(double levelPct) {
         if (levelPct <= 60.0) return 0.25;
         if (levelPct <= 75.0) return 0.50;
@@ -466,7 +597,7 @@ public class PilMonitorService extends Service {
         return 5.55;
     }
 
-    private void startSession(boolean charging, long now, double level, double ccMah, int pluggedType, long deepSleepMs) {
+    private void startSession(boolean charging, long now, double level, double ccMah, int pluggedType) {
         sessionActive = true;
         sessionCharging = charging;
         sessionStartTs = now;
@@ -485,15 +616,16 @@ public class PilMonitorService extends Service {
         sessionMaxMv = 0;
         sessionScreenOnMs = 0L;
         sessionScreenOffMs = 0L;
-        sessionDeepSleepStart = deepSleepMs;
         sessionPluggedType = pluggedType;
     }
 
-    private void finalizeActiveSessionIfMeaningful() {
+    private void finalizeActiveSessionSync() {
         try {
             JSONObject state = PilStorage.loadStateObject(this);
-            if (finalizeActiveSession(state)) {
-                PilStorage.saveStateObject(this, state);
+            boolean changed = finalizeActiveSession(state);
+            if (changed || pendingDiskFlush) {
+                PilStorage.saveStateObjectSync(this, state);
+                pendingDiskFlush = false;
             }
         } catch (Throwable ignored) {}
     }
@@ -508,7 +640,6 @@ public class PilMonitorService extends Service {
         double endLevel = lastSnapshot.optDouble("level", sessionStartLevel);
         double deltaLevel = sessionCharging ? (endLevel - sessionStartLevel) : (sessionStartLevel - endLevel);
 
-        // En az 1 dakika ve %2 değişim varsa anlamlı oturum olarak kaydet
         if (durMs < 60000L || deltaLevel < 2.0) {
             sessionActive = false;
             return false;
@@ -519,7 +650,6 @@ public class PilMonitorService extends Service {
                 ? Math.abs(sessionEndChargeCounter - sessionStartChargeCounter)
                 : Double.NaN;
 
-            // Fuel-gauge charge_counter farkı makulse onu, değilse Coulomb entegrasyonunu kullan
             double measuredMah = sessionCoulombMah;
             if (!Double.isNaN(deltaCcMah) && deltaCcMah > 30.0) {
                 measuredMah = (sessionCoulombMah > 30.0)
@@ -588,7 +718,6 @@ public class PilMonitorService extends Service {
                                 boolean isPlugged, boolean isCharging, boolean isFull,
                                 double tempC, int voltMv) {
         try {
-            // 1. Şarj Limiti Alarmı (Pil Ömrü Koruyucu — örn. %80)
             int limitPct = s.optInt("chargeLimitPct", 80);
             if (s.optBoolean("chargeLimitEnabled", true) && isPlugged && level >= limitPct && limitPct < 100) {
                 if (!chargeLimitFired) {
@@ -603,7 +732,6 @@ public class PilMonitorService extends Service {
                 chargeLimitFired = false;
             }
 
-            // 2. Tam Şarj (%100) Alarmı
             if (s.optBoolean("fullAlarmEnabled", true) && isPlugged && (isFull || level >= 100.0)) {
                 if (!fullAlarmFired) {
                     fullAlarmFired = true;
@@ -617,7 +745,6 @@ public class PilMonitorService extends Service {
                 fullAlarmFired = false;
             }
 
-            // 3. Düşük Pil Alarmı
             int lowPct = s.optInt("lowAlarmPct", 20);
             if (s.optBoolean("lowAlarmEnabled", true) && !isPlugged && level <= lowPct && level > 0) {
                 if (!lowAlarmFired) {
@@ -632,7 +759,6 @@ public class PilMonitorService extends Service {
                 lowAlarmFired = false;
             }
 
-            // 4. Yüksek Sıcaklık Alarmı
             double highTemp = s.optDouble("highTempC", 42.0);
             if (s.optBoolean("highTempEnabled", true) && tempC >= highTemp && (now - lastHighTempAlarmTs) > 300000L) {
                 lastHighTempAlarmTs = now;
@@ -643,7 +769,6 @@ public class PilMonitorService extends Service {
                 logAlarm(state, now, "Yüksek Sıcaklık", String.format(Locale.US, "%.1f°C ölçüldü", tempC));
             }
 
-            // 5. Düşük Sıcaklık Alarmı
             double lowTemp = s.optDouble("lowTempC", 5.0);
             if (s.optBoolean("lowTempEnabled", false) && tempC > -30 && tempC <= lowTemp && (now - lastLowTempAlarmTs) > 300000L) {
                 lastLowTempAlarmTs = now;
@@ -654,7 +779,6 @@ public class PilMonitorService extends Service {
                 logAlarm(state, now, "Düşük Sıcaklık", String.format(Locale.US, "%.1f°C ölçüldü", tempC));
             }
 
-            // 6. Yüksek Voltaj Alarmı
             int highVolt = s.optInt("highVoltMv", 4480);
             if (s.optBoolean("highVoltEnabled", true) && voltMv >= highVolt && (now - lastHighVoltAlarmTs) > 300000L) {
                 lastHighVoltAlarmTs = now;
@@ -676,6 +800,7 @@ public class PilMonitorService extends Service {
             JSONArray logs = state.optJSONArray("alarmLogs");
             if (logs == null) { logs = new JSONArray(); state.put("alarmLogs", logs); }
             PilStorage.prependCapped(logs, item, 40);
+            pendingDiskFlush = true;
         } catch (Throwable ignored) {}
     }
 
@@ -769,8 +894,8 @@ public class PilMonitorService extends Service {
             this, 7001, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        String title = "Pil Doktoru Pro — Canlı İzleme Aktif";
-        String body = "Pil verileri gerçek zamanlı ölçülüyor...";
+        String title = "Pil Doktoru Pro — Eco İzleme Aktif";
+        String body = "Ultra tasarruflu arka plan pil koruması";
 
         if (snap != null) {
             double pct = snap.optDouble("level", 0);
@@ -781,14 +906,14 @@ public class PilMonitorService extends Service {
             double temp = snap.optDouble("tempC", 0);
             int mv = snap.optInt("voltageMv", 0);
 
-            String stateTxt = full ? "Dolu" : (chg ? "Şarj Oluyor" : "Deşarj");
+            String stateTxt = full ? "Dolu" : (chg ? "Şarj" : "Pil");
             String wTxt = Double.isNaN(w) ? "" : String.format(Locale.US, " • %+.1fW", w);
             title = String.format(Locale.US, "%s %%%.0f%s • %.1f°C",
                 chg ? "⚡" : (full ? "✅" : "🔋"), pct, wTxt, temp);
 
             String maTxt = Double.isNaN(ma) ? "-- mA" : String.format(Locale.US, "%+.0f mA", ma);
             String vTxt = mv > 0 ? String.format(Locale.US, "%.2f V", mv / 1000.0) : "-- V";
-            body = String.format(Locale.US, "%s • %s • %s • Derin Uyku %%%.0f",
+            body = String.format(Locale.US, "%s • %s • %s • Uyku %%%.0f",
                 stateTxt, maTxt, vTxt, snap.optDouble("deepSleepPct", 0));
         }
 
@@ -814,26 +939,9 @@ public class PilMonitorService extends Service {
         } catch (Throwable ignored) {}
     }
 
-    /** UI için canlı anlık veri + aktif oturum + grafik noktaları + durum özetini JSON olarak üretir. */
-    public synchronized String buildTelemetryPayloadJson() {
-        JSONObject out = new JSONObject();
+    private JSONObject buildActiveSessionJson() {
+        JSONObject curSess = new JSONObject();
         try {
-            JSONObject state = PilStorage.loadStateObject(this);
-            JSONObject settings = state.optJSONObject("settings");
-            if (settings == null) settings = PilStorage.defaultSettings();
-
-            JSONObject snap = lastSnapshot != null
-                ? lastSnapshot
-                : BatteryReader.readBatterySnapshot(this,
-                    settings.optString("polarityMode", "auto"),
-                    settings.optBoolean("dualCell", false),
-                    settings.optDouble("customDesignMah", 0.0));
-
-            out.put("snapshot", snap);
-            out.put("serviceRunning", running);
-            out.put("overlayActive", hudManager != null && hudManager.isAttached());
-
-            JSONObject curSess = new JSONObject();
             curSess.put("active", sessionActive);
             curSess.put("charging", sessionCharging);
             curSess.put("startTs", sessionStartTs);
@@ -849,7 +957,47 @@ public class PilMonitorService extends Service {
             curSess.put("wearCycles", Math.round(sessionWearCycles * 1000.0) / 1000.0);
             curSess.put("screenOnMs", sessionScreenOnMs);
             curSess.put("screenOffMs", sessionScreenOffMs);
-            out.put("activeSession", curSess);
+        } catch (Throwable ignored) {}
+        return curSess;
+    }
+
+    /** Her canlı tikte WebView'e giden ultra hafif (<1 KB) paket. */
+    private String buildLightTickJson(JSONObject lastPoint, boolean includeFullState) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("light", !includeFullState);
+            out.put("snapshot", lastSnapshot);
+            out.put("serviceRunning", running);
+            out.put("overlayActive", hudManager != null && hudManager.isAttached());
+            out.put("activeSession", buildActiveSessionJson());
+            if (lastPoint != null) out.put("point", lastPoint);
+            if (includeFullState) {
+                out.put("state", PilStorage.loadStateObject(this));
+            }
+        } catch (Throwable ignored) {}
+        return out.toString();
+    }
+
+    /** Uygulama ilk açıldığında veya tam yenilemede çağrılan tam paket. */
+    public synchronized String buildTelemetryPayloadJson() {
+        JSONObject out = new JSONObject();
+        try {
+            JSONObject state = PilStorage.loadStateObject(this);
+            JSONObject settings = state.optJSONObject("settings");
+            if (settings == null) settings = PilStorage.defaultSettings();
+
+            JSONObject snap = lastSnapshot != null
+                ? lastSnapshot
+                : BatteryReader.readBatterySnapshot(this,
+                    settings.optString("polarityMode", "auto"),
+                    settings.optBoolean("dualCell", false),
+                    settings.optDouble("customDesignMah", 0.0));
+
+            out.put("light", false);
+            out.put("snapshot", snap);
+            out.put("serviceRunning", running);
+            out.put("overlayActive", hudManager != null && hudManager.isAttached());
+            out.put("activeSession", buildActiveSessionJson());
 
             JSONArray hist = new JSONArray();
             synchronized (liveHistory) {

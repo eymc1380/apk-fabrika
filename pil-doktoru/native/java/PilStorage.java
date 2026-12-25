@@ -9,16 +9,20 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Pil Doktoru Pro kalıcı JSON durum deposu (ayarlar, şarj/deşarj oturumları,
- * sağlık tahmin geçmişi, iç direnç ölçümleri ve kablo/adaptör benchmarkları).
+ * Pil Doktoru Pro bellek önbellekli (zero-disk-read) kalıcı JSON durum deposu.
+ * Diskten yalnızca açılışta bir kez okur; yazma işlemlerini arka planda ve toplu yapar.
  */
 public final class PilStorage {
     private static final String STATE_FILE = "pil_doktoru_state_v1.json";
     private static final Object LOCK = new Object();
+    private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor();
+    private static JSONObject memoryCache = null;
 
     private PilStorage() {}
 
@@ -28,7 +32,8 @@ public final class PilStorage {
             s.put("monitorEnabled", true);
             s.put("overlayEnabled", false);
             s.put("autoStartOnBoot", true);
-            s.put("sampleIntervalMs", 1500);
+            s.put("powerMode", "eco"); // eco | balanced | lab
+            s.put("sampleIntervalMs", 2000);
             s.put("polarityMode", "auto"); // auto | normal | invert
             s.put("dualCell", false);
             s.put("customDesignMah", 0);
@@ -55,7 +60,7 @@ public final class PilStorage {
     public static JSONObject defaultState() {
         JSONObject root = new JSONObject();
         try {
-            root.put("version", 1);
+            root.put("version", 2);
             root.put("settings", defaultSettings());
             root.put("chargeSessions", new JSONArray());
             root.put("dischargeSessions", new JSONArray());
@@ -74,11 +79,14 @@ public final class PilStorage {
 
     public static JSONObject loadStateObject(Context ctx) {
         synchronized (LOCK) {
+            if (memoryCache != null) {
+                return memoryCache;
+            }
             File file = new File(ctx.getApplicationContext().getFilesDir(), STATE_FILE);
             if (!file.exists()) {
-                JSONObject def = defaultState();
-                saveStateObject(ctx, def);
-                return def;
+                memoryCache = defaultState();
+                flushToDiskSync(ctx, memoryCache.toString());
+                return memoryCache;
             }
             BufferedReader br = null;
             try {
@@ -90,9 +98,11 @@ public final class PilStorage {
                 }
                 JSONObject loaded = new JSONObject(sb.toString());
                 ensureFields(loaded);
-                return loaded;
+                memoryCache = loaded;
+                return memoryCache;
             } catch (Throwable ignored) {
-                return defaultState();
+                memoryCache = defaultState();
+                return memoryCache;
             } finally {
                 try { if (br != null) br.close(); } catch (Throwable ignored) {}
             }
@@ -125,17 +135,42 @@ public final class PilStorage {
         } catch (Throwable ignored) {}
     }
 
-    public static boolean saveStateObject(Context ctx, JSONObject state) {
+    public static boolean saveStateObject(final Context ctx, JSONObject state) {
+        final String snapshotStr;
+        synchronized (LOCK) {
+            memoryCache = state;
+            snapshotStr = state.toString();
+        }
+        final Context appCtx = ctx.getApplicationContext();
+        IO_EXEC.execute(new Runnable() {
+            @Override
+            public void run() {
+                flushToDiskSync(appCtx, snapshotStr);
+            }
+        });
+        return true;
+    }
+
+    public static boolean saveStateObjectSync(Context ctx, JSONObject state) {
+        final String snapshotStr;
+        synchronized (LOCK) {
+            memoryCache = state;
+            snapshotStr = state.toString();
+        }
+        return flushToDiskSync(ctx.getApplicationContext(), snapshotStr);
+    }
+
+    private static boolean flushToDiskSync(Context appCtx, String jsonStr) {
         synchronized (LOCK) {
             FileOutputStream fos = null;
             try {
-                File dir = ctx.getApplicationContext().getFilesDir();
+                File dir = appCtx.getFilesDir();
                 File tmp = new File(dir, STATE_FILE + ".tmp");
                 File dst = new File(dir, STATE_FILE);
-                byte[] bytes = state.toString().getBytes(StandardCharsets.UTF_8);
+                byte[] bytes = jsonStr.getBytes(StandardCharsets.UTF_8);
                 fos = new FileOutputStream(tmp);
                 fos.write(bytes);
-                fos.getFD().sync();
+                fos.flush();
                 fos.close();
                 fos = null;
                 if (dst.exists()) dst.delete();

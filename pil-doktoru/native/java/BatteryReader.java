@@ -14,8 +14,11 @@ import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.TrafficStats;
+import android.net.TransportInfo;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
@@ -26,6 +29,8 @@ import android.os.Process;
 import android.os.StatFs;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.telephony.CellSignalStrength;
+import android.telephony.SignalStrength;
 import android.telephony.TelephonyManager;
 import android.util.DisplayMetrics;
 import android.view.Display;
@@ -52,13 +57,29 @@ import org.json.JSONObject;
 
 /**
  * Pil, şarj, termal bölge, CPU, RAM, depolama, ekran, ağ, sensör, kernel sysfs
- * ve uygulama kullanım verilerini yüksek doğrulukla okuyan yerel motor.
+ * ve uygulama kullanım verilerini yüksek doğruluk ve düşük güç tüketimiyle okuyan yerel motor.
  */
 public final class BatteryReader {
     private BatteryReader() {}
 
     private static volatile double cachedDesignMah = -1;
     private static volatile Boolean autoInvertedPolarity = null;
+
+    // Yavaş değişen sysfs alanları için 30 saniyelik bellek önbelleği (pil tasarrufu)
+    private static volatile long lastSlowSysfsTs = 0L;
+    private static volatile int lastSlowPlugged = -999;
+    private static volatile double cachedKernelFullMah = Double.NaN;
+    private static volatile double cachedSysfsCycle = Double.NaN;
+    private static volatile double cachedKernelSoh = Double.NaN;
+    private static volatile double cachedBattRes = Double.NaN;
+    private static volatile String cachedUsbType = null;
+    private static volatile double cachedUsbMaxCur = Double.NaN;
+    private static volatile double cachedUsbMaxVolt = Double.NaN;
+
+    // Canlı ağ indirme/yükleme hızı hesabı için son trafik örneği
+    private static volatile long prevTrafficTs = 0L;
+    private static volatile long prevTotalRx = -1L;
+    private static volatile long prevTotalTx = -1L;
 
     public static String readLine(String path) {
         BufferedReader br = null;
@@ -308,22 +329,39 @@ public final class BatteryReader {
                 effectiveDesign *= 2.0;
             }
 
-            double kernelFullMah = sysfsNumber(BATT_DIRS, new String[]{
-                "charge_full", "fg_fullcapnom", "batt_full_capacity", "full_charge_capacity"
-            });
+            // Yavaş değişen sysfs alanlarını 30 sn önbellekle (disk/kernel I/O pil tasarrufu)
+            long nowMs = System.currentTimeMillis();
+            if ((nowMs - lastSlowSysfsTs) > 30000L || plugged != lastSlowPlugged) {
+                cachedKernelFullMah = sysfsNumber(BATT_DIRS, new String[]{
+                    "charge_full", "fg_fullcapnom", "batt_full_capacity", "full_charge_capacity"
+                });
+                cachedSysfsCycle = sysfsNumber(BATT_DIRS, new String[]{"cycle_count", "battery_cycle", "fg_cycle"});
+                cachedKernelSoh = sysfsNumber(BATT_DIRS, new String[]{"soh", "batt_soh", "health_percentage"});
+                cachedBattRes = sysfsNumber(BATT_DIRS, new String[]{"resistance", "resistance_now"});
+                if (isPlugged) {
+                    cachedUsbType = sysfsString(USB_DIRS, new String[]{"real_type", "usb_type", "type", "charger_type"});
+                    cachedUsbMaxCur = sysfsNumber(USB_DIRS, new String[]{"current_max", "input_current_max"});
+                    cachedUsbMaxVolt = sysfsNumber(USB_DIRS, new String[]{"voltage_max"});
+                } else {
+                    cachedUsbType = null;
+                    cachedUsbMaxCur = Double.NaN;
+                    cachedUsbMaxVolt = Double.NaN;
+                }
+                lastSlowSysfsTs = nowMs;
+                lastSlowPlugged = plugged;
+            }
+
+            double kernelFullMah = cachedKernelFullMah;
             if (!Double.isNaN(kernelFullMah)) {
                 kernelFullMah = normalizeCapacityMah(kernelFullMah);
                 if (dualCell && kernelFullMah > 200 && kernelFullMah < 3200) kernelFullMah *= 2.0;
             }
 
-            if (cycleCount < 0) {
-                double cyc = sysfsNumber(BATT_DIRS, new String[]{"cycle_count", "battery_cycle", "fg_cycle"});
-                if (!Double.isNaN(cyc) && cyc >= 0 && cyc < 50000) {
-                    cycleCount = (int) Math.round(cyc);
-                }
+            if (cycleCount < 0 && !Double.isNaN(cachedSysfsCycle) && cachedSysfsCycle >= 0 && cachedSysfsCycle < 50000) {
+                cycleCount = (int) Math.round(cachedSysfsCycle);
             }
 
-            double kernelSoh = sysfsNumber(BATT_DIRS, new String[]{"soh", "batt_soh", "health_percentage"});
+            double kernelSoh = cachedKernelSoh;
             int hardwareSoh = -1;
             if (apiStateOfHealth > 0) {
                 hardwareSoh = apiStateOfHealth;
@@ -334,13 +372,13 @@ public final class BatteryReader {
                 if (calc >= 20 && calc <= 110) hardwareSoh = Math.min(100, calc);
             }
 
-            // USB/Adaptör protokol ve voltaj/akım (varsa kernelden)
-            String usbType = sysfsString(USB_DIRS, new String[]{"real_type", "usb_type", "type", "charger_type"});
-            double usbVoltRaw = sysfsNumber(USB_DIRS, new String[]{"voltage_now", "input_voltage_now"});
-            double usbCurRaw = sysfsNumber(USB_DIRS, new String[]{"current_now", "input_current_now"});
-            double usbMaxCurRaw = sysfsNumber(USB_DIRS, new String[]{"current_max", "input_current_max"});
-            double usbMaxVoltRaw = sysfsNumber(USB_DIRS, new String[]{"voltage_max"});
-            double battResRaw = sysfsNumber(BATT_DIRS, new String[]{"resistance", "resistance_now"});
+            // USB/Adaptör protokol ve voltaj/akım (yalnızca şarja takılıysa oku)
+            String usbType = cachedUsbType;
+            double usbVoltRaw = isPlugged ? sysfsNumber(USB_DIRS, new String[]{"voltage_now", "input_voltage_now"}) : Double.NaN;
+            double usbCurRaw = isPlugged ? sysfsNumber(USB_DIRS, new String[]{"current_now", "input_current_now"}) : Double.NaN;
+            double usbMaxCurRaw = cachedUsbMaxCur;
+            double usbMaxVoltRaw = cachedUsbMaxVolt;
+            double battResRaw = cachedBattRes;
 
             PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
             boolean powerSave = false;
@@ -549,63 +587,228 @@ public final class BatteryReader {
             } catch (Throwable ignored) {}
             o.put("display", disp);
 
-            // 6. Ağ, Wi-Fi ve Hücresel
+            // 6. Ağ, Wi-Fi, Hücresel Sinyal ve Canlı Trafik
             JSONObject net = new JSONObject();
             ConnectivityManager cm = (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
             String transport = "Bağlantı Yok";
             boolean metered = false;
             boolean vpn = false;
+            boolean wifiConnected = false;
+            boolean cellConnected = false;
+            WifiInfo transportWifiInfo = null;
+            String linkIface = "";
+            String linkIp = "";
+
             if (cm != null) {
                 Network nw = cm.getActiveNetwork();
                 NetworkCapabilities caps = nw != null ? cm.getNetworkCapabilities(nw) : null;
                 if (caps != null) {
-                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transport = "Wi-Fi";
-                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transport = "Mobil Veri";
-                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transport = "Ethernet";
-                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transport = "Bluetooth";
-                    else transport = "Diğer";
+                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                        transport = "Wi-Fi";
+                        wifiConnected = true;
+                    } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                        transport = "Mobil Veri";
+                        cellConnected = true;
+                    } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                        transport = "Ethernet";
+                    } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) {
+                        transport = "Bluetooth";
+                    } else {
+                        transport = "Diğer";
+                    }
                     vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
                     metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
                     net.put("downKbps", caps.getLinkDownstreamBandwidthKbps());
                     net.put("upKbps", caps.getLinkUpstreamBandwidthKbps());
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        try {
+                            TransportInfo ti = caps.getTransportInfo();
+                            if (ti instanceof WifiInfo) transportWifiInfo = (WifiInfo) ti;
+                        } catch (Throwable ignored) {}
+                    }
                 }
+                if (nw != null) {
+                    try {
+                        LinkProperties lp = cm.getLinkProperties(nw);
+                        if (lp != null) {
+                            if (lp.getInterfaceName() != null) linkIface = lp.getInterfaceName();
+                            for (android.net.LinkAddress la : lp.getLinkAddresses()) {
+                                InetAddress a = la.getAddress();
+                                if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
+                                    linkIp = a.getHostAddress();
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                // Aktif ağ VPN veya hücresel olsa bile arka plandaki Wi-Fi / hücresel ağları tara
+                try {
+                    Network[] allNets = cm.getAllNetworks();
+                    if (allNets != null) {
+                        for (Network an : allNets) {
+                            NetworkCapabilities ac = cm.getNetworkCapabilities(an);
+                            if (ac == null) continue;
+                            if (ac.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                                wifiConnected = true;
+                                if (transportWifiInfo == null && Build.VERSION.SDK_INT >= 29) {
+                                    TransportInfo ti = ac.getTransportInfo();
+                                    if (ti instanceof WifiInfo) transportWifiInfo = (WifiInfo) ti;
+                                }
+                            }
+                            if (ac.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                                cellConnected = true;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
             }
             net.put("transport", transport);
+            net.put("wifiConnected", wifiConnected);
+            net.put("cellConnected", cellConnected);
             net.put("metered", metered);
             net.put("vpn", vpn);
-            net.put("localIp", getLocalIpv4());
+            net.put("iface", linkIface);
+            String resolvedIp = !linkIp.isEmpty() ? linkIp : getLocalIpv4();
+            net.put("localIp", resolvedIp);
 
+            // Wi-Fi ayrıntıları (Android 10-16'da networkId == -1 olabilir, bu yüzden rssi/linkSpeed/freq kontrol edilir)
             WifiManager wifiMgr = (WifiManager) appCtx.getSystemService(Context.WIFI_SERVICE);
-            if (wifiMgr != null) {
-                net.put("wifiEnabled", wifiMgr.isWifiEnabled());
-                if (wifiMgr.isWifiEnabled()) {
-                    WifiInfo wi = wifiMgr.getConnectionInfo();
-                    if (wi != null && wi.getNetworkId() != -1) {
-                        net.put("wifiRssi", wi.getRssi());
-                        net.put("wifiLinkMbps", wi.getLinkSpeed());
-                        net.put("wifiFreqMhz", wi.getFrequency());
-                        String ssid = wi.getSSID();
-                        if (ssid != null && !ssid.equals("<unknown ssid>")) {
-                            net.put("wifiSsid", ssid.replace("\"", ""));
-                        }
-                        if (Build.VERSION.SDK_INT >= 30) {
-                            net.put("wifiStandard", wifiStandardName(wi.getWifiStandard()));
-                        }
+            boolean wifiEnabled = wifiMgr != null && wifiMgr.isWifiEnabled();
+            net.put("wifiEnabled", wifiEnabled);
+            WifiInfo wi = transportWifiInfo;
+            if (wi == null && wifiMgr != null && wifiEnabled) {
+                try { wi = wifiMgr.getConnectionInfo(); } catch (Throwable ignored) {}
+            }
+            if (wi != null) {
+                int rssi = wi.getRssi();
+                int linkMbps = wi.getLinkSpeed();
+                int freqMhz = wi.getFrequency();
+                boolean hasValidWifi = wifiConnected || (rssi > -120 && rssi < 0) || linkMbps > 0 || freqMhz > 1000;
+                if (hasValidWifi) {
+                    if (rssi > -120 && rssi < 0) {
+                        net.put("wifiRssi", rssi);
+                        int qual = Math.max(0, Math.min(100, (rssi + 100) * 2));
+                        net.put("wifiQualityPct", qual);
+                    }
+                    if (linkMbps > 0) net.put("wifiLinkMbps", linkMbps);
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        try {
+                            int tx = wi.getTxLinkSpeedMbps();
+                            int rx = wi.getRxLinkSpeedMbps();
+                            if (tx > 0) net.put("wifiTxMbps", tx);
+                            if (rx > 0) net.put("wifiRxMbps", rx);
+                        } catch (Throwable ignored) {}
+                    }
+                    if (freqMhz > 1000) {
+                        net.put("wifiFreqMhz", freqMhz);
+                        String band = freqMhz >= 5925 ? "6 GHz" : (freqMhz >= 4900 ? "5 GHz" : "2.4 GHz");
+                        net.put("wifiBand", band);
+                    }
+                    String ssid = wi.getSSID();
+                    if (ssid != null && !ssid.isEmpty() && !ssid.equals("<unknown ssid>") && !ssid.equals("0x")) {
+                        net.put("wifiSsid", ssid.replace("\"", ""));
+                    }
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        try {
+                            int std = wi.getWifiStandard();
+                            if (std > 0) net.put("wifiStandard", wifiStandardName(std));
+                        } catch (Throwable ignored) {}
                     }
                 }
             }
 
+            // Hücresel / Mobil Veri ayrıntıları (operatör, 4G/5G tipi, gerçek dBm sinyal, veri durumu)
             TelephonyManager tm = (TelephonyManager) appCtx.getSystemService(Context.TELEPHONY_SERVICE);
             if (tm != null) {
                 String op = tm.getNetworkOperatorName();
-                if (op != null && !op.isEmpty()) net.put("carrier", op);
-                if (ContextCompat.checkSelfPermission(appCtx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                if (op == null || op.trim().isEmpty()) op = tm.getSimOperatorName();
+                if (op != null && !op.trim().isEmpty()) net.put("carrier", op.trim());
+                net.put("roaming", tm.isNetworkRoaming());
+                net.put("simReady", tm.getSimState() == TelephonyManager.SIM_STATE_READY);
+
+                boolean hasPhonePerm = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
+                if (Build.VERSION.SDK_INT >= 26 && hasPhonePerm) {
+                    try { net.put("mobileDataEnabled", tm.isDataEnabled()); } catch (Throwable ignored) {}
+                }
+
+                String cellTypeStr = "";
+                if (hasPhonePerm) {
                     try {
-                        int nt = Build.VERSION.SDK_INT >= 24 ? tm.getDataNetworkType() : tm.getNetworkType();
-                        net.put("cellType", cellularTypeName(nt));
+                        int dataNt = Build.VERSION.SDK_INT >= 24 ? tm.getDataNetworkType() : tm.getNetworkType();
+                        if (dataNt != TelephonyManager.NETWORK_TYPE_UNKNOWN) {
+                            cellTypeStr = cellularTypeName(dataNt);
+                        }
+                        if ((cellTypeStr.isEmpty() || "Bilinmiyor".equals(cellTypeStr)) && Build.VERSION.SDK_INT >= 24) {
+                            int voiceNt = tm.getVoiceNetworkType();
+                            if (voiceNt != TelephonyManager.NETWORK_TYPE_UNKNOWN) {
+                                cellTypeStr = cellularTypeName(voiceNt);
+                            }
+                        }
                     } catch (Throwable ignored) {}
                 }
+
+                // Android 9+ (API 28+) SignalStrength: Konum izni olmadan gerçek dBm ve 4G/5G sınıfı verir!
+                if (Build.VERSION.SDK_INT >= 28) {
+                    try {
+                        SignalStrength ss = tm.getSignalStrength();
+                        if (ss != null) {
+                            net.put("cellLevel", ss.getLevel()); // 0..4
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                List<CellSignalStrength> cssList = ss.getCellSignalStrengths();
+                                if (cssList != null && !cssList.isEmpty()) {
+                                    CellSignalStrength best = cssList.get(0);
+                                    int dbm = best.getDbm();
+                                    int asu = best.getAsuLevel();
+                                    if (dbm > -150 && dbm < -20) net.put("cellDbm", dbm);
+                                    if (asu >= 0 && asu < 99) net.put("cellAsu", asu);
+                                    net.put("cellLevel", best.getLevel());
+                                    if (cellTypeStr.isEmpty() || "Bilinmiyor".equals(cellTypeStr)) {
+                                        String clsName = best.getClass().getSimpleName();
+                                        if (clsName.contains("Nr")) cellTypeStr = "5G NR";
+                                        else if (clsName.contains("Lte")) cellTypeStr = "4G LTE";
+                                        else if (clsName.contains("Wcdma") || clsName.contains("Tdscdma")) cellTypeStr = "3G";
+                                        else if (clsName.contains("Gsm") || clsName.contains("Cdma")) cellTypeStr = "2G";
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+
+                if (!cellTypeStr.isEmpty() && !"Bilinmiyor".equals(cellTypeStr)) {
+                    net.put("cellType", cellTypeStr);
+                }
             }
+
+            // Canlı Ağ Trafiği ve Açılıştan Beri Veri Kullanımı (TrafficStats - ek izin gerektirmez)
+            try {
+                long nowT = SystemClock.elapsedRealtime();
+                long totalRx = TrafficStats.getTotalRxBytes();
+                long totalTx = TrafficStats.getTotalTxBytes();
+                long mobRx = TrafficStats.getMobileRxBytes();
+                long mobTx = TrafficStats.getMobileTxBytes();
+                if (totalRx >= 0 && totalTx >= 0) {
+                    if (prevTrafficTs > 0 && nowT > prevTrafficTs && prevTotalRx >= 0 && prevTotalTx >= 0) {
+                        double dtSec = (nowT - prevTrafficTs) / 1000.0;
+                        if (dtSec >= 0.4) {
+                            long dRx = Math.max(0L, totalRx - prevTotalRx);
+                            long dTx = Math.max(0L, totalTx - prevTotalTx);
+                            net.put("rxSpeedBps", Math.round(dRx / dtSec));
+                            net.put("txSpeedBps", Math.round(dTx / dtSec));
+                        }
+                    }
+                    prevTrafficTs = nowT;
+                    prevTotalRx = totalRx;
+                    prevTotalTx = totalTx;
+
+                    long safeMobRx = Math.max(0L, mobRx);
+                    long safeMobTx = Math.max(0L, mobTx);
+                    net.put("mobileBytes", safeMobRx + safeMobTx);
+                    net.put("wifiBytes", Math.max(0L, (totalRx + totalTx) - (safeMobRx + safeMobTx)));
+                }
+            } catch (Throwable ignored) {}
+
             o.put("network", net);
 
             // 7. Tüm Donanım Sensörleri (güç tüketimine göre sıralı)

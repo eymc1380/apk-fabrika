@@ -479,7 +479,16 @@
     const gb = bytes / (1024 * 1024 * 1024);
     if (gb >= 1) return gb.toFixed(gb >= 10 ? 1 : 2) + ' GB';
     const mb = bytes / (1024 * 1024);
-    return Math.round(mb) + ' MB';
+    if (mb >= 1) return Math.round(mb) + ' MB';
+    const kb = bytes / 1024;
+    return Math.round(kb) + ' KB';
+  }
+
+  function formatSpeed(bps) {
+    if (!isFiniteNum(bps) || bps < 0) return '—';
+    if (bps >= 1024 * 1024) return (bps / (1024 * 1024)).toFixed(1) + ' MB/s';
+    if (bps >= 1024) return Math.round(bps / 1024) + ' KB/s';
+    return Math.round(bps) + ' B/s';
   }
 
   function buildDiagnosticReportText(snap, state, device, health) {
@@ -520,14 +529,18 @@
     }
     if (device && device.memory) {
       lines.push('');
-      lines.push('[3] DONANIM & SİSTEM');
+      lines.push('[3] DONANIM & AĞ');
       lines.push('• RAM: ' + formatBytes(device.memory.ramUsed) + ' / ' + formatBytes(device.memory.ramTotal));
       lines.push('• Depolama: ' + formatBytes(device.memory.diskUsed) + ' / ' + formatBytes(device.memory.diskTotal));
       if (device.display) {
         lines.push('• Ekran: ' + (device.display.realWidth || device.display.width) + 'x' + (device.display.realHeight || device.display.height) + ' @' + (device.display.refreshHz || 60) + 'Hz');
       }
       if (device.network) {
-        lines.push('• Ağ: ' + device.network.transport + (device.network.wifiLinkMbps ? (' (' + device.network.wifiLinkMbps + ' Mbps, ' + device.network.wifiRssi + ' dBm)') : ''));
+        const n = device.network;
+        lines.push('• Aktif Ağ: ' + n.transport + (n.wifiRssi !== undefined ? (' | Wi-Fi: ' + n.wifiRssi + ' dBm, ' + (n.wifiLinkMbps || '—') + ' Mbps') : ''));
+        if (n.carrier || n.cellType || n.cellDbm !== undefined) {
+          lines.push('• Hücresel: ' + [n.carrier, n.cellType, n.cellDbm !== undefined ? (n.cellDbm + ' dBm') : ''].filter(Boolean).join(' • '));
+        }
       }
     }
     const sessions = state && Array.isArray(state.chargeSessions) ? state.chargeSessions : [];
@@ -587,6 +600,7 @@
     scoreChargerBenchmark: scoreChargerBenchmark,
     formatDuration: formatDuration,
     formatBytes: formatBytes,
+    formatSpeed: formatSpeed,
     buildDiagnosticReportText: buildDiagnosticReportText,
     buildSessionsCsv: buildSessionsCsv
   };

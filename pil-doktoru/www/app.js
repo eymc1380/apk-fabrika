@@ -229,11 +229,45 @@
     }
   }
 
+  let appVisible = true;
+  let serviceRunning = false;
+  let uiPollTimer = null;
+
+  function manageUiPolling() {
+    if (uiPollTimer) {
+      clearInterval(uiPollTimer);
+      uiPollTimer = null;
+    }
+    if (!appVisible || document.hidden) return;
+    // Native servis aktifse pil telemetrisini push eder; JS sadece Donanım sekmesinde veya servis kapalıysa hafif aralıkla yeniler
+    uiPollTimer = setInterval(function () {
+      if (!appVisible || document.hidden) return;
+      if (!isNative || !serviceRunning) {
+        fetchLiveTelemetry();
+      }
+      if (currentTab === 'hardware' && (currentHwPane === 'sys' || currentHwPane === 'thermal')) {
+        fetchDeviceDiagnostics();
+      }
+    }, 3000);
+  }
+
   // Native push callback'leri
   window.onNativeTelemetryTick = function (rawJson) {
+    if (!appVisible) return;
     try {
       applyTelemetryPayload(JSON.parse(rawJson));
     } catch (e) {}
+  };
+
+  window.onNativeAppVisibility = function (flag) {
+    appVisible = (flag === true || flag === 'true');
+    if (appVisible) {
+      fetchLiveTelemetry();
+      if (currentTab === 'hardware') fetchDeviceDiagnostics();
+      manageUiPolling();
+    } else {
+      manageUiPolling();
+    }
   };
 
   window.onNativePermissionsUpdated = function (rawJson) {
@@ -258,7 +292,13 @@
     if (!payload || !payload.snapshot) return;
     latestSnap = payload.snapshot;
     latestActiveSession = payload.activeSession || null;
-    if (Array.isArray(payload.history)) latestHistory = payload.history;
+    serviceRunning = !!payload.serviceRunning;
+    if (Array.isArray(payload.history)) {
+      latestHistory = payload.history;
+    } else if (payload.point) {
+      latestHistory.push(payload.point);
+      if (latestHistory.length > 150) latestHistory.shift();
+    }
     if (payload.state) latestState = payload.state;
     overlayActive = !!payload.overlayActive;
 
@@ -268,10 +308,10 @@
     }
 
     renderTopBar();
-    renderLiveTab();
-    if (currentTab === 'health') renderHealthTab();
-    if (currentTab === 'usage') renderUsageSummary();
-    if (currentTab === 'protect') renderAlarmLogs();
+    if (currentTab === 'live') renderLiveTab();
+    else if (currentTab === 'health') renderHealthTab();
+    else if (currentTab === 'usage') renderUsageSummary();
+    else if (currentTab === 'protect') renderAlarmLogs();
   }
 
   function renderTopBar() {
@@ -752,8 +792,18 @@
     }
     if (latestDevice && latestDevice.network) {
       const n = latestDevice.network;
-      const netLbl = n.transport === 'Wi-Fi' ? ('📶 Wi-Fi (' + (n.wifiRssi || '--') + ' dBm)') : ('📡 ' + (n.cellType || n.transport));
-      chips.push({ t: netLbl, c: n.transport === 'Mobil Veri' ? 'warn' : 'good' });
+      if (n.transport === 'Wi-Fi') {
+        const wInfo = n.wifiRssi !== undefined ? (n.wifiRssi + ' dBm' + (n.wifiBand ? (' • ' + n.wifiBand) : '')) : 'Bağlı';
+        chips.push({ t: '📶 Wi-Fi: ' + wInfo, c: (n.wifiRssi !== undefined && n.wifiRssi < -75) ? 'warn' : 'good' });
+      } else if (n.transport === 'Mobil Veri') {
+        const cInfo = [n.cellType || 'Mobil', n.cellDbm !== undefined ? (n.cellDbm + ' dBm') : ''].filter(Boolean).join(' • ');
+        chips.push({ t: '📡 ' + cInfo, c: (n.cellDbm !== undefined && n.cellDbm < -105) ? 'warn' : 'good' });
+      } else {
+        chips.push({ t: '📡 ' + (n.transport || 'Ağ Yok'), c: '' });
+      }
+      if (n.cellDbm !== undefined && n.transport === 'Wi-Fi') {
+        chips.push({ t: '📶 Hat: ' + (n.cellType || 'Hücresel') + ' (' + n.cellDbm + ' dBm)', c: n.cellDbm < -108 ? 'warn' : '' });
+      }
     }
     if (latestSnap) {
       chips.push({ t: latestSnap.powerSave ? '🔋 Güç Tasarrufu: Açık' : '⚡ Güç Tasarrufu: Kapalı', c: latestSnap.powerSave ? 'good' : '' });
@@ -833,15 +883,50 @@
       $('diskBarFill').style.width = dPct + '%';
     }
 
-    // Ağ Tablosu
+    // Ağ, Wi-Fi, Hücresel ve Canlı Trafik Tablosu
     const net = d.network || {};
+    const wifiStatusTxt = net.wifiConnected
+      ? ('Bağlı' + (net.wifiSsid ? (' (' + net.wifiSsid + ')') : ''))
+      : (net.wifiEnabled ? 'Açık (Bağlı değil)' : 'Kapalı');
+    const wifiSignalTxt = net.wifiRssi !== undefined
+      ? (net.wifiRssi + ' dBm' + (net.wifiQualityPct !== undefined ? (' (%' + net.wifiQualityPct + ')') : ''))
+      : '—';
+    const wifiLinkParts = [];
+    if (net.wifiLinkMbps) wifiLinkParts.push(net.wifiLinkMbps + ' Mbps');
+    else if (net.wifiRxMbps || net.wifiTxMbps) wifiLinkParts.push('↓' + (net.wifiRxMbps || '—') + ' / ↑' + (net.wifiTxMbps || '—') + ' Mbps');
+    if (net.wifiBand) wifiLinkParts.push(net.wifiBand + (net.wifiFreqMhz ? (' (' + net.wifiFreqMhz + ' MHz)') : ''));
+    else if (net.wifiFreqMhz) wifiLinkParts.push((net.wifiFreqMhz / 1000).toFixed(2) + ' GHz');
+
+    const cellMainParts = [];
+    if (net.carrier) cellMainParts.push(net.carrier);
+    if (net.cellType) cellMainParts.push(net.cellType);
+    if (net.mobileDataEnabled === true) cellMainParts.push('Veri Açık');
+    else if (net.mobileDataEnabled === false) cellMainParts.push('Veri Kapalı');
+    if (net.roaming) cellMainParts.push('Dolaşım');
+
+    const cellSigParts = [];
+    if (net.cellDbm !== undefined) cellSigParts.push(net.cellDbm + ' dBm');
+    if (net.cellLevel !== undefined && net.cellLevel >= 0) cellSigParts.push(net.cellLevel + '/4 Çubuk');
+    if (net.cellAsu !== undefined) cellSigParts.push('ASU ' + net.cellAsu);
+
+    const speedTxt = (net.rxSpeedBps !== undefined || net.txSpeedBps !== undefined)
+      ? ('↓ ' + A.formatSpeed(net.rxSpeedBps || 0) + ' • ↑ ' + A.formatSpeed(net.txSpeedBps || 0))
+      : 'Ölçülüyor...';
+    const dataTotalTxt = (net.wifiBytes !== undefined || net.mobileBytes !== undefined)
+      ? ('Wi-Fi: ' + A.formatBytes(net.wifiBytes || 0) + ' • Mobil: ' + A.formatBytes(net.mobileBytes || 0))
+      : '—';
+
     const netRows = [
-      ['Aktif Bağlantı', net.transport + (net.vpn ? ' + VPN' : '')],
-      ['Wi-Fi Sinyal (RSSI)', net.wifiRssi !== undefined ? (net.wifiRssi + ' dBm') : '—'],
-      ['Wi-Fi Link / Frekans', net.wifiLinkMbps ? (net.wifiLinkMbps + ' Mbps • ' + (net.wifiFreqMhz ? (net.wifiFreqMhz / 1000).toFixed(2) + ' GHz' : '')) : '—'],
+      ['Aktif Bağlantı', (net.transport || 'Bilinmiyor') + (net.vpn ? ' + VPN' : '') + (net.metered ? ' (Kotalı)' : '')],
+      ['Anlık Ağ Hızı', speedTxt],
+      ['Wi-Fi Durumu', wifiStatusTxt],
+      ['Wi-Fi Sinyal (RSSI)', wifiSignalTxt],
+      ['Wi-Fi Hız / Bant', wifiLinkParts.join(' • ') || '—'],
       ['Wi-Fi Standardı', net.wifiStandard || '—'],
-      ['Operatör / Hücresel', [net.carrier, net.cellType].filter(Boolean).join(' • ') || '—'],
-      ['Yerel IPv4', net.localIp || '—']
+      ['Operatör / Mobil Ağ', cellMainParts.join(' • ') || '—'],
+      ['Hücresel Sinyal', cellSigParts.join(' • ') || '—'],
+      ['Veri Trafiği (Açılıştan)', dataTotalTxt],
+      ['Yerel IPv4', (net.localIp || '—') + (net.iface ? (' (' + net.iface + ')') : '')]
     ];
     $('netInfoTable').innerHTML = netRows.map(renderKvRow).join('');
 
@@ -936,10 +1021,11 @@
       { key: 'batteryIgnored', name: 'Kısıtsız Arka Plan (Pil Optimizasyonu)', desc: '7/24 şarj oturumu, sağlık ve alarm takibi kesilmez', ok: p.batteryIgnored, action: function () { if (isNative) window.PilNative.openBatteryOptSettings(); } },
       { key: 'usageStats', name: 'Kullanım Erişimi (Uygulama Analizi)', desc: 'Hangi uygulamanın pil tükettiğini ölçmek için', ok: p.usageStats, action: function () { if (isNative) window.PilNative.openUsageAccessSettings(); } },
       { key: 'overlay', name: 'Üstte Göster (Yüzen Mini HUD)', desc: 'Diğer uygulamalar üzerinde canlı W/mA/°C göstergesi', ok: p.overlay, action: function () { if (isNative) window.PilNative.openOverlaySettings(); } },
-      { key: 'phoneState', name: 'Hücresel Ağ & Sinyal Teşhisi', desc: '5G/LTE ağ tipi ve operatör bilgisi okumak için', ok: p.phoneState, action: function () { if (isNative) window.PilNative.requestCorePermissions(); } }
+      { key: 'phoneState', name: 'Hücresel Ağ & 5G/LTE Teşhisi', desc: 'Mobil veri durumu, 5G/LTE ağ tipi ve operatör bilgisi için', ok: p.phoneState, action: function () { if (isNative) window.PilNative.requestCorePermissions(); } },
+      { key: 'location', name: 'Konum (Opsiyonel — Wi-Fi Adı / SSID)', desc: 'Sadece bağlı Wi-Fi ağ adını göstermek için (sinyal/hız izinsiz çalışır)', ok: p.location, optional: true, action: function () { if (isNative) window.PilNative.requestCorePermissions(); } }
     ];
 
-    const missing = items.filter(function (i) { return !i.ok; });
+    const missing = items.filter(function (i) { return !i.ok && !i.optional; });
     const banner = $('permAlertBanner');
     if (missing.length > 0) {
       banner.classList.remove('hidden');
@@ -1006,7 +1092,8 @@
     $('setPolarityMode').value = s.polarityMode || 'auto';
     $('setDualCell').checked = !!s.dualCell;
     $('setCustomDesign').value = s.customDesignMah > 0 ? s.customDesignMah : '';
-    $('setSampleInterval').value = String(s.sampleIntervalMs || 1500);
+    if ($('setPowerMode')) $('setPowerMode').value = s.powerMode || 'eco';
+    $('setSampleInterval').value = String(s.sampleIntervalMs || 2000);
 
     if (latestSnap && latestSnap.detectedDesignMah) {
       $('calibAutoHint').textContent = 'Otomatik algılanan: ' + latestSnap.detectedDesignMah + ' mAh' +
@@ -1208,6 +1295,16 @@
       fetchLiveTelemetry();
       showToast('Akım yönü kalibrasyonu güncellendi');
     });
+    if ($('setPowerMode')) {
+      $('setPowerMode').addEventListener('change', function () {
+        const mode = this.value;
+        const intervalMap = { eco: 2000, balanced: 1500, lab: 1000 };
+        const recInterval = intervalMap[mode] || 2000;
+        $('setSampleInterval').value = String(recInterval);
+        persistSettingsPatch({ powerMode: mode, sampleIntervalMs: recInterval });
+        showToast(mode === 'eco' ? 'Ultra Tasarruf (Eco) modu aktif!' : (mode === 'balanced' ? 'Dengeli mod aktif' : 'Laboratuvar modu aktif'));
+      });
+    }
     $('setSampleInterval').addEventListener('change', function () {
       persistSettingsPatch({ sampleIntervalMs: parseInt(this.value, 10) });
       showToast('Örnekleme hızı kaydedildi');
@@ -1297,14 +1394,16 @@
     fetchLiveTelemetry();
     fetchDeviceDiagnostics();
     syncSettingsControls();
+    manageUiPolling();
 
-    // Periyodik yedek yenileme (servis kapalıysa veya demo modundaysa da ekran canlı kalsın)
-    setInterval(function () {
-      fetchLiveTelemetry();
-      if (currentTab === 'hardware' && (currentHwPane === 'sys' || currentHwPane === 'thermal')) {
-        fetchDeviceDiagnostics();
+    document.addEventListener('visibilitychange', function () {
+      appVisible = !document.hidden;
+      if (appVisible) {
+        fetchLiveTelemetry();
+        if (currentTab === 'hardware') fetchDeviceDiagnostics();
       }
-    }, 1500);
+      manageUiPolling();
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);
