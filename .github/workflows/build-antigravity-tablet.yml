@@ -82,7 +82,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Antigravity Tablet v${APP_VER}: Android 8/9+ (ARM64 & ARM32) tabletler için gömülü Mozilla GeckoView (Firefox 153) motorlu bağımsız Google Antigravity Remote uygulaması. Tam ekran gizlenebilir üst çubuk, Google OAuth açılır pencere desteği, dosya yükleme/indirme, proje kısayolu, masaüstü/mobil görünüm geçişi ve tarayıcısız tek-tık uygulama içi güncelleyici içerir."
+          NOTES="Antigravity Tablet v${APP_VER}: Tarayıcı çubuğu olmayan tam ekran yerel tablet çalışma alanı + açılış (splash) ekranı, sol kenar Projelerim/Drive/GitHub çekmecesi, sürüklenebilir yüzen AG kontrol kapsülü, Türkçe sesli dikte ve özelleştirilebilir hızlı komut şablonları (doğrudan sohbet aktarım köprüsüyle), çevrimdışı taslak/not defteri, 10 inç yatay bölünmüş yan panel (canlı Drive APK / GitHub Actions), Ekranı Açık Tut uzun görev modu ve tarayıcısız tek-tık güncelleyici."
           if gh release view antigravity-tablet-latest >/dev/null 2>&1; then
             for OLD_ASSET in $(gh release view antigravity-tablet-latest --json assets --jq '.assets[].name'); do
               gh release delete-asset antigravity-tablet-latest "$OLD_ASSET" --yes || true

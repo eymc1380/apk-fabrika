@@ -1,5 +1,6 @@
 package com.erhan.antigravitytablet;
 
+import android.annotation.SuppressLint;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ClipData;
@@ -7,6 +8,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -14,14 +16,18 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.URLUtil;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -32,6 +38,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.GravityCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -48,46 +56,100 @@ import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.StorageController;
+import org.mozilla.geckoview.WebExtension;
 import org.mozilla.geckoview.WebResponse;
 
 /**
- * Antigravity Tablet — Bağımsız GeckoView (Firefox motorlu) Android 8/9+ Tablet Uygulaması.
+ * Antigravity Tablet v1.1.0 — Tam Ekran Yerel Tablet Çalışma Alanı (GeckoView 153).
  *
- * - Sistem WebView / Chrome / Edge'den tamamen bağımsız modern Gecko motoru kullanır.
- * - OAuth açılır pencereleri (Google Oturum Açma) ve yeni sekmeler için oturum yığını destekler.
- * - Dosya yükleme/indirme, HTML seçim menüleri, tam ekran çubuk gizleme ve tek-tık güncelleme içerir.
+ * - Tarayıcı çubuğu olmayan kenardan kenara uygulama arayüzü + yerel açılış (splash) ekranı
+ * - Sol kenardan kaydırılan Projelerim / Drive APK / GitHub çekmecesi
+ * - Sürüklenebilir kompakt yüzen AG kontrol kapsülü
+ * - Türkçe sesli dikte (tr-TR) + özelleştirilebilir hızlı komut şablonları + doğrudan sohbet köprüsü
+ * - Çevrimdışı taslak/not defteri + 10" yatay bölünmüş yan panel (Taslaklar veya canlı Drive/GitHub)
+ * - Uzun derleme görevleri için Ekranı Açık Tut anahtarı + tarayıcısız tek-tık güncelleyici
  */
 public class MainActivity extends AppCompatActivity {
 
     private AppPrefs prefs;
     private GeckoRuntime runtime;
-    private GeckoView geckoView;
 
-    private View topToolbar;
+    private DrawerLayout drawerLayout;
     private ProgressBar loadProgress;
+    private LinearLayout workspaceSplitRow;
+    private GeckoView geckoView;
+    private View companionDivider;
+    private LinearLayout companionPanel;
+    private View companionDraftPane;
+    private View companionWebPane;
+    private GeckoView companionGeckoView;
+
+    private TextView tabCompanionDraft;
+    private TextView tabCompanionWeb;
+    private TextView btnCloseCompanion;
+    private LinearLayout templatesContainer;
+    private EditText draftEditText;
+    private TextView btnDraftVoice;
+    private TextView btnDraftSend;
+    private TextView btnDraftClear;
+    private TextView btnAddTemplate;
+    private TextView btnCompDrive;
+    private TextView btnCompActions;
+    private TextView btnCompRepo;
+    private TextView btnCompReload;
+
+    private View floatingDock;
+    private View dockDragHandle;
+    private TextView dockBtnDrawer;
+    private TextView dockBtnVoice;
+    private TextView dockBtnSplit;
+    private TextView btnClosePopup;
+
+    private View splashOverlay;
+    private TextView splashVersion;
+    private TextView splashStatus;
+    private boolean splashDismissed = false;
+
+    // Çekmece elemanları
+    private TextView drawerCurrentLabel;
+    private TextView versionBadge;
     private TextView btnBack;
     private TextView btnForward;
     private TextView btnReload;
-    private TextView btnHome;
-    private TextView urlPill;
-    private TextView btnClosePopup;
-    private TextView versionBadge;
-    private TextView btnHideBar;
-    private TextView btnMenu;
-    private TextView btnShowBar;
+    private TextView btnEditUrl;
+    private TextView btnPinCurrent;
+    private LinearLayout bookmarksContainer;
+    private TextView btnToggleKeepScreen;
+    private TextView btnToggleSplit;
+    private TextView btnDrawerVoice;
+    private TextView btnToggleDesktop;
+    private TextView btnFontScale;
+    private TextView btnStartupMode;
+    private TextView btnCheckUpdate;
+    private TextView btnOpenFirefox;
+    private TextView btnClearCache;
 
+    // Oturum yığını (ana oturum + Google OAuth / yeni sekme açılır pencereleri)
     private final Deque<GeckoSession> sessionStack = new ArrayDeque<>();
     private GeckoSession activeSession;
+    private GeckoSession companionSession;
+    private String companionCurrentUrl = AppPrefs.DRIVE_APK_FOLDER_URL;
+
+    // Yerleşik sohbet aktarım köprüsü (GeckoView WebExtension)
+    private volatile WebExtension.Port bridgePort;
+
     private boolean canGoBack = false;
     private boolean canGoForward = false;
     private boolean isLoading = false;
+    private boolean companionOpen = false;
+    private boolean companionWebTabActive = false;
+    private boolean voiceTargetIsDraft = false;
     private String currentUrl = UrlRules.DEFAULT_HOME_URL;
     private String currentTitle = "Antigravity";
 
     private boolean pendingInstallAfterPermission = false;
     private JSONObject cachedUpdateInfo = null;
 
-    // Bekleyen dosya seçimi ve Android runtime izin geri çağrıları
     private GeckoSession.PromptDelegate.FilePrompt pendingFilePrompt = null;
     private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult = null;
     private GeckoSession.PermissionDelegate.Callback pendingAndroidPermCallback = null;
@@ -97,6 +159,7 @@ public class MainActivity extends AppCompatActivity {
 
     private ActivityResultLauncher<Intent> filePickerLauncher;
     private ActivityResultLauncher<String[]> androidPermLauncher;
+    private ActivityResultLauncher<Intent> voiceLauncher;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -106,10 +169,19 @@ public class MainActivity extends AppCompatActivity {
         prefs = new AppPrefs(this);
         initActivityLaunchers();
         bindViews();
-        applyToolbarVisibility(prefs.isToolbarHidden());
+        setupDraggableDock();
+        applyKeepScreenOn(prefs.isKeepScreenOn());
 
         String installedVer = AppUpdater.getInstalledVersionName(this);
         versionBadge.setText("v" + installedVer);
+        splashVersion.setText("v" + installedVer);
+
+        // Taslak ve dinamik listeleri yükle
+        draftEditText.setText(prefs.getDraftText());
+        renderBookmarks();
+        renderTemplates();
+        refreshDrawerToggles();
+        updateSplitGeometry();
 
         runtime = GeckoEngineHolder.getRuntime(this, prefs.getFontScalePercent());
 
@@ -118,14 +190,24 @@ public class MainActivity extends AppCompatActivity {
             startUrl = prefs.resolveInitialUrl();
         }
         currentUrl = startUrl;
-        updateUrlPill();
+        updateCurrentLabel();
 
-        GeckoSession rootSession = createConfiguredSession();
+        GeckoSession rootSession = createConfiguredSession(true);
         pushAndActivateSession(rootSession);
+        attachBridgeToSession(rootSession);
         rootSession.loadUri(startUrl);
+
+        // Splash ekranı en fazla 4.5 sn sonra her koşulda yumuşakça kapansın
+        mainHandler.postDelayed(this::dismissSplash, 4500L);
 
         setupBackNavigation();
         runSilentStartupUpdateCheck();
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateSplitGeometry();
     }
 
     @Override
@@ -141,10 +223,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (activeSession != null) {
-            activeSession.setActive(true);
+        if (activeSession != null) activeSession.setActive(true);
+        if (companionSession != null && companionOpen && companionWebTabActive) {
+            companionSession.setActive(true);
         }
-        // Kullanıcı Bilinmeyen Uygulamaları Yükle iznini açıp döndüyse indirilmiş APK'yı hemen kur
         if (pendingInstallAfterPermission && AppUpdater.canInstallPackages(this)) {
             pendingInstallAfterPermission = false;
             JSONObject res = AppUpdater.installCachedApk(this);
@@ -157,21 +239,20 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (activeSession != null) {
-            activeSession.setActive(false);
-        }
+        if (activeSession != null) activeSession.setActive(false);
+        if (companionSession != null) companionSession.setActive(false);
     }
 
     @Override
     protected void onDestroy() {
-        try {
-            geckoView.releaseSession();
-        } catch (Throwable ignored) {}
+        closeCompanionSession();
+        try { geckoView.releaseSession(); } catch (Throwable ignored) {}
         while (!sessionStack.isEmpty()) {
             GeckoSession s = sessionStack.pop();
             try { s.close(); } catch (Throwable ignored) {}
         }
         activeSession = null;
+        bridgePort = null;
         bgExecutor.shutdownNow();
         super.onDestroy();
     }
@@ -226,64 +307,93 @@ public class MainActivity extends AppCompatActivity {
                         break;
                     }
                 }
-                if (allGranted) {
-                    cb.grant();
+                if (allGranted) cb.grant();
+                else cb.reject();
+            }
+        );
+
+        voiceLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() != RESULT_OK || result.getData() == null) return;
+                ArrayList<String> matches = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (matches == null || matches.isEmpty()) return;
+                String spoken = matches.get(0);
+                if (spoken == null || spoken.trim().isEmpty()) return;
+
+                if (voiceTargetIsDraft) {
+                    appendTextToDraft(spoken.trim());
+                    toast("Sesli metin taslağa eklendi.");
                 } else {
-                    cb.reject();
+                    insertTextIntoAntigravity(spoken.trim());
                 }
             }
         );
     }
 
     private void bindViews() {
-        topToolbar = findViewById(R.id.topToolbar);
+        drawerLayout = findViewById(R.id.drawerLayout);
         loadProgress = findViewById(R.id.loadProgress);
+        workspaceSplitRow = findViewById(R.id.workspaceSplitRow);
+        geckoView = findViewById(R.id.geckoView);
+        companionDivider = findViewById(R.id.companionDivider);
+        companionPanel = findViewById(R.id.companionPanel);
+        companionDraftPane = findViewById(R.id.companionDraftPane);
+        companionWebPane = findViewById(R.id.companionWebPane);
+        companionGeckoView = findViewById(R.id.companionGeckoView);
+
+        tabCompanionDraft = findViewById(R.id.tabCompanionDraft);
+        tabCompanionWeb = findViewById(R.id.tabCompanionWeb);
+        btnCloseCompanion = findViewById(R.id.btnCloseCompanion);
+        templatesContainer = findViewById(R.id.templatesContainer);
+        draftEditText = findViewById(R.id.draftEditText);
+        btnDraftVoice = findViewById(R.id.btnDraftVoice);
+        btnDraftSend = findViewById(R.id.btnDraftSend);
+        btnDraftClear = findViewById(R.id.btnDraftClear);
+        btnAddTemplate = findViewById(R.id.btnAddTemplate);
+        btnCompDrive = findViewById(R.id.btnCompDrive);
+        btnCompActions = findViewById(R.id.btnCompActions);
+        btnCompRepo = findViewById(R.id.btnCompRepo);
+        btnCompReload = findViewById(R.id.btnCompReload);
+
+        floatingDock = findViewById(R.id.floatingDock);
+        dockDragHandle = findViewById(R.id.dockDragHandle);
+        dockBtnDrawer = findViewById(R.id.dockBtnDrawer);
+        dockBtnVoice = findViewById(R.id.dockBtnVoice);
+        dockBtnSplit = findViewById(R.id.dockBtnSplit);
+        btnClosePopup = findViewById(R.id.btnClosePopup);
+
+        splashOverlay = findViewById(R.id.splashOverlay);
+        splashVersion = findViewById(R.id.splashVersion);
+        splashStatus = findViewById(R.id.splashStatus);
+
+        drawerCurrentLabel = findViewById(R.id.drawerCurrentLabel);
+        versionBadge = findViewById(R.id.versionBadge);
         btnBack = findViewById(R.id.btnBack);
         btnForward = findViewById(R.id.btnForward);
         btnReload = findViewById(R.id.btnReload);
-        btnHome = findViewById(R.id.btnHome);
-        urlPill = findViewById(R.id.urlPill);
-        btnClosePopup = findViewById(R.id.btnClosePopup);
-        versionBadge = findViewById(R.id.versionBadge);
-        btnHideBar = findViewById(R.id.btnHideBar);
-        btnMenu = findViewById(R.id.btnMenu);
-        btnShowBar = findViewById(R.id.btnShowBar);
-        geckoView = findViewById(R.id.geckoView);
+        btnEditUrl = findViewById(R.id.btnEditUrl);
+        btnPinCurrent = findViewById(R.id.btnPinCurrent);
+        bookmarksContainer = findViewById(R.id.bookmarksContainer);
+        btnToggleKeepScreen = findViewById(R.id.btnToggleKeepScreen);
+        btnToggleSplit = findViewById(R.id.btnToggleSplit);
+        btnDrawerVoice = findViewById(R.id.btnDrawerVoice);
+        btnToggleDesktop = findViewById(R.id.btnToggleDesktop);
+        btnFontScale = findViewById(R.id.btnFontScale);
+        btnStartupMode = findViewById(R.id.btnStartupMode);
+        btnCheckUpdate = findViewById(R.id.btnCheckUpdate);
+        btnOpenFirefox = findViewById(R.id.btnOpenFirefox);
+        btnClearCache = findViewById(R.id.btnClearCache);
 
-        btnBack.setOnClickListener(v -> {
-            if (canGoBack && activeSession != null) {
-                activeSession.goBack();
-            } else if (sessionStack.size() > 1) {
-                closeTopPopupSession();
-            }
-        });
-
-        btnForward.setOnClickListener(v -> {
-            if (canGoForward && activeSession != null) {
-                activeSession.goForward();
-            }
-        });
-
-        btnReload.setOnClickListener(v -> {
-            if (activeSession == null) return;
-            if (isLoading) {
-                activeSession.stop();
-            } else {
-                activeSession.reload();
-            }
-        });
-
-        btnHome.setOnClickListener(v -> {
-            closeAllPopups();
-            if (activeSession != null) {
-                activeSession.loadUri(UrlRules.DEFAULT_HOME_URL);
-            }
-        });
-
-        urlPill.setOnClickListener(v -> showUrlDialog());
+        // Yüzen AG kontrol kapsülü
+        dockBtnDrawer.setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
+        dockBtnVoice.setOnClickListener(v -> startTurkishVoiceDictation(false));
+        dockBtnSplit.setOnClickListener(v -> toggleCompanionPanel());
         btnClosePopup.setOnClickListener(v -> closeTopPopupSession());
 
+        // Çekmece üst araçları
         versionBadge.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
             if (cachedUpdateInfo != null && cachedUpdateInfo.optBoolean("hasUpdate", false)) {
                 showUpdateAvailableDialog(cachedUpdateInfo);
             } else {
@@ -291,30 +401,542 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        btnHideBar.setOnClickListener(v -> {
-            prefs.setToolbarHidden(true);
-            applyToolbarVisibility(true);
-            toast("Tam ekran modu açıldı. Sağ üstten çubuğu geri getirebilirsiniz.");
+        btnBack.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            if (canGoBack && activeSession != null) activeSession.goBack();
+            else if (sessionStack.size() > 1) closeTopPopupSession();
         });
 
-        btnShowBar.setOnClickListener(v -> {
-            prefs.setToolbarHidden(false);
-            applyToolbarVisibility(false);
+        btnForward.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            if (canGoForward && activeSession != null) activeSession.goForward();
         });
 
-        btnMenu.setOnClickListener(this::showOverflowMenu);
+        btnReload.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            if (activeSession == null) return;
+            if (isLoading) activeSession.stop();
+            else activeSession.reload();
+        });
+
+        btnEditUrl.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            showUrlDialog();
+        });
+
+        btnPinCurrent.setOnClickListener(v -> showPinCurrentDialog());
+
+        btnToggleKeepScreen.setOnClickListener(v -> {
+            boolean next = !prefs.isKeepScreenOn();
+            prefs.setKeepScreenOn(next);
+            applyKeepScreenOn(next);
+            refreshDrawerToggles();
+            toast(next ? "Uzun görev modu: Ekran açık tutulacak." : "Ekran normal uyku moduna döndü.");
+        });
+
+        btnToggleSplit.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            toggleCompanionPanel();
+        });
+
+        btnDrawerVoice.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            startTurkishVoiceDictation(false);
+        });
+
+        btnToggleDesktop.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            toggleDesktopMode();
+        });
+
+        btnFontScale.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            showFontScaleDialog();
+        });
+
+        btnStartupMode.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            showStartupModeDialog();
+        });
+
+        btnCheckUpdate.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            checkUpdateInteractive();
+        });
+
+        btnOpenFirefox.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            openCurrentUrlInFirefox();
+        });
+
+        btnClearCache.setOnClickListener(v -> {
+            drawerLayout.closeDrawer(GravityCompat.START);
+            clearInternalCacheOnly();
+        });
+
+        // Çift Panel (Taslak/Komutlar + Canlı Drive/GitHub)
+        tabCompanionDraft.setOnClickListener(v -> selectCompanionTab(false));
+        tabCompanionWeb.setOnClickListener(v -> selectCompanionTab(true));
+        btnCloseCompanion.setOnClickListener(v -> setCompanionPanelOpen(false));
+
+        btnAddTemplate.setOnClickListener(v -> showAddTemplateDialog());
+        btnDraftVoice.setOnClickListener(v -> startTurkishVoiceDictation(true));
+        btnDraftSend.setOnClickListener(v -> {
+            String text = draftEditText.getText() != null ? draftEditText.getText().toString().trim() : "";
+            if (text.isEmpty()) {
+                toast("Önce taslak alanına metin yazın veya şablon seçin.");
+                return;
+            }
+            insertTextIntoAntigravity(text);
+        });
+        btnDraftClear.setOnClickListener(v -> {
+            draftEditText.setText("");
+            prefs.setDraftText("");
+            toast("Taslak temizlendi.");
+        });
+
+        draftEditText.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                prefs.setDraftText(s != null ? s.toString() : "");
+            }
+        });
+
+        btnCompDrive.setOnClickListener(v -> openInCompanionWeb(AppPrefs.DRIVE_APK_FOLDER_URL));
+        btnCompActions.setOnClickListener(v -> openInCompanionWeb(AppPrefs.GITHUB_ACTIONS_URL));
+        btnCompRepo.setOnClickListener(v -> openInCompanionWeb(AppPrefs.GITHUB_REPO_URL));
+        btnCompReload.setOnClickListener(v -> {
+            if (companionSession != null) companionSession.reload();
+        });
     }
 
-    private void applyToolbarVisibility(boolean hidden) {
-        topToolbar.setVisibility(hidden ? View.GONE : View.VISIBLE);
-        btnShowBar.setVisibility(hidden ? View.VISIBLE : View.GONE);
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupDraggableDock() {
+        floatingDock.setTranslationY(prefs.getDockOffsetY());
+        dockDragHandle.setOnTouchListener(new View.OnTouchListener() {
+            private float startRawY;
+            private float startTransY;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startRawY = event.getRawY();
+                        startTransY = floatingDock.getTranslationY();
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dy = event.getRawY() - startRawY;
+                        int maxOffset = Math.max(dp(120), getResources().getDisplayMetrics().heightPixels / 3);
+                        float clamped = Math.max(-maxOffset, Math.min(maxOffset, startTransY + dy));
+                        floatingDock.setTranslationY(clamped);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        prefs.setDockOffsetY(floatingDock.getTranslationY());
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private void dismissSplash() {
+        if (splashDismissed || splashOverlay == null) return;
+        splashDismissed = true;
+        splashOverlay.animate()
+            .alpha(0f)
+            .setDuration(240L)
+            .withEndAction(() -> splashOverlay.setVisibility(View.GONE))
+            .start();
+    }
+
+    private void applyKeepScreenOn(boolean keepOn) {
+        if (keepOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    private void refreshDrawerToggles() {
+        boolean keepOn = prefs.isKeepScreenOn();
+        btnToggleKeepScreen.setText("☀️ Ekranı Açık Tut: " + (keepOn ? "AÇIK" : "Kapalı"));
+        btnToggleKeepScreen.setBackgroundResource(keepOn ? R.drawable.bg_chip_active : R.drawable.bg_chip);
+
+        btnToggleSplit.setText("◫ Çift Panel (Taslak / Yan Sayfa): " + (companionOpen ? "AÇIK" : "Kapalı"));
+        btnToggleSplit.setBackgroundResource(companionOpen ? R.drawable.bg_chip_active : R.drawable.bg_chip);
+        dockBtnSplit.setTextColor(ContextCompat.getColor(this,
+            companionOpen ? R.color.accent_cyan : R.color.text_primary));
+
+        boolean desktop = prefs.isDesktopMode();
+        btnToggleDesktop.setText("🖥 Masaüstü Görünümü: " + (desktop ? "AÇIK" : "Kapalı"));
+        btnToggleDesktop.setBackgroundResource(desktop ? R.drawable.bg_chip_active : R.drawable.bg_chip);
+
+        btnFontScale.setText("🔤 Yazı Boyutu: %" + prefs.getFontScalePercent());
+    }
+
+    private void renderBookmarks() {
+        bookmarksContainer.removeAllViews();
+        List<AppPrefs.BookmarkItem> list = prefs.getBookmarks();
+        for (int i = 0; i < list.size(); i++) {
+            final int index = i;
+            final AppPrefs.BookmarkItem item = list.get(i);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.bg_chip);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            rlp.bottomMargin = dp(6);
+            row.setLayoutParams(rlp);
+            row.setPadding(dp(10), 0, dp(6), 0);
+
+            TextView label = new TextView(this);
+            label.setText(item.icon + " " + item.title);
+            label.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            label.setTextSize(13f);
+            label.setMaxLines(1);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            label.setLayoutParams(llp);
+            label.setGravity(Gravity.CENTER_VERTICAL);
+            label.setOnClickListener(v -> {
+                drawerLayout.closeDrawer(GravityCompat.START);
+                closeAllPopups();
+                if (activeSession != null) activeSession.loadUri(item.url);
+            });
+            if (!item.builtin) {
+                label.setOnLongClickListener(v -> {
+                    new AlertDialog.Builder(this)
+                        .setTitle("Kısayolu Sil")
+                        .setMessage("'" + item.title + "' kısayolu kaldırılsın mı?")
+                        .setPositiveButton("Sil", (d, w) -> {
+                            prefs.removeBookmarkAt(index);
+                            renderBookmarks();
+                            toast("Kısayol silindi.");
+                        })
+                        .setNegativeButton("İptal", null)
+                        .show();
+                    return true;
+                });
+            }
+            row.addView(label);
+
+            // Yan panelde açma kısa düğmesi (◫)
+            TextView splitBtn = new TextView(this);
+            splitBtn.setText("◫");
+            splitBtn.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan));
+            splitBtn.setTextSize(16f);
+            splitBtn.setGravity(Gravity.CENTER);
+            splitBtn.setBackgroundResource(R.drawable.bg_toolbar_btn);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(32), dp(32));
+            splitBtn.setLayoutParams(slp);
+            splitBtn.setOnClickListener(v -> {
+                drawerLayout.closeDrawer(GravityCompat.START);
+                openInCompanionWeb(item.url);
+            });
+            row.addView(splitBtn);
+
+            bookmarksContainer.addView(row);
+        }
+    }
+
+    private void renderTemplates() {
+        templatesContainer.removeAllViews();
+        List<String> templates = prefs.getTemplates();
+        for (int i = 0; i < templates.size(); i++) {
+            final int index = i;
+            final String tpl = templates.get(i);
+
+            TextView chip = new TextView(this);
+            chip.setText("⚡ " + tpl);
+            chip.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+            chip.setTextSize(12.5f);
+            chip.setBackgroundResource(R.drawable.bg_chip);
+            chip.setPadding(dp(12), dp(9), dp(12), dp(9));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            chip.setLayoutParams(lp);
+
+            chip.setOnClickListener(v -> {
+                String curDraft = draftEditText.getText() != null ? draftEditText.getText().toString().trim() : "";
+                if (curDraft.isEmpty()) {
+                    insertTextIntoAntigravity(tpl);
+                } else {
+                    appendTextToDraft(tpl);
+                    toast("Şablon mevcut taslağa eklendi.");
+                }
+            });
+
+            chip.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this)
+                    .setTitle("Hızlı Komutu Sil")
+                    .setMessage("\"" + tpl + "\" şablonu silinsin mi?")
+                    .setPositiveButton("Sil", (d, w) -> {
+                        prefs.removeTemplateAt(index);
+                        renderTemplates();
+                    })
+                    .setNegativeButton("İptal", null)
+                    .show();
+                return true;
+            });
+
+            templatesContainer.addView(chip);
+        }
+    }
+
+    private void showPinCurrentDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(18);
+        box.setPadding(pad, dp(12), pad, dp(4));
+
+        EditText titleInput = new EditText(this);
+        titleInput.setHint("Kısayol adı (örn. Yeni Projem)");
+        titleInput.setText(currentTitle != null ? currentTitle : "Projem");
+        box.addView(titleInput);
+
+        new AlertDialog.Builder(this)
+            .setTitle("Mevcut Sayfayı Sabitle")
+            .setMessage(UrlRules.formatCompactLabel(currentUrl, currentTitle))
+            .setView(box)
+            .setPositiveButton("Kaydet", (d, w) -> {
+                prefs.addBookmark(titleInput.getText().toString(), currentUrl);
+                renderBookmarks();
+                toast("Çekmeceye sabitlendi.");
+            })
+            .setNegativeButton("İptal", null)
+            .show();
+    }
+
+    private void showAddTemplateDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(18);
+        box.setPadding(pad, dp(12), pad, dp(4));
+
+        EditText input = new EditText(this);
+        input.setHint("Örn: Yeni APK oluştur ve Drive'a yükle");
+        box.addView(input);
+
+        new AlertDialog.Builder(this)
+            .setTitle("Yeni Hızlı Komut Ekle")
+            .setView(box)
+            .setPositiveButton("Ekle", (d, w) -> {
+                String txt = input.getText().toString().trim();
+                if (!txt.isEmpty()) {
+                    prefs.addTemplate(txt);
+                    renderTemplates();
+                    toast("Hızlı komut eklendi.");
+                }
+            })
+            .setNegativeButton("İptal", null)
+            .show();
+    }
+
+    private void toggleCompanionPanel() {
+        setCompanionPanelOpen(!companionOpen);
+    }
+
+    private void setCompanionPanelOpen(boolean open) {
+        companionOpen = open;
+        companionPanel.setVisibility(open ? View.VISIBLE : View.GONE);
+        companionDivider.setVisibility(open ? View.VISIBLE : View.GONE);
+        updateSplitGeometry();
+        if (!open) {
+            // RAM tasarrufu: yan panel kapatılınca ikincil web oturumunu serbest bırak
+            closeCompanionSession();
+        } else if (companionWebTabActive) {
+            ensureCompanionSession();
+        }
+        refreshDrawerToggles();
+    }
+
+    private void selectCompanionTab(boolean webTab) {
+        companionWebTabActive = webTab;
+        companionDraftPane.setVisibility(webTab ? View.GONE : View.VISIBLE);
+        companionWebPane.setVisibility(webTab ? View.VISIBLE : View.GONE);
+        tabCompanionDraft.setBackgroundResource(webTab ? R.drawable.bg_chip : R.drawable.bg_chip_active);
+        tabCompanionDraft.setTextColor(ContextCompat.getColor(this,
+            webTab ? R.color.text_secondary : R.color.text_primary));
+        tabCompanionWeb.setBackgroundResource(webTab ? R.drawable.bg_chip_active : R.drawable.bg_chip);
+        tabCompanionWeb.setTextColor(ContextCompat.getColor(this,
+            webTab ? R.color.text_primary : R.color.text_secondary));
+
+        if (webTab && companionOpen) {
+            ensureCompanionSession();
+        } else if (!webTab && companionSession != null) {
+            companionSession.setActive(false);
+        }
+    }
+
+    private void openInCompanionWeb(String url) {
+        companionCurrentUrl = UrlRules.normalizeUserUrl(url);
+        if (!companionOpen) {
+            companionOpen = true;
+            companionPanel.setVisibility(View.VISIBLE);
+            companionDivider.setVisibility(View.VISIBLE);
+            updateSplitGeometry();
+        }
+        selectCompanionTab(true);
+        ensureCompanionSession();
+        if (companionSession != null) {
+            companionSession.loadUri(companionCurrentUrl);
+        }
+        refreshDrawerToggles();
+    }
+
+    private void ensureCompanionSession() {
+        if (companionSession != null) {
+            companionSession.setActive(true);
+            return;
+        }
+        companionSession = createConfiguredSession(false);
+        companionGeckoView.setSession(companionSession);
+        companionSession.setActive(true);
+        companionSession.loadUri(companionCurrentUrl);
+    }
+
+    private void closeCompanionSession() {
+        if (companionSession != null) {
+            try { companionGeckoView.releaseSession(); } catch (Throwable ignored) {}
+            try { companionSession.close(); } catch (Throwable ignored) {}
+            companionSession = null;
+        }
+    }
+
+    /**
+     * 10" yatay tablet ekranında yan yana %62 / %38, dikey dar ekranda alt-üst %55 / %45 bölünme sağlar.
+     */
+    private void updateSplitGeometry() {
+        int widthPx = getResources().getDisplayMetrics().widthPixels;
+        float density = getResources().getDisplayMetrics().density;
+        float widthDp = widthPx / density;
+        boolean landscapeWide = widthDp >= 680f;
+
+        workspaceSplitRow.setOrientation(landscapeWide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        LinearLayout.LayoutParams mainLp = new LinearLayout.LayoutParams(
+            landscapeWide ? 0 : ViewGroup.LayoutParams.MATCH_PARENT,
+            landscapeWide ? ViewGroup.LayoutParams.MATCH_PARENT : 0,
+            landscapeWide ? 1.6f : 1.25f
+        );
+        geckoView.setLayoutParams(mainLp);
+
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+            landscapeWide ? dp(1) : ViewGroup.LayoutParams.MATCH_PARENT,
+            landscapeWide ? ViewGroup.LayoutParams.MATCH_PARENT : dp(1)
+        );
+        companionDivider.setLayoutParams(divLp);
+
+        LinearLayout.LayoutParams compLp = new LinearLayout.LayoutParams(
+            landscapeWide ? 0 : ViewGroup.LayoutParams.MATCH_PARENT,
+            landscapeWide ? ViewGroup.LayoutParams.MATCH_PARENT : 0,
+            landscapeWide ? 1.0f : 1.0f
+        );
+        companionPanel.setLayoutParams(compLp);
+    }
+
+    private void startTurkishVoiceDictation(boolean intoDraft) {
+        voiceTargetIsDraft = intoDraft;
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR");
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT,
+            intoDraft ? "Taslağa eklemek için konuşun..." : "Antigravity'ye göndermek için konuşun...");
+        try {
+            voiceLauncher.launch(intent);
+        } catch (Throwable t) {
+            toast("Bu tablette yerleşik ses tanıma servisi bulunamadı.");
+        }
+    }
+
+    private void appendTextToDraft(String addition) {
+        String existing = draftEditText.getText() != null ? draftEditText.getText().toString() : "";
+        String sep = (!existing.isEmpty() && !existing.endsWith(" ") && !existing.endsWith("\n")) ? "\n" : "";
+        draftEditText.setText(existing + sep + addition);
+        draftEditText.setSelection(draftEditText.getText().length());
+    }
+
+    /**
+     * Metni hem panoya kopyalar hem de yerleşik WebExtension köprüsü üzerinden doğrudan
+     * Antigravity sohbet giriş kutusuna aktarır.
+     */
+    private void insertTextIntoAntigravity(String text) {
+        copyToClipboard(text);
+        WebExtension.Port port = bridgePort;
+        if (port != null) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("action", "insertText");
+                payload.put("text", text);
+                port.postMessage(payload);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        toast("Panoya kopyalandı — sohbet kutusuna uzun basıp yapıştırabilirsiniz.");
+    }
+
+    private void copyToClipboard(String text) {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Antigravity", text));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void attachBridgeToSession(@NonNull GeckoSession session) {
+        GeckoEngineHolder.ensureBridgeExtension(runtime, extension -> mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            try {
+                session.getWebExtensionController().setMessageDelegate(
+                    extension,
+                    new WebExtension.MessageDelegate() {
+                        @Override
+                        public void onConnect(@NonNull WebExtension.Port port) {
+                            bridgePort = port;
+                            port.setDelegate(new WebExtension.PortDelegate() {
+                                @Override
+                                public void onPortMessage(@NonNull Object message, @NonNull WebExtension.Port p) {
+                                    if (message instanceof JSONObject) {
+                                        JSONObject obj = (JSONObject) message;
+                                        if ("insertResult".equals(obj.optString("action"))) {
+                                            boolean ok = obj.optBoolean("ok", false);
+                                            mainHandler.post(() -> toast(ok
+                                                ? "Sohbet kutusuna aktarıldı!"
+                                                : "Panoya kopyalandı — sohbet kutusuna yapıştırabilirsiniz."));
+                                        }
+                                    }
+                                }
+
+                                @Override
+                                public void onDisconnect(@NonNull WebExtension.Port p) {
+                                    if (bridgePort == p) bridgePort = null;
+                                }
+                            });
+                        }
+                    },
+                    GeckoEngineHolder.BRIDGE_NATIVE_APP
+                );
+            } catch (Throwable ignored) {}
+        }));
     }
 
     private void setupBackNavigation() {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (canGoBack && activeSession != null) {
+                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    drawerLayout.closeDrawer(GravityCompat.START);
+                } else if (companionOpen) {
+                    setCompanionPanelOpen(false);
+                } else if (canGoBack && activeSession != null) {
                     activeSession.goBack();
                 } else if (sessionStack.size() > 1) {
                     closeTopPopupSession();
@@ -331,13 +953,10 @@ public class MainActivity extends AppCompatActivity {
         Uri data = intent.getData();
         if (data == null) return null;
         String s = data.toString();
-        if (s.startsWith("https://") || s.startsWith("http://")) {
-            return s;
-        }
-        return null;
+        return (s.startsWith("https://") || s.startsWith("http://")) ? s : null;
     }
 
-    private GeckoSession createConfiguredSession() {
+    private GeckoSession createConfiguredSession(boolean isPrimary) {
         GeckoSessionSettings settings = new GeckoSessionSettings.Builder()
             .usePrivateMode(false)
             .allowJavascript(true)
@@ -350,15 +969,13 @@ public class MainActivity extends AppCompatActivity {
             .build();
 
         GeckoSession session = new GeckoSession(settings);
-        attachDelegates(session);
+        attachDelegates(session, isPrimary);
         session.open(runtime);
         return session;
     }
 
     private void pushAndActivateSession(@NonNull GeckoSession session) {
-        if (activeSession != null) {
-            activeSession.setActive(false);
-        }
+        if (activeSession != null) activeSession.setActive(false);
         sessionStack.push(session);
         activeSession = session;
         geckoView.releaseSession();
@@ -404,14 +1021,14 @@ public class MainActivity extends AppCompatActivity {
         int disabledColor = ContextCompat.getColor(this, R.color.text_secondary);
         btnBack.setTextColor((canGoBack || sessionStack.size() > 1) ? enabledColor : disabledColor);
         btnForward.setTextColor(canGoForward ? enabledColor : disabledColor);
-        btnReload.setText(isLoading ? "✕" : "↻");
+        btnReload.setText(isLoading ? "✕ Durdur" : "↻ Yenile");
     }
 
-    private void updateUrlPill() {
-        urlPill.setText(UrlRules.formatCompactLabel(currentUrl, currentTitle));
+    private void updateCurrentLabel() {
+        drawerCurrentLabel.setText(UrlRules.formatCompactLabel(currentUrl, currentTitle));
     }
 
-    private void attachDelegates(@NonNull GeckoSession session) {
+    private void attachDelegates(@NonNull GeckoSession session, boolean isPrimary) {
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
             @Override
             public void onLocationChange(
@@ -420,24 +1037,30 @@ public class MainActivity extends AppCompatActivity {
                 @NonNull List<GeckoSession.PermissionDelegate.ContentPermission> perms,
                 @NonNull Boolean hasUserGesture
             ) {
-                if (s != activeSession || url == null) return;
-                currentUrl = url;
-                prefs.setLastVisitedUrl(url);
-                updateUrlPill();
+                if (url == null) return;
+                if (isPrimary && s == activeSession) {
+                    currentUrl = url;
+                    prefs.setLastVisitedUrl(url);
+                    updateCurrentLabel();
+                } else if (!isPrimary && s == companionSession) {
+                    companionCurrentUrl = url;
+                }
             }
 
             @Override
             public void onCanGoBack(@NonNull GeckoSession s, boolean value) {
-                if (s != activeSession) return;
-                canGoBack = value;
-                updateNavButtons();
+                if (isPrimary && s == activeSession) {
+                    canGoBack = value;
+                    updateNavButtons();
+                }
             }
 
             @Override
             public void onCanGoForward(@NonNull GeckoSession s, boolean value) {
-                if (s != activeSession) return;
-                canGoForward = value;
-                updateNavButtons();
+                if (isPrimary && s == activeSession) {
+                    canGoForward = value;
+                    updateNavButtons();
+                }
             }
 
             @Nullable
@@ -464,8 +1087,11 @@ public class MainActivity extends AppCompatActivity {
                 @NonNull GeckoSession s,
                 @NonNull String uri
             ) {
-                // Google OAuth açılır pencereleri ve yeni sekme bağlantıları için gerçek GeckoSession döndür
-                GeckoSession popup = createConfiguredSession();
+                if (!isPrimary) {
+                    if (uri != null && !uri.isEmpty()) s.loadUri(uri);
+                    return null;
+                }
+                GeckoSession popup = createConfiguredSession(true);
                 pushAndActivateSession(popup);
                 return GeckoResult.fromValue(popup);
             }
@@ -474,40 +1100,42 @@ public class MainActivity extends AppCompatActivity {
         session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override
             public void onPageStart(@NonNull GeckoSession s, @NonNull String url) {
-                if (s != activeSession) return;
+                if (!isPrimary || s != activeSession) return;
                 isLoading = true;
                 loadProgress.setVisibility(View.VISIBLE);
-                loadProgress.setProgress(12);
+                loadProgress.setProgress(15);
                 updateNavButtons();
             }
 
             @Override
             public void onProgressChange(@NonNull GeckoSession s, int progress) {
-                if (s != activeSession) return;
+                if (!isPrimary || s != activeSession) return;
                 loadProgress.setVisibility(progress >= 100 ? View.GONE : View.VISIBLE);
                 loadProgress.setProgress(Math.max(5, Math.min(100, progress)));
+                if (progress >= 85) dismissSplash();
             }
 
             @Override
             public void onPageStop(@NonNull GeckoSession s, boolean success) {
-                if (s != activeSession) return;
+                if (!isPrimary || s != activeSession) return;
                 isLoading = false;
                 loadProgress.setVisibility(View.GONE);
                 updateNavButtons();
+                dismissSplash();
             }
         });
 
         session.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override
             public void onTitleChange(@NonNull GeckoSession s, @Nullable String title) {
-                if (s != activeSession) return;
+                if (!isPrimary || s != activeSession) return;
                 currentTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : "Antigravity";
-                updateUrlPill();
+                updateCurrentLabel();
             }
 
             @Override
             public void onCloseRequest(@NonNull GeckoSession s) {
-                if (s == activeSession && sessionStack.size() > 1) {
+                if (isPrimary && s == activeSession && sessionStack.size() > 1) {
                     closeTopPopupSession();
                 }
             }
@@ -516,10 +1144,10 @@ public class MainActivity extends AppCompatActivity {
             public void onFullScreen(@NonNull GeckoSession s, boolean fullScreen) {
                 if (fullScreen) {
                     getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                    topToolbar.setVisibility(View.GONE);
+                    floatingDock.setVisibility(View.GONE);
                 } else {
                     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                    applyToolbarVisibility(prefs.isToolbarHidden());
+                    floatingDock.setVisibility(View.VISIBLE);
                 }
             }
 
@@ -530,12 +1158,12 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onCrash(@NonNull GeckoSession s) {
-                recoverSession(s);
+                recoverSession(s, isPrimary);
             }
 
             @Override
             public void onKill(@NonNull GeckoSession s) {
-                recoverSession(s);
+                recoverSession(s, isPrimary);
             }
         });
 
@@ -732,17 +1360,17 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void recoverSession(@NonNull GeckoSession crashed) {
+    private void recoverSession(@NonNull GeckoSession crashed, boolean isPrimary) {
         if (isFinishing() || isDestroyed()) return;
         mainHandler.post(() -> {
             if (isFinishing() || isDestroyed()) return;
             try {
                 crashed.open(runtime);
-                String target = (currentUrl != null && !currentUrl.isEmpty())
-                    ? currentUrl
-                    : UrlRules.DEFAULT_HOME_URL;
+                String target = isPrimary
+                    ? ((currentUrl != null && !currentUrl.isEmpty()) ? currentUrl : UrlRules.DEFAULT_HOME_URL)
+                    : companionCurrentUrl;
                 crashed.loadUri(target);
-                toast("Oturum bellekten yeniden yüklendi.");
+                if (isPrimary) toast("Oturum bellekten yeniden yüklendi.");
             } catch (Throwable ignored) {}
         });
     }
@@ -797,72 +1425,17 @@ public class MainActivity extends AppCompatActivity {
                 if (activeSession != null) activeSession.loadUri(target);
             })
             .setNeutralButton("Kopyala", (d, w) -> {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Antigravity URL", currentUrl));
-                    toast("Adres panoya kopyalandı.");
-                }
+                copyToClipboard(currentUrl);
+                toast("Adres panoya kopyalandı.");
             })
             .setNegativeButton("İptal", null)
             .show();
     }
 
-    private void showOverflowMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor, Gravity.END);
-        menu.getMenu().add(0, 1, 1, "Kayıtlı Projeyi Aç");
-        menu.getMenu().add(0, 2, 2, "Bu Sayfayı Proje Kısayolu Yap");
-        menu.getMenu().add(0, 3, 3, "Açılış Sayfası Ayarı");
-        menu.getMenu().add(0, 4, 4, prefs.isDesktopMode()
-            ? "✓ Masaüstü Görünümü (Kapat)"
-            : "Masaüstü Görünümü (Aç)");
-        menu.getMenu().add(0, 5, 5, "Yazı Boyutu (%" + prefs.getFontScalePercent() + ")");
-        menu.getMenu().add(0, 6, 6, "Adres Gir / Yapıştır");
-        menu.getMenu().add(0, 7, 7, "Firefox'ta Aç");
-        menu.getMenu().add(0, 8, 8, "Güncelleme Kontrol Et");
-        menu.getMenu().add(0, 9, 9, "Dahili Önbelleği Temizle");
-
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1:
-                    closeAllPopups();
-                    if (activeSession != null) activeSession.loadUri(prefs.getSavedProjectUrl());
-                    return true;
-                case 2:
-                    prefs.setSavedProjectUrl(currentUrl);
-                    toast("Mevcut sayfa proje kısayolu olarak kaydedildi.");
-                    return true;
-                case 3:
-                    showStartupModeDialog();
-                    return true;
-                case 4:
-                    toggleDesktopMode();
-                    return true;
-                case 5:
-                    showFontScaleDialog();
-                    return true;
-                case 6:
-                    showUrlDialog();
-                    return true;
-                case 7:
-                    openCurrentUrlInFirefox();
-                    return true;
-                case 8:
-                    checkUpdateInteractive();
-                    return true;
-                case 9:
-                    clearInternalCacheOnly();
-                    return true;
-                default:
-                    return false;
-            }
-        });
-        menu.show();
-    }
-
     private void showStartupModeDialog() {
         String[] labels = new String[] {
             "Antigravity Ana Sayfa (antigravity.google.com/remote)",
-            "Kayıtlı Proje Kısayolu",
+            "Kayıtlı Proje Kısayolu (apk-fabrika)",
             "Son Kaldığım Antigravity Sayfası"
         };
         String[] modes = new String[] {
@@ -898,6 +1471,7 @@ public class MainActivity extends AppCompatActivity {
                 : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
             activeSession.reload();
         }
+        refreshDrawerToggles();
         toast(next ? "Masaüstü görünümü açıldı." : "Mobil/Tablet görünümüne dönüldü.");
     }
 
@@ -917,6 +1491,7 @@ public class MainActivity extends AppCompatActivity {
                 prefs.setFontScalePercent(val);
                 GeckoEngineHolder.applyFontScale(val);
                 if (activeSession != null) activeSession.reload();
+                refreshDrawerToggles();
                 toast("Yazı boyutu %" + val + " yapıldı.");
                 d.dismiss();
             })
@@ -976,6 +1551,8 @@ public class MainActivity extends AppCompatActivity {
                     versionBadge.setBackgroundResource(R.drawable.bg_version_badge_update);
                     versionBadge.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
                     versionBadge.setText("↑ v" + latest);
+                    dockBtnDrawer.setTextColor(ContextCompat.getColor(this, R.color.accent_emerald));
+                    btnCheckUpdate.setText("⬆️ Yeni Sürüm Hazır: v" + latest);
                 });
             }
         });

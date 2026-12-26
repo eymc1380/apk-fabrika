@@ -1,6 +1,6 @@
 {
   "name": "antigravity-tablet",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Google Antigravity Remote için bağımsız GeckoView (Firefox motorlu) Android 8/9+ tablet uygulaması",
   "scripts": {

@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.List;
 import org.junit.Test;
 
 public class UrlRulesAndUpdaterTest {
@@ -49,9 +50,21 @@ public class UrlRulesAndUpdaterTest {
         assertEquals(0, AppUpdater.compareSemver("1.0.0", "v1.0.0"));
         assertTrue(AppUpdater.compareSemver("1.0.0", "2.0.0") < 0);
 
-        assertTrue(AppUpdater.isAllowedDownloadUrl("https://github.com/eymc1380/apk-fabrika/releases/download/antigravity-tablet-latest/antigravity-tablet-v1.0.0.apk"));
+        assertTrue(AppUpdater.isAllowedDownloadUrl("https://github.com/eymc1380/apk-fabrika/releases/download/antigravity-tablet-latest/antigravity-tablet-v1.1.0.apk"));
         assertTrue(AppUpdater.isAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/foo.apk"));
         assertFalse(AppUpdater.isAllowedDownloadUrl("http://github.com/insecure.apk"));
         assertFalse(AppUpdater.isAllowedDownloadUrl("https://evil.example.com/github.com/fake.apk"));
+    }
+
+    @Test
+    public void appPrefs_defaultBookmarksAndTemplatesParseCleanly() {
+        List<AppPrefs.BookmarkItem> defaults = AppPrefs.parseBookmarksJson(null);
+        assertEquals(5, defaults.size());
+        assertEquals(UrlRules.DEFAULT_HOME_URL, defaults.get(0).url);
+        assertEquals(AppPrefs.DRIVE_APK_FOLDER_URL, defaults.get(2).url);
+
+        List<String> templates = AppPrefs.parseTemplatesJson("");
+        assertTrue(templates.contains("/plan"));
+        assertTrue(templates.contains("/goal"));
     }
 }
