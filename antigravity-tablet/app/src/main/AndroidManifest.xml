@@ -9,6 +9,7 @@
         <package android:name="org.mozilla.firefox" />
         <package android:name="org.mozilla.firefox_beta" />
         <package android:name="org.mozilla.fenix" />
+        <package android:name="com.google.android.apps.docs" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />

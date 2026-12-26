@@ -62,6 +62,23 @@ public final class UrlRules {
     }
 
     /**
+     * Google Drive dosya bağlantısı (örn. APK indirme linki) olup olmadığını kontrol eder.
+     */
+    public static boolean isGoogleDriveFileUrl(String url) {
+        if (url == null || url.isEmpty()) return false;
+        try {
+            URI uri = new URI(url.trim());
+            String host = uri.getHost();
+            String path = uri.getPath();
+            if (host == null || path == null) return false;
+            return host.toLowerCase(Locale.US).equals("drive.google.com")
+                && path.toLowerCase(Locale.US).startsWith("/file/");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
      * Üst çubuktaki kompakt adres etiketini üretir.
      */
     public static String formatCompactLabel(String url, String title) {

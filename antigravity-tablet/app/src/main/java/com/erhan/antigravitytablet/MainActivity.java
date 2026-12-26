@@ -957,6 +957,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private GeckoSession createConfiguredSession(boolean isPrimary) {
+        return createConfiguredSession(isPrimary, true);
+    }
+
+    private GeckoSession createConfiguredSession(boolean isPrimary, boolean openNow) {
         GeckoSessionSettings settings = new GeckoSessionSettings.Builder()
             .usePrivateMode(false)
             .allowJavascript(true)
@@ -970,8 +974,25 @@ public class MainActivity extends AppCompatActivity {
 
         GeckoSession session = new GeckoSession(settings);
         attachDelegates(session, isPrimary);
-        session.open(runtime);
+        if (openNow) {
+            session.open(runtime);
+        }
         return session;
+    }
+
+    private boolean tryOpenInGoogleDriveApp(@Nullable String url) {
+        if (url == null || !UrlRules.isGoogleDriveFileUrl(url)) return false;
+        try {
+            PackageManager pm = getPackageManager();
+            pm.getPackageInfo("com.google.android.apps.docs", 0);
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.setPackage("com.google.android.apps.docs");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private void pushAndActivateSession(@NonNull GeckoSession session) {
@@ -1078,6 +1099,9 @@ public class MainActivity extends AppCompatActivity {
                     } catch (Throwable ignored) {}
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
                 }
+                if (isPrimary && request.isDirectNavigation && tryOpenInGoogleDriveApp(uri)) {
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW);
             }
 
@@ -1089,9 +1113,15 @@ public class MainActivity extends AppCompatActivity {
             ) {
                 if (!isPrimary) {
                     if (uri != null && !uri.isEmpty()) s.loadUri(uri);
-                    return null;
+                    return GeckoResult.fromValue(null);
                 }
-                GeckoSession popup = createConfiguredSession(true);
+                // Google Drive dosya bağlantısıysa doğrudan yerel Google Drive uygulamasında aç
+                if (tryOpenInGoogleDriveApp(uri)) {
+                    return GeckoResult.fromValue(null);
+                }
+                // KRİTİK: GeckoView, onNewSession'dan dönen GeckoSession'ın AÇILMAMIŞ olmasını zorunlu kılar;
+                // open(runtime, newSessionId) çağrısını GeckoView kendisi yapar.
+                GeckoSession popup = createConfiguredSession(true, false);
                 pushAndActivateSession(popup);
                 return GeckoResult.fromValue(popup);
             }

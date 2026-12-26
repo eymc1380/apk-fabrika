@@ -67,4 +67,11 @@ public class UrlRulesAndUpdaterTest {
         assertTrue(templates.contains("/plan"));
         assertTrue(templates.contains("/goal"));
     }
+
+    @Test
+    public void isGoogleDriveFileUrl_matchesOnlyDriveFileLinks() {
+        assertTrue(UrlRules.isGoogleDriveFileUrl("https://drive.google.com/file/d/18SOMvmBK61nbj_e_mMWIkdsskWRqWQeY/view?usp=drivesdk"));
+        assertFalse(UrlRules.isGoogleDriveFileUrl("https://drive.google.com/drive/folders/1Ix3Wd_MHo_xtSo2T_IbRivrPCEOW3xz-"));
+        assertFalse(UrlRules.isGoogleDriveFileUrl("https://github.com/eymc1380/apk-fabrika/releases/tag/antigravity-tablet-latest"));
+    }
 }
