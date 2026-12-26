@@ -1,0 +1,96 @@
+name: Antigravity Tablet APK Derleyici
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "antigravity-tablet/**"
+      - ".github/workflows/build-antigravity-tablet.yml"
+  workflow_dispatch:
+
+jobs:
+  build-antigravity-tablet-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: antigravity-tablet
+    steps:
+      - name: 1. Depoyu Klonla
+        uses: actions/checkout@v4
+
+      - name: 2. Java JDK 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: 3. Gradle Önbelleğini Hazırla
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-antigravity-tablet-${{ hashFiles('antigravity-tablet/app/build.gradle', 'antigravity-tablet/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-antigravity-tablet-
+
+      - name: 4. Maven Aynasını Yapılandır
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                              repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                          }
+                      }
+                  }
+              }
+              repositories {
+                  all { repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                          repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: 5. Birim Testlerini Çalıştır ve İmzalı APK Derle
+        run: |
+          chmod +x gradlew
+          python3 native/gen_icons.py app/src/main/res
+          APP_VER=$(node -p "require('./package.json').version")
+          VER_CODE=$((100 + ${{ github.run_number }}))
+          echo "APP_VER=$APP_VER" >> $GITHUB_ENV
+          echo "APK_FILE=antigravity-tablet-v${APP_VER}.apk" >> $GITHUB_ENV
+          ./gradlew testReleaseUnitTest assembleRelease -PappVersionCode="${VER_CODE}" --max-workers=2
+          cp app/build/outputs/apk/release/app-release.apk "antigravity-tablet-v${APP_VER}.apk"
+          ls -lh "antigravity-tablet-v${APP_VER}.apk"
+
+      - name: 6. APK Artifact Olarak Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-tablet-v${{ env.APP_VER }}
+          path: antigravity-tablet/${{ env.APK_FILE }}
+
+      - name: 7. Doğrudan İndirilebilir APK Release Yayınla
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Antigravity Tablet v${APP_VER}: Android 8/9+ (ARM64 & ARM32) tabletler için gömülü Mozilla GeckoView (Firefox 153) motorlu bağımsız Google Antigravity Remote uygulaması. Tam ekran gizlenebilir üst çubuk, Google OAuth açılır pencere desteği, dosya yükleme/indirme, proje kısayolu, masaüstü/mobil görünüm geçişi ve tarayıcısız tek-tık uygulama içi güncelleyici içerir."
+          if gh release view antigravity-tablet-latest >/dev/null 2>&1; then
+            for OLD_ASSET in $(gh release view antigravity-tablet-latest --json assets --jq '.assets[].name'); do
+              gh release delete-asset antigravity-tablet-latest "$OLD_ASSET" --yes || true
+            done
+            gh release upload antigravity-tablet-latest "${APK_FILE}" --clobber
+            gh release edit antigravity-tablet-latest --title "Antigravity Tablet v${APP_VER} (Doğrudan APK İndir)" --notes "$NOTES"
+          else
+            gh release create antigravity-tablet-latest "${APK_FILE}" \
+              --title "Antigravity Tablet v${APP_VER} (Doğrudan APK İndir)" \
+              --notes "$NOTES"
+          fi

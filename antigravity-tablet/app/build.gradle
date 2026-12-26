@@ -1,0 +1,80 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application'
+}
+
+def pkgFile = rootProject.file('package.json')
+def pkgJson = new JsonSlurper().parseText(pkgFile.getText('UTF-8'))
+def dynamicVersionName = (pkgJson.version ?: '1.0.0').toString()
+def dynamicVersionCode = project.hasProperty('appVersionCode')
+        ? Integer.parseInt(project.property('appVersionCode').toString())
+        : 101
+
+android {
+    namespace 'com.erhan.antigravitytablet'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.erhan.antigravitytablet'
+        minSdk 26
+        targetSdk 35
+        versionCode dynamicVersionCode
+        versionName dynamicVersionName
+
+        ndk {
+            // Android 8/9+ hem 64-bit hem 32-bit ARM tabletlerle tam uyumluluk (x86 hariç)
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    signingConfigs {
+        release {
+            storeFile rootProject.file('native/release.keystore')
+            storePassword 'erhan123'
+            keyAlias 'antigravitytablet'
+            keyPassword 'erhan123'
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // Sıkıştırılmış native kütüphaneler APK boyutunu ~%55 küçültür ve Android 8/9'da sorunsuz çalışır
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+}
+
+dependencies {
+    implementation 'org.mozilla.geckoview:geckoview:153.0.20260810162159'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.18.0'
+    implementation 'androidx.activity:activity:1.10.1'
+
+    testImplementation 'junit:junit:4.13.2'
+}
