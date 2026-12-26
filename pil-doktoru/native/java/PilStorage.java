@@ -57,6 +57,12 @@ public final class PilStorage {
             // Yönetim Odası: Otomatik Akıllı RAM Koruma
             s.put("autoRamGuardEnabled", false);
             s.put("autoRamThresholdPct", 85);
+
+            // Yönetim Odası: Seçmeli Güvenli Önbellek Temizleyici (Varsayılan KAPALI)
+            s.put("autoCacheAlertEnabled", false);
+            s.put("autoCacheThresholdMb", 500);
+            s.put("cacheSkipWhitelist", true);
+            s.put("cacheIncludeSystem", false);
         } catch (Throwable ignored) {}
         return s;
     }
@@ -73,7 +79,7 @@ public final class PilStorage {
     public static JSONObject defaultState() {
         JSONObject root = new JSONObject();
         try {
-            root.put("version", 3);
+            root.put("version", 4);
             root.put("settings", defaultSettings());
             root.put("chargeSessions", new JSONArray());
             root.put("dischargeSessions", new JSONArray());
@@ -85,6 +91,7 @@ public final class PilStorage {
             root.put("screenOffDrainMa", 0.0);
             root.put("screenOnDrainSamples", 0);
             root.put("screenOffDrainSamples", 0);
+            root.put("detectedInvertedPolarity", -1); // -1: bilinmiyor, 0: normal, 1: ters
             root.put("alarmLogs", new JSONArray());
             root.put("whitelistPackages", defaultWhitelist());
             root.put("standbyReports", new JSONArray());
@@ -151,7 +158,29 @@ public final class PilStorage {
             if (!root.has("whitelistPackages")) root.put("whitelistPackages", defaultWhitelist());
             if (!root.has("standbyReports")) root.put("standbyReports", new JSONArray());
             if (!root.has("actionLogs")) root.put("actionLogs", new JSONArray());
+            if (!root.has("detectedInvertedPolarity")) root.put("detectedInvertedPolarity", -1);
         } catch (Throwable ignored) {}
+    }
+
+    public static int getDetectedInvertedPolarity(Context ctx) {
+        try {
+            return loadStateObject(ctx).optInt("detectedInvertedPolarity", -1);
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    public static void setDetectedInvertedPolarity(Context ctx, boolean inverted) {
+        synchronized (LOCK) {
+            try {
+                JSONObject state = loadStateObject(ctx);
+                int val = inverted ? 1 : 0;
+                if (state.optInt("detectedInvertedPolarity", -1) != val) {
+                    state.put("detectedInvertedPolarity", val);
+                    saveStateObject(ctx, state);
+                }
+            } catch (Throwable ignored) {}
+        }
     }
 
     public static boolean saveStateObject(final Context ctx, JSONObject state) {

@@ -93,6 +93,20 @@
                 android:value="realtime_battery_health_and_charging_diagnostics" />
         </service>
 
+        <!-- Seçmeli Güvenli Tek-Tık Önbellek Asistanı (Kullanıcı açmadıkça pasif) -->
+        <service
+            android:name=".CacheCleanerAccessibilityService"
+            android:label="@string/cache_cleaner_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/cache_cleaner_accessibility" />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

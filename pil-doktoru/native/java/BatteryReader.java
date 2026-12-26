@@ -63,7 +63,10 @@ public final class BatteryReader {
     private BatteryReader() {}
 
     private static volatile double cachedDesignMah = -1;
-    private static volatile Boolean autoInvertedPolarity = null;
+    private static volatile Boolean autoInvertedPolarity = null; // Yalnızca prizsiz (!isPlugged) kesin gözlemden
+    private static volatile Boolean tentativePluggedInvert = null; // Prizsiz gözlem yoksa geçici tahmin
+    private static volatile boolean polarityLoadedFromDisk = false;
+    private static volatile boolean currentUnitIsMicroAmps = false;
 
     // Yavaş değişen sysfs alanları için 30 saniyelik bellek önbelleği (pil tasarrufu)
     private static volatile long lastSlowSysfsTs = 0L;
@@ -180,9 +183,21 @@ public final class BatteryReader {
         if (raw == Long.MIN_VALUE || raw == Integer.MIN_VALUE) return Double.NaN;
         double d = (double) raw;
         // Android BatteryManager standardı uA'dır; bazı eski/OEM cihazlar mA döndürür.
-        // 15000 uA = 15 mA iken, gerçek telefon akımı genelde 30 mA - 12000 mA arasındadır.
-        if (Math.abs(d) >= 15000) return d / 1000.0;
+        // Cihaz bir kez >= 15000 uA verdiyse uA birimini kilitle (düşük 5-14 mA bekleme akımları bozulmasın).
+        if (Math.abs(d) >= 15000) {
+            currentUnitIsMicroAmps = true;
+            return d / 1000.0;
+        }
+        if (currentUnitIsMicroAmps) {
+            return d / 1000.0;
+        }
         return d;
+    }
+
+    public static void flipUncalibratedPolarity() {
+        if (autoInvertedPolarity == null) {
+            tentativePluggedInvert = !Boolean.TRUE.equals(tentativePluggedInvert);
+        }
     }
 
     private static int normalizeVoltageMv(int raw) {
@@ -201,6 +216,12 @@ public final class BatteryReader {
         JSONObject o = new JSONObject();
         try {
             Context appCtx = ctx.getApplicationContext();
+            if (!polarityLoadedFromDisk) {
+                int savedPol = PilStorage.getDetectedInvertedPolarity(appCtx);
+                if (savedPol == 1) autoInvertedPolarity = Boolean.TRUE;
+                else if (savedPol == 0) autoInvertedPolarity = Boolean.FALSE;
+                polarityLoadedFromDisk = true;
+            }
             Intent intent = appCtx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             BatteryManager bm = (BatteryManager) appCtx.getSystemService(Context.BATTERY_SERVICE);
 
@@ -305,31 +326,41 @@ public final class BatteryReader {
                 }
             }
 
-            // Akım işareti kalibrasyonu (şarjda pozitif, deşarjda negatif)
+            // Akım işareti kalibrasyonu (şarjda pozitif, deşarjda negatif):
+            // KRİTİK KURAL: Yalnızca PRİZSİZ (!isPlugged) durum %100 kesin deşarj referansıdır!
+            // Prizde zayıf adaptörle ekran açıkken net deşarj oluşabileceğinden, prizsiz öğrenilmiş
+            // polarite prizdeyken ASLA tersine çevrilmez!
             boolean invert = false;
+            boolean polarityCalibrated = false;
             if ("invert".equals(polarityMode)) {
                 invert = true;
+                polarityCalibrated = true;
             } else if ("normal".equals(polarityMode)) {
                 invert = false;
+                polarityCalibrated = true;
             } else {
-                // Auto mod: Şarjdayken akım negatif geliyorsa cihazın polaritesi terstir;
-                // deşarjdayken akım pozitif geliyorsa da terstir.
-                if (!Double.isNaN(rawCurrentMa) && Math.abs(rawCurrentMa) > 15) {
-                    if (isCharging && rawCurrentMa < 0) {
-                        autoInvertedPolarity = Boolean.TRUE;
-                    } else if (isCharging && rawCurrentMa > 0) {
-                        autoInvertedPolarity = Boolean.FALSE;
-                    } else if (!isPlugged && rawCurrentMa > 0) {
-                        autoInvertedPolarity = Boolean.TRUE;
-                    } else if (!isPlugged && rawCurrentMa < 0) {
-                        autoInvertedPolarity = Boolean.FALSE;
-                    }
+                if (!isPlugged && !Double.isNaN(rawCurrentMa) && Math.abs(rawCurrentMa) > 25) {
+                    boolean detectedInv = rawCurrentMa > 0;
+                    autoInvertedPolarity = detectedInv;
+                    tentativePluggedInvert = null;
+                    PilStorage.setDetectedInvertedPolarity(appCtx, detectedInv);
                 }
-                invert = Boolean.TRUE.equals(autoInvertedPolarity);
+                if (autoInvertedPolarity != null) {
+                    invert = Boolean.TRUE.equals(autoInvertedPolarity);
+                    polarityCalibrated = true;
+                } else {
+                    // Cihaz henüz hiç prizsiz görülmediyse tek seferlik geçici tahmin
+                    if (tentativePluggedInvert == null && isCharging && !isFull && !Double.isNaN(rawCurrentMa) && Math.abs(rawCurrentMa) > 120) {
+                        tentativePluggedInvert = (rawCurrentMa < 0);
+                    }
+                    invert = Boolean.TRUE.equals(tentativePluggedInvert);
+                    polarityCalibrated = false;
+                }
             }
 
             double signedMa = Double.NaN;
             double signedAvgMa = Double.NaN;
+            double rawChargeCounterMah = chargeCounterMah;
             if (!Double.isNaN(rawCurrentMa)) {
                 signedMa = invert ? -rawCurrentMa : rawCurrentMa;
                 if (dualCell) signedMa *= 2.0;
@@ -352,6 +383,12 @@ public final class BatteryReader {
             if (dualCell && customDesignMah <= 200 && effectiveDesign > 200 && effectiveDesign < 3200) {
                 effectiveDesign *= 2.0;
             }
+
+            // Çift Hücreli Mod (2x) uyumsuzluk tespiti: Anlık kapasite tasarımın %115'ini aşıyorsa cihaz tek hücrelidir!
+            boolean dualCellSuspect = dualCell
+                && !Double.isNaN(chargeCounterMah)
+                && effectiveDesign > 200
+                && chargeCounterMah > (effectiveDesign * 1.15);
 
             // Yavaş değişen sysfs alanlarını 30 sn önbellekle (disk/kernel I/O pil tasarrufu)
             long nowMs = System.currentTimeMillis();
@@ -440,8 +477,12 @@ public final class BatteryReader {
             o.put("rawCurrentMa", Double.isNaN(rawCurrentMa) ? JSONObject.NULL : Math.round(rawCurrentMa * 10.0) / 10.0);
             o.put("currentAvgMa", Double.isNaN(signedAvgMa) ? JSONObject.NULL : Math.round(signedAvgMa * 10.0) / 10.0);
             o.put("polarityInverted", invert);
+            o.put("polarityCalibrated", polarityCalibrated);
+            o.put("dualCell", dualCell);
+            o.put("dualCellSuspect", dualCellSuspect);
             o.put("powerW", Double.isNaN(powerW) ? JSONObject.NULL : Math.round(powerW * 100.0) / 100.0);
             o.put("chargeCounterMah", Double.isNaN(chargeCounterMah) ? JSONObject.NULL : Math.round(chargeCounterMah * 10.0) / 10.0);
+            o.put("rawChargeCounterMah", Double.isNaN(rawChargeCounterMah) ? JSONObject.NULL : Math.round(rawChargeCounterMah * 10.0) / 10.0);
             o.put("energyNwh", energyNwh > 0 ? energyNwh : JSONObject.NULL);
             o.put("chargeRemainMs", chargeRemainMs > 0 ? chargeRemainMs : -1);
             o.put("designMah", effectiveDesign > 200 ? Math.round(effectiveDesign) : JSONObject.NULL);
@@ -891,6 +932,35 @@ public final class BatteryReader {
                             bProps.put(p);
                         }
                     }
+                    // Ham BatteryManager akım & kalibrasyon teşhisi
+                    try {
+                        BatteryManager bm = (BatteryManager) ctx.getApplicationContext().getSystemService(Context.BATTERY_SERVICE);
+                        if (bm != null) {
+                            JSONObject p1 = new JSONObject();
+                            p1.put("k", "bm_current_now_raw");
+                            p1.put("v", String.valueOf(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)));
+                            bProps.put(p1);
+                            JSONObject p2 = new JSONObject();
+                            p2.put("k", "bm_current_avg_raw");
+                            p2.put("v", String.valueOf(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)));
+                            bProps.put(p2);
+                            JSONObject p3 = new JSONObject();
+                            p3.put("k", "bm_charge_counter_raw");
+                            p3.put("v", String.valueOf(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)));
+                            bProps.put(p3);
+                        }
+                        JSONObject p4 = new JSONObject();
+                        p4.put("k", "polarity_unplugged_calibrated");
+                        p4.put("v", autoInvertedPolarity == null ? "hayır (henüz prizsiz görülmedi)" : (autoInvertedPolarity ? "evet (ters)" : "evet (normal)"));
+                        bProps.put(p4);
+                        JSONObject s = PilStorage.getSettings(ctx);
+                        if (s != null) {
+                            JSONObject p5 = new JSONObject();
+                            p5.put("k", "dual_cell_2x_setting");
+                            p5.put("v", String.valueOf(s.optBoolean("dualCell", false)));
+                            bProps.put(p5);
+                        }
+                    } catch (Throwable ignored) {}
                     if (bProps.length() > 0) {
                         JSONObject g = new JSONObject();
                         g.put("name", "android_battery_broadcast");

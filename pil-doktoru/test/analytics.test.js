@@ -11,9 +11,27 @@ function test(name, fn) {
   }
 }
 
-test('classifyCharger identifies Super Fast, Wireless, Slow USB, and Discharging', () => {
-  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 32, level: 40 }).tier, 'super_fast');
-  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 65, level: 30 }).tier, 'ultra');
+test('classifyCharger identifies protocol fast charging, non-protocol tablets, deficit, wireless, and discharging', () => {
+  // Donanım protokolü olan gerçek Süper/Ultra Hızlı şarjlar
+  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 32, negotiatedMaxW: 33, level: 40 }).tier, 'super_fast');
+  assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 65, negotiatedMaxW: 65, level: 30 }).tier, 'ultra');
+  // Donanım protokolü olmadan 18W sürekli güç -> AFC/QC/PD uydurmadan "high_watt"
+  const highNoProto = A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, powerW: 18, level: 40 });
+  assert.strictEqual(highNoProto.tier, 'high_watt');
+  assert.ok(!highNoProto.label.includes('AFC/QC/PD'));
+  // Casper S20 tablet senaryosu: 9.1W + tek anlık 15.9W peakW ama protokol yok -> Standart (5V) olmalı, Hızlı Şarj DEĞİL!
+  const tablet = A.classifyCharger(
+    { isPlugged: true, isCharging: true, plugged: 1, powerW: 9.1, currentMa: 2226, hvCharger: false, negotiatedMaxW: null, samsungOnline: -1, level: 83 },
+    { peakW: 15.9, screenOffPeakW: 11.4 }
+  );
+  assert.strictEqual(tablet.tier, 'standard');
+  assert.ok(!tablet.label.includes('AFC/QC/PD'));
+  assert.ok(tablet.evidence.includes('Hızlı protokol bayrağı yok'));
+  // Prizdeyken net deşarj (tüketim adaptörü aşıyorsa) -> Şarj Yetersiz (deficit)
+  const deficit = A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 1, currentMa: -950, powerW: -3.8, level: 82 });
+  assert.strictEqual(deficit.tier, 'deficit');
+  assert.strictEqual(deficit.badge, 'danger');
+
   assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 4, powerW: 15, level: 50 }).tier, 'wireless_fast');
   assert.strictEqual(A.classifyCharger({ isPlugged: true, isCharging: true, plugged: 2, powerW: 2.5, level: 50 }).tier, 'slow_usb');
   assert.strictEqual(A.classifyCharger({ isPlugged: false, isCharging: false, plugged: 0, currentMa: -1600, level: 60 }).tier, 'heavy_drain');

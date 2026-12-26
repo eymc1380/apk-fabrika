@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_cleaner_service_label">Pil Doktoru Pro — Güvenli Önbellek Asistanı</string>
+    <string name="cache_cleaner_service_desc">Yalnızca siz "Tüm Önbellekleri Temizle" butonuna bastığınızda çalışır. Android Ayarlar ekranında yalnızca resmi "Önbelleği Temizle" düğmesine tıklar; "Veriyi Sil"e ve kişisel dosyalarınıza asla dokunmaz.</string>
+</resources>

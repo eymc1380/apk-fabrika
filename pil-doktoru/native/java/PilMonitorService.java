@@ -79,6 +79,7 @@ public class PilMonitorService extends Service {
     private double sessionPeakMa = 0.0;
     private double sessionScreenOffPeakW = 0.0;
     private double sessionScreenOffPeakMa = 0.0;
+    private double prevScreenOffW = 0.0;
     private double sessionPeakTempC = 0.0;
     private double sessionTempSum = 0.0;
     private int sessionTempCount = 0;
@@ -99,8 +100,9 @@ public class PilMonitorService extends Service {
     private double standbyTempSum = 0.0;
     private int standbyTempCount = 0;
 
-    // Otomatik RAM Koruma bekleme zamanı (en az 30 dk arayla çalışır)
+    // Otomatik RAM Koruma (30 dk) ve Seçmeli Önbellek Eşik Bildirimi (24 sa) bekleme zamanları
     private long lastAutoRamTs = 0L;
+    private long lastCacheAlertTs = 0L;
 
     // Alarm tek-sefer / bekleme (cooldown) durumları
     private boolean chargeLimitFired = false;
@@ -144,6 +146,7 @@ public class PilMonitorService extends Service {
                         sampleOnce(false, false);
                         maybeFinishStandbyWindow();
                         maybeRunAutoRamGuard();
+                        maybeCheckAutoCacheAlert();
                         scheduleNextTick();
                     }
                 });
@@ -262,6 +265,23 @@ public class PilMonitorService extends Service {
             svc.workerHandler.post(new Runnable() {
                 @Override
                 public void run() { svc.scheduleNextTick(); }
+            });
+        }
+    }
+
+    public static void resetCalibrationPeaks() {
+        final PilMonitorService svc = instance;
+        if (svc != null && svc.workerHandler != null) {
+            svc.workerHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    svc.sessionPeakW = 0.0;
+                    svc.sessionPeakMa = 0.0;
+                    svc.sessionScreenOffPeakW = 0.0;
+                    svc.sessionScreenOffPeakMa = 0.0;
+                    svc.prevScreenOffW = 0.0;
+                    svc.sampleOnce(true, false);
+                }
             });
         }
     }
@@ -551,12 +571,30 @@ public class PilMonitorService extends Service {
                 }
             }
 
+            // Kalibrasyonsuz polarite koruma: henüz prizsiz gözlemlenmemişken şarjda %2+ düşüş olursa
+            // ve pozitif akım okuyorsak, geçici polarite tahminini ters çevir (net deşarjı gizleme!)
+            if (isPlugged && !snap.optBoolean("polarityCalibrated", true)
+                    && sessionStartLevel > 0 && (sessionStartLevel - level) >= 2.0
+                    && !Double.isNaN(curMa) && curMa > 200.0) {
+                BatteryReader.flipUncalibratedPolarity();
+                sessionPeakW = 0.0;
+                sessionScreenOffPeakW = 0.0;
+                prevScreenOffW = 0.0;
+            }
+
             if (!Double.isNaN(ccMah)) sessionEndChargeCounter = ccMah;
             if (!Double.isNaN(powerW) && Math.abs(powerW) > sessionPeakW) sessionPeakW = Math.abs(powerW);
             if (!Double.isNaN(curMa) && Math.abs(curMa) > sessionPeakMa) sessionPeakMa = Math.abs(curMa);
-            if (sessionCharging && isPlugged && !screenInteractive) {
-                if (!Double.isNaN(powerW) && powerW > sessionScreenOffPeakW) sessionScreenOffPeakW = powerW;
+            if (sessionCharging && isPlugged && !screenInteractive && !Double.isNaN(powerW) && powerW > 0.5) {
+                // Tek anlık sensör sıçramasını engelle: art arda 2 ekran-kapalı örneğin ortalamasını baz al
+                if (prevScreenOffW > 0.5) {
+                    double sustainedOffW = (prevScreenOffW + powerW) / 2.0;
+                    if (sustainedOffW > sessionScreenOffPeakW) sessionScreenOffPeakW = sustainedOffW;
+                }
+                prevScreenOffW = powerW;
                 if (!Double.isNaN(curMa) && curMa > sessionScreenOffPeakMa) sessionScreenOffPeakMa = curMa;
+            } else if (screenInteractive || !isPlugged) {
+                prevScreenOffW = 0.0;
             }
             if (tempC > sessionPeakTempC) sessionPeakTempC = tempC;
             if (tempC > 0) { sessionTempSum += tempC; sessionTempCount++; }
@@ -666,6 +704,7 @@ public class PilMonitorService extends Service {
         sessionPeakMa = 0.0;
         sessionScreenOffPeakW = 0.0;
         sessionScreenOffPeakMa = 0.0;
+        prevScreenOffW = 0.0;
         sessionPeakTempC = 0.0;
         sessionTempSum = 0.0;
         sessionTempCount = 0;
@@ -774,6 +813,41 @@ public class PilMonitorService extends Service {
                 lastAutoRamTs = now;
                 CommandCenterEngine.runSmartRamCleanup(this, true, null);
                 PilWidgetProvider.updateAllWidgets(this, lastSnapshot);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Seçmeli (varsayılan kapalı) günlük önbellek eşik hatırlatıcısı:
+     * Arka planda ekranınızı habersiz ele geçirmez; toplam önbellek eşiği aştığında
+     * günde en fazla 1 kez bildirim gönderir ve tek dokunuşla Önbellek ekranını açar.
+     */
+    private void maybeCheckAutoCacheAlert() {
+        try {
+            long now = System.currentTimeMillis();
+            if ((now - lastCacheAlertTs) < 86400000L) return; // En fazla 24 saatte 1
+            JSONObject s = PilStorage.getSettings(this);
+            if (s == null || !s.optBoolean("autoCacheAlertEnabled", false)) return;
+            long thresholdMb = Math.max(200L, s.optLong("autoCacheThresholdMb", 500L));
+            long totalBytes = CommandCenterEngine.readTotalAppCacheBytes(this);
+            long totalMb = totalBytes / (1024L * 1024L);
+            if (totalMb >= thresholdMb) {
+                lastCacheAlertTs = now;
+                Intent open = new Intent(this, MainActivity.class);
+                open.putExtra("open_tab", "cache");
+                open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int pFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent pi = PendingIntent.getActivity(this, 7301, open, pFlags);
+                Notification n = new NotificationCompat.Builder(this, CH_ALARM)
+                    .setSmallIcon(android.R.drawable.ic_menu_delete)
+                    .setContentTitle("🧹 " + totalMb + " MB Uygulama Önbelleği Birikti")
+                    .setContentText("Tek dokunuşla güvenle temizlemek için Pil Doktoru Önbellek ekranını açın.")
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .build();
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.notify(7301, n);
             }
         } catch (Throwable ignored) {}
     }

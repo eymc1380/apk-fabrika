@@ -66,12 +66,17 @@
   let ramOptRunning = false;
 
   // Uygulama içi güncelleyici durumu (v1.3.0)
-  let latestVersionInfo = { versionName: '1.3.0', versionCode: 0, canInstall: true, cachedApkReady: false };
+  let latestVersionInfo = { versionName: '1.4.0', versionCode: 0, canInstall: true, cachedApkReady: false };
   let latestUpdateInfo = null;
   let updateChecking = false;
   let updateDownloading = false;
   let updateCachedReady = false;
   let updateSilentCheck = false;
+
+  // Seçmeli Tek-Tık Önbellek Temizleyici durumu (v1.4.0)
+  let cacheSweepRunning = false;
+  let manualCacheQueue = [];
+  let manualCacheIdx = 0;
 
   const demoState = {
     settings: {
@@ -81,7 +86,9 @@
       lowAlarmEnabled: true, lowAlarmPct: 20, highTempEnabled: true, highTempC: 42,
       lowTempEnabled: false, lowTempC: 5, highVoltEnabled: true, highVoltMv: 4480,
       unplugAlarmEnabled: false, alarmSound: true, alarmVibrate: true,
-      autoRamGuardEnabled: false, autoRamThresholdPct: 85
+      autoRamGuardEnabled: false, autoRamThresholdPct: 85,
+      autoCacheAlertEnabled: false, autoCacheThresholdMb: 500,
+      cacheSkipWhitelist: true, cacheIncludeSystem: false
     },
     chargeSessions: [
       {
@@ -326,10 +333,62 @@
       latestPerms = JSON.parse(rawJson);
       renderPermissions();
       renderUpdaterCard();
+      renderCacheAssistantUi();
       if (!prevInstall && latestPerms.installPackages && updateCachedReady) {
         showToast('Yükleme izni açıldı! Hazır APK için "Kurulumu Başlat"a dokunun.');
       }
     } catch (e) {}
+  };
+
+  window.onNativeOpenTab = function (target) {
+    if (target === 'cache') {
+      switchTab('usage');
+      switchCmdPane('cache');
+    } else if (target === 'protect') {
+      switchTab('protect');
+    }
+  };
+
+  window.onNativeCacheSweepProgress = function (rawJson) {
+    cacheSweepRunning = true;
+    try {
+      const ev = JSON.parse(rawJson);
+      const box = $('cacheSweepProgressBox');
+      if (box) box.classList.remove('hidden');
+      const total = Math.max(1, ev.total || 1);
+      const idx = Math.max(1, Math.min(total, ev.index || 1));
+      const pct = Math.round((idx / total) * 100);
+      if ($('cacheSweepText')) $('cacheSweepText').textContent = ev.message || ('İşleniyor: ' + (ev.appName || ''));
+      if ($('cacheSweepCount')) $('cacheSweepCount').textContent = idx + '/' + total;
+      if ($('cacheSweepFill')) $('cacheSweepFill').style.width = pct + '%';
+      if ($('cacheSweepFreed')) $('cacheSweepFreed').textContent = 'Temizlenen: ' + (ev.cleanedCount || 0) + ' • Tahmini kazanım: ' + A.formatBytes(ev.freedBytesEst || 0);
+      renderCacheAssistantUi();
+    } catch (e) {}
+  };
+
+  window.onNativeCacheSweepDone = function (rawJson) {
+    cacheSweepRunning = false;
+    try {
+      const res = JSON.parse(rawJson);
+      const box = $('cacheSweepProgressBox');
+      if (box) box.classList.remove('hidden');
+      if ($('cacheSweepFill')) $('cacheSweepFill').style.width = '100%';
+      const cleaned = res.cleanedCount || 0;
+      const freed = A.formatBytes(res.freedBytesEst || 0);
+      if ($('cacheSweepText')) {
+        $('cacheSweepText').textContent = res.aborted
+          ? ('Durduruldu (' + cleaned + ' uygulama temizlendi)')
+          : ('Tamamlandı: ' + cleaned + ' uygulama önbelleği temizlendi!');
+      }
+      if ($('cacheSweepCount')) $('cacheSweepCount').textContent = cleaned + '/' + (res.total || cleaned);
+      if ($('cacheSweepFreed')) $('cacheSweepFreed').textContent = 'Tahmini kazanım: ' + freed + (res.skippedCount ? (' • Atlanan: ' + res.skippedCount) : '');
+      liveFlowSteps.push({ ts: Date.now(), message: 'Önbellek temizliği: ' + cleaned + ' uygulama (~' + freed + ')', tone: 'good' });
+      showToast(cleaned > 0 ? (cleaned + ' uygulamanın önbelleği temizlendi (~' + freed + ')') : 'Önbellek turu tamamlandı.');
+      renderCacheAssistantUi();
+      setTimeout(function () { startAppCacheAudit(); }, 600);
+    } catch (e) {
+      renderCacheAssistantUi();
+    }
   };
 
   window.onNativeUpdateChecked = function (rawJson) {
@@ -433,8 +492,9 @@
     if (!s) return;
     const pill = $('topLivePill');
     const wTxt = typeof s.powerW === 'number' ? ((s.powerW >= 0 ? '+' : '') + s.powerW.toFixed(1) + 'W') : (Math.round(s.level) + '%');
-    pill.textContent = (s.isCharging ? '⚡ ' : (s.isFull ? '✓ ' : '🔋 ')) + Math.round(s.level) + '% • ' + wTxt;
-    pill.className = 'status-pill ' + (s.tempC >= 42 ? 'danger' : (s.isCharging ? 'good' : (s.level <= 20 ? 'warn' : '')));
+    const isDeficit = s.isPlugged && !s.isFull && typeof s.currentMa === 'number' && s.currentMa < -30;
+    pill.textContent = (isDeficit ? '⚠️ ' : (s.isCharging ? '⚡ ' : (s.isFull ? '✓ ' : '🔋 '))) + Math.round(s.level) + '% • ' + wTxt;
+    pill.className = 'status-pill ' + ((s.tempC >= 42 || isDeficit) ? 'danger' : (s.isCharging ? 'good' : (s.level <= 20 ? 'warn' : '')));
 
     const hudBtn = $('btnQuickHud');
     hudBtn.classList.toggle('active', overlayActive);
@@ -456,9 +516,23 @@
     const tempInfo = A.temperatureBadge(s.tempC);
     const targetPct = (latestState && latestState.settings && latestState.settings.chargeLimitPct) || 80;
 
+    // Çift Hücreli (2x) uyumsuzluk uyarısı (örn. 10624 mAh > 6600 mAh tasarım)
+    const dcWarn = $('dualCellWarnBanner');
+    if (dcWarn) {
+      if (s.dualCellSuspect) {
+        dcWarn.classList.remove('hidden');
+        const realMah = typeof s.rawChargeCounterMah === 'number' ? Math.round(s.rawChargeCounterMah) : Math.round((s.chargeCounterMah || 0) / 2);
+        if ($('dualCellWarnDesc')) {
+          $('dualCellWarnDesc').textContent = 'Anlık kapasite (' + Math.round(s.chargeCounterMah || 0) + ' mAh) fabrika tasarımından (' + Math.round(s.designMah || 0) + ' mAh) büyük! Gerçek değer ~' + realMah + ' mAh — 2× modu kapatın.';
+        }
+      } else {
+        dcWarn.classList.add('hidden');
+      }
+    }
+
     // Hero Card görünümü
     const heroCard = $('heroCard');
-    heroCard.classList.toggle('discharging', !s.isPlugged);
+    heroCard.classList.toggle('discharging', !s.isPlugged || chgInfo.tier === 'deficit');
     heroCard.classList.toggle('hot', s.tempC >= 42);
 
     // SVG Gauge Arc (çevre = 2 * PI * 58 = 364.42)
@@ -467,14 +541,14 @@
     const arc = $('gaugeArc');
     arc.style.strokeDashoffset = (circ * (1 - pct / 100)).toFixed(1);
     let arcColor = '#10b981';
-    if (s.tempC >= 42) arcColor = '#ef4444';
+    if (s.tempC >= 42 || chgInfo.tier === 'deficit') arcColor = '#ef4444';
     else if (!s.isPlugged && pct <= 20) arcColor = '#f59e0b';
     else if (!s.isPlugged) arcColor = '#38bdf8';
     else if (chgInfo.tier === 'ultra') arcColor = '#a855f7';
     arc.style.stroke = arcColor;
 
     $('heroPct').textContent = Math.round(pct) + '%';
-    $('heroStateShort').textContent = s.isFull ? 'Tam Dolu' : (s.isCharging ? 'Şarj Oluyor' : 'Deşarj');
+    $('heroStateShort').textContent = s.isFull ? 'Tam Dolu' : (chgInfo.tier === 'deficit' ? 'Pilden Yiyor' : (s.isCharging ? 'Şarj Oluyor' : 'Deşarj'));
 
     const badge = $('heroChargerBadge');
     badge.textContent = chgInfo.label;
@@ -493,12 +567,23 @@
     if (s.isPlugged && latestActiveSession && latestActiveSession.screenOffPeakW > 0) {
       srcParts.push('Kapalı Pik: ' + latestActiveSession.screenOffPeakW + 'W');
     }
+    if (s.dualCell) {
+      srcParts.push('2× Mod Açık');
+    }
     $('heroSourceLine').textContent = srcParts.join(' • ');
+
+    const evEl = $('heroEvidenceLine');
+    if (evEl) {
+      evEl.textContent = chgInfo.evidence ? ('🔎 ' + chgInfo.evidence) : '';
+    }
 
     const hintEl = $('heroThrottleHint');
     if (hintEl) {
       if (chgInfo.throttledHint) {
         hintEl.textContent = 'ℹ️ ' + chgInfo.throttledHint;
+        hintEl.classList.remove('hidden');
+      } else if (s.isPlugged && s.polarityCalibrated === false) {
+        hintEl.textContent = 'ℹ️ Polarite ilk kez şarja takılıyken tahmin edildi; kabloyu 2 sn çıkarıp taktığınızda cihaz yönü %100 kesin kalibre edilir.';
         hintEl.classList.remove('hidden');
       } else {
         hintEl.classList.add('hidden');
@@ -1460,6 +1545,7 @@
   };
 
   function renderCacheAudit() {
+    renderCacheAssistantUi();
     const d = latestCacheAudit;
     const listEl = $('cacheAuditList');
     if (!d) return;
@@ -1482,11 +1568,13 @@
       return;
     }
 
+    const wl = new Set((latestState && latestState.whitelistPackages) || []);
     listEl.innerHTML = '';
     apps.forEach(function (a) {
+      const isProt = wl.has(a.pkg);
       const row = document.createElement('div');
       row.className = 'cache-item';
-      row.innerHTML = '<div><div class="sensor-name">' + escapeHtml(a.name) + '</div>' +
+      row.innerHTML = '<div><div class="sensor-name">' + (isProt ? '🛡️ ' : '') + escapeHtml(a.name) + '</div>' +
         '<div class="sensor-vendor tabular">Önbellek: <strong style="color:var(--warn)">' + A.formatBytes(a.cacheBytes) + '</strong> • Veri (Korumalı): ' + A.formatBytes(a.dataBytes) + '</div></div>';
       const btn = document.createElement('button');
       btn.className = 'act-pill stop';
@@ -1499,6 +1587,170 @@
       row.appendChild(btn);
       listEl.appendChild(row);
     });
+  }
+
+  function getFilteredCacheTargets() {
+    const apps = (latestCacheAudit && Array.isArray(latestCacheAudit.apps)) ? latestCacheAudit.apps : [];
+    const s = (latestState && latestState.settings) ? latestState.settings : {};
+    const skipWl = s.cacheSkipWhitelist !== false;
+    const includeSys = !!s.cacheIncludeSystem;
+    const wl = new Set((latestState && latestState.whitelistPackages) || []);
+    return apps.filter(function (a) {
+      if (!a || !a.pkg || a.pkg === 'com.erhan.pildoktoru') return false;
+      if ((a.cacheBytes || 0) < 1024 * 1024) return false;
+      if (skipWl && wl.has(a.pkg)) return false;
+      if (!includeSys && a.isSystem) return false;
+      return true;
+    });
+  }
+
+  function renderCacheAssistantUi() {
+    const accOn = latestPerms ? !!latestPerms.accessibilityCache : (isNative && window.PilNative.isCacheAssistantEnabled ? window.PilNative.isCacheAssistantEnabled() : false);
+    const sdkInt = latestPerms ? (latestPerms.sdkInt || 0) : 0;
+    const targets = getFilteredCacheTargets();
+    const totalTargetBytes = targets.reduce(function (acc, x) { return acc + (x.cacheBytes || 0); }, 0);
+
+    const pill = $('cacheAssistPill');
+    const sub = $('cacheAssistSub');
+    const btnClean = $('btnCleanAllCaches');
+    const btnStop = $('btnStopCacheClean');
+    const btnAcc = $('btnOpenAccSettings');
+    const hint = $('accRestrictedHint');
+
+    if (pill) {
+      if (cacheSweepRunning) {
+        pill.textContent = 'Temizleniyor...';
+        pill.className = 'status-pill accent';
+      } else if (accOn) {
+        pill.textContent = '✓ Asistan Aktif';
+        pill.className = 'status-pill good';
+      } else {
+        pill.textContent = 'Asistan Kapalı';
+        pill.className = 'status-pill';
+      }
+    }
+    if (sub) {
+      if (accOn) {
+        sub.textContent = targets.length > 0
+          ? (targets.length + ' uygulama seçili (~' + A.formatBytes(totalTargetBytes) + ') — tek tıkla güvenle temizlemeye hazır')
+          : 'Asistan aktif — temizlenecek 1 MB+ önbellek bulunmuyor';
+      } else {
+        sub.textContent = 'Tek-tık temizleme için Asistanı açabilir veya izinsiz "Sıralı Manuel" kullanabilirsiniz';
+      }
+    }
+    if (btnClean) {
+      btnClean.disabled = cacheSweepRunning;
+      btnClean.textContent = cacheSweepRunning
+        ? '⏳ Temizleniyor...'
+        : ('🧹 Tüm Önbellekleri Temizle' + (targets.length > 0 ? (' (' + targets.length + ')') : ''));
+    }
+    if (btnStop) btnStop.classList.toggle('hidden', !cacheSweepRunning);
+    if (btnAcc) btnAcc.classList.toggle('hidden', accOn);
+    if (hint) hint.classList.toggle('hidden', accOn || sdkInt < 33);
+
+    const mBar = $('manualCacheQueueBar');
+    if (mBar) {
+      if (manualCacheQueue.length > 0 && manualCacheIdx < manualCacheQueue.length) {
+        const cur = manualCacheQueue[manualCacheIdx];
+        mBar.classList.remove('hidden');
+        if ($('manualCacheQueueText')) {
+          $('manualCacheQueueText').textContent = 'Sıralı Tur (' + (manualCacheIdx + 1) + '/' + manualCacheQueue.length + '): ' + cur.name + ' (' + A.formatBytes(cur.cacheBytes) + ')';
+        }
+      } else {
+        mBar.classList.add('hidden');
+      }
+    }
+  }
+
+  function triggerBulkCacheClean() {
+    if (cacheSweepRunning) return;
+    if (!latestCacheAudit || !latestCacheAudit.permissionGranted) {
+      showToast('Önce önbellek taraması için Kullanım Erişimi iznini açın.');
+      if (isNative) window.PilNative.openUsageAccessSettings();
+      return;
+    }
+    const targets = getFilteredCacheTargets();
+    if (targets.length === 0) {
+      showToast('Seçili filtrelerde 1 MB üstü temizlenecek önbellek bulunamadı.');
+      return;
+    }
+    const accOn = latestPerms ? !!latestPerms.accessibilityCache : false;
+    if (isNative && !accOn) {
+      showToast('Tek-tık otomatik tıklama için Erişilebilirlik → "Pil Doktoru Pro — Güvenli Önbellek Asistanı"nı açın.');
+      if (window.PilNative.openAccessibilitySettings) window.PilNative.openAccessibilitySettings();
+      return;
+    }
+
+    const totalMb = A.formatBytes(targets.reduce(function (a, b) { return a + (b.cacheBytes || 0); }, 0));
+    if (!confirm(targets.length + ' uygulamanın toplam ~' + totalMb + ' önbelleği Android\'in resmi "Önbelleği Temizle" butonuyla temizlenecek.\n\nKişisel verileriniz ve dosyalarınız kesinlikle korunur. Başlatılsın mı?')) {
+      return;
+    }
+
+    cacheSweepRunning = true;
+    manualCacheQueue = [];
+    if ($('cacheSweepProgressBox')) $('cacheSweepProgressBox').classList.remove('hidden');
+    if ($('cacheSweepText')) $('cacheSweepText').textContent = 'Güvenli önbellek turu başlatılıyor...';
+    if ($('cacheSweepCount')) $('cacheSweepCount').textContent = '0/' + targets.length;
+    if ($('cacheSweepFill')) $('cacheSweepFill').style.width = '5%';
+    renderCacheAssistantUi();
+
+    if (isNative && window.PilNative.startBulkCacheClean) {
+      try {
+        const res = JSON.parse(window.PilNative.startBulkCacheClean(JSON.stringify(targets)));
+        if (!res || !res.ok) {
+          cacheSweepRunning = false;
+          renderCacheAssistantUi();
+          showToast((res && res.error) ? res.error : 'Önbellek asistanı başlatılamadı.');
+          if (res && res.needsAccessibility && window.PilNative.openAccessibilitySettings) {
+            window.PilNative.openAccessibilitySettings();
+          }
+        }
+      } catch (e) {
+        cacheSweepRunning = false;
+        renderCacheAssistantUi();
+      }
+    } else {
+      let i = 0;
+      let freed = 0;
+      const t = setInterval(function () {
+        if (!cacheSweepRunning || i >= targets.length) {
+          clearInterval(t);
+          window.onNativeCacheSweepDone(JSON.stringify({ ok: true, aborted: false, total: targets.length, cleanedCount: i, skippedCount: 0, freedBytesEst: freed }));
+          return;
+        }
+        freed += targets[i].cacheBytes;
+        i++;
+        window.onNativeCacheSweepProgress(JSON.stringify({ index: i, total: targets.length, appName: targets[i - 1].name, cleanedCount: i, skippedCount: 0, freedBytesEst: freed, message: 'Temizlendi: ' + targets[i - 1].name }));
+      }, 450);
+    }
+  }
+
+  function startManualCacheTour() {
+    const targets = getFilteredCacheTargets();
+    if (targets.length === 0) {
+      showToast('Temizlenecek 1 MB üstü uygulama bulunamadı.');
+      return;
+    }
+    manualCacheQueue = targets;
+    manualCacheIdx = 0;
+    renderCacheAssistantUi();
+    advanceManualCacheTour();
+  }
+
+  function advanceManualCacheTour() {
+    if (manualCacheIdx >= manualCacheQueue.length) {
+      manualCacheQueue = [];
+      manualCacheIdx = 0;
+      renderCacheAssistantUi();
+      showToast('Sıralı manuel önbellek turu tamamlandı!');
+      startAppCacheAudit();
+      return;
+    }
+    const cur = manualCacheQueue[manualCacheIdx];
+    manualCacheIdx++;
+    renderCacheAssistantUi();
+    showToast(cur.name + ' → Depolama → Önbelleği Temizle (Geri dönünce Sonrakini Aç\'a basın)');
+    if (isNative) window.PilNative.openAppSettings(cur.pkg);
   }
 
   // =========================================================================
@@ -1674,6 +1926,7 @@
       { key: 'usageStats', name: 'Kullanım Erişimi (Uygulama Analizi)', desc: 'Hangi uygulamanın pil tükettiğini ölçmek için', ok: p.usageStats, action: function () { if (isNative) window.PilNative.openUsageAccessSettings(); } },
       { key: 'overlay', name: 'Üstte Göster (Yüzen Mini HUD)', desc: 'Diğer uygulamalar üzerinde canlı W/mA/°C göstergesi', ok: p.overlay, action: function () { if (isNative) window.PilNative.openOverlaySettings(); } },
       { key: 'installPackages', name: 'Uygulama İçi Güncelleme (Bilinmeyen Kaynak)', desc: 'Tarayıcı açmadan yeni sürümleri tek tıkla yüklemek için', ok: p.installPackages !== false, optional: true, action: function () { if (isNative && window.PilNative.openInstallUnknownAppsSettings) window.PilNative.openInstallUnknownAppsSettings(); } },
+      { key: 'accessibilityCache', name: 'Güvenli Önbellek Asistanı (Opsiyonel)', desc: 'Tek tuşla tüm uygulama önbelleklerini temizlemek için (yalnızca siz başlatınca çalışır)', ok: !!p.accessibilityCache, optional: true, action: function () { if (isNative && window.PilNative.openAccessibilitySettings) window.PilNative.openAccessibilitySettings(); } },
       { key: 'phoneState', name: 'Hücresel Ağ & 5G/LTE Teşhisi', desc: 'Mobil veri durumu, 5G/LTE ağ tipi ve operatör bilgisi için', ok: p.phoneState, action: function () { if (isNative) window.PilNative.requestCorePermissions(); } },
       { key: 'location', name: 'Konum (Opsiyonel — Wi-Fi Adı / SSID)', desc: 'Sadece bağlı Wi-Fi ağ adını göstermek için (sinyal/hız izinsiz çalışır)', ok: p.location, optional: true, action: function () { if (isNative) window.PilNative.requestCorePermissions(); } }
     ];
@@ -1921,9 +2174,18 @@
     if ($('setPowerMode')) $('setPowerMode').value = s.powerMode || 'eco';
     $('setSampleInterval').value = String(s.sampleIntervalMs || 2000);
 
+    // Seçmeli önbellek temizleyici ayarları (v1.4.0)
+    if ($('setCacheSkipWhitelist')) $('setCacheSkipWhitelist').checked = s.cacheSkipWhitelist !== false;
+    if ($('setCacheIncludeSystem')) $('setCacheIncludeSystem').checked = !!s.cacheIncludeSystem;
+    if ($('setAutoCacheAlert')) $('setAutoCacheAlert').checked = !!s.autoCacheAlertEnabled;
+    const cThr = s.autoCacheThresholdMb || 500;
+    if ($('setAutoCacheThresholdMb')) $('setAutoCacheThresholdMb').value = String(cThr);
+    if ($('lblAutoCacheMb')) $('lblAutoCacheMb').textContent = cThr + ' MB';
+
     if (latestSnap && latestSnap.detectedDesignMah) {
       $('calibAutoHint').textContent = 'Otomatik algılanan: ' + latestSnap.detectedDesignMah + ' mAh' +
-        (latestSnap.polarityInverted ? ' • Ters polarite otomatik düzeltildi' : '');
+        (latestSnap.polarityInverted ? ' • Ters polarite' : ' • Normal polarite') +
+        (latestSnap.polarityCalibrated ? ' (prizsiz doğrulandı)' : ' (kalibrasyon için 1 kez prizden çekin)');
     }
     renderAlarmLogs();
   }
@@ -2000,6 +2262,15 @@
     $('btnGoPermHub').addEventListener('click', function () { switchTab('protect'); });
     if ($('btnGoUpdater')) {
       $('btnGoUpdater').addEventListener('click', function () { switchTab('protect'); });
+    }
+    if ($('btnDisableDualCell')) {
+      $('btnDisableDualCell').addEventListener('click', function () {
+        haptic();
+        persistSettingsPatch({ dualCell: false });
+        if ($('setDualCell')) $('setDualCell').checked = false;
+        showToast('Çift Hücreli Mod (2×) kapatıldı — gerçek tek hücreli değerler gösteriliyor.');
+        setTimeout(fetchLiveTelemetry, 250);
+      });
     }
     if ($('btnCheckUpdate')) {
       $('btnCheckUpdate').addEventListener('click', function () { haptic(); triggerUpdateCheck(false); });
@@ -2093,6 +2364,78 @@
       if (isNative) window.PilNative.openSystemSetting('storage');
       else showToast('Android Depolama ayarlarını açar');
     });
+
+    // Seçmeli Tek-Tık Önbellek Asistanı bağlantıları (v1.4.0)
+    if ($('btnCleanAllCaches')) {
+      $('btnCleanAllCaches').addEventListener('click', function () { haptic(); triggerBulkCacheClean(); });
+    }
+    if ($('btnStopCacheClean')) {
+      $('btnStopCacheClean').addEventListener('click', function () {
+        haptic();
+        cacheSweepRunning = false;
+        if (isNative && window.PilNative.stopBulkCacheClean) window.PilNative.stopBulkCacheClean();
+        renderCacheAssistantUi();
+        showToast('Önbellek temizleme turu durduruldu.');
+      });
+    }
+    if ($('btnOpenAccSettings')) {
+      $('btnOpenAccSettings').addEventListener('click', function () {
+        haptic();
+        showToast('Erişilebilirlik → "Pil Doktoru Pro — Güvenli Önbellek Asistanı"nı açın.');
+        if (isNative && window.PilNative.openAccessibilitySettings) window.PilNative.openAccessibilitySettings();
+      });
+    }
+    if ($('btnOpenAppDetailsFromCache')) {
+      $('btnOpenAppDetailsFromCache').addEventListener('click', function () {
+        haptic();
+        if (isNative) window.PilNative.openAppDetailsSettings();
+      });
+    }
+    if ($('btnManualCacheTour')) {
+      $('btnManualCacheTour').addEventListener('click', function () { haptic(); startManualCacheTour(); });
+    }
+    if ($('btnManualCacheNext')) {
+      $('btnManualCacheNext').addEventListener('click', function () { haptic(); advanceManualCacheTour(); });
+    }
+    if ($('btnManualCacheStop')) {
+      $('btnManualCacheStop').addEventListener('click', function () {
+        haptic();
+        manualCacheQueue = [];
+        manualCacheIdx = 0;
+        renderCacheAssistantUi();
+        startAppCacheAudit();
+      });
+    }
+    if ($('setCacheSkipWhitelist')) {
+      $('setCacheSkipWhitelist').addEventListener('change', function () {
+        haptic();
+        persistSettingsPatch({ cacheSkipWhitelist: this.checked });
+        renderCacheAssistantUi();
+      });
+    }
+    if ($('setCacheIncludeSystem')) {
+      $('setCacheIncludeSystem').addEventListener('change', function () {
+        haptic();
+        persistSettingsPatch({ cacheIncludeSystem: this.checked });
+        renderCacheAssistantUi();
+      });
+    }
+    if ($('setAutoCacheAlert')) {
+      $('setAutoCacheAlert').addEventListener('change', function () {
+        haptic();
+        persistSettingsPatch({ autoCacheAlertEnabled: this.checked });
+        showToast(this.checked ? 'Günlük önbellek eşiği bildirimi açıldı' : 'Önbellek eşiği bildirimi kapatıldı');
+      });
+    }
+    if ($('setAutoCacheThresholdMb')) {
+      $('setAutoCacheThresholdMb').addEventListener('input', function () {
+        if ($('lblAutoCacheMb')) $('lblAutoCacheMb').textContent = this.value + ' MB';
+      });
+      $('setAutoCacheThresholdMb').addEventListener('change', function () {
+        persistSettingsPatch({ autoCacheThresholdMb: parseInt(this.value, 10) || 500 });
+        showToast('Önbellek uyarı eşiği: ' + this.value + ' MB');
+      });
+    }
 
     // Uygulama kullanım filtresi
     $('usageRangeRow').addEventListener('click', function (ev) {

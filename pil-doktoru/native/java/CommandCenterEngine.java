@@ -542,6 +542,29 @@ public final class CommandCenterEngine {
         return out.toString();
     }
 
+    /** Hızlı toplam uygulama önbelleği (salt-okunur, yalnızca seçmeli eşik bildirimi için). */
+    public static long readTotalAppCacheBytes(Context ctx) {
+        if (Build.VERSION.SDK_INT < 26) return 0L;
+        try {
+            Context appCtx = ctx.getApplicationContext();
+            if (!BatteryReader.hasUsageStatsPermission(appCtx)) return 0L;
+            StorageStatsManager ssm = (StorageStatsManager) appCtx.getSystemService(Context.STORAGE_STATS_SERVICE);
+            PackageManager pm = appCtx.getPackageManager();
+            if (ssm == null || pm == null) return 0L;
+            long total = 0L;
+            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+            for (ApplicationInfo ai : apps) {
+                try {
+                    StorageStats st = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, ai.packageName, Process.myUserHandle());
+                    total += Math.max(0L, st.getCacheBytes());
+                } catch (Throwable ignored) {}
+            }
+            return total;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
     /** Yalnızca Pil Doktoru Pro'nun kendi geçici dışa aktarım dosyalarını siler (sıfır risk). */
     public static long clearOwnTempCache(Context ctx) {
         File dir = new File(ctx.getApplicationContext().getCacheDir(), "exports");

@@ -37,6 +37,8 @@ public class MainActivity extends BridgeActivity {
     private static WeakReference<MainActivity> activeInstance = new WeakReference<MainActivity>(null);
     private final ExecutorService bgExecutor = Executors.newCachedThreadPool();
 
+    private volatile String pendingOpenTab = null;
+
     public static void pushLiveTick(final String payloadJson) {
         final MainActivity act = activeInstance.get();
         if (act == null || act.isFinishing() || act.isDestroyed()) return;
@@ -55,10 +57,23 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    public static void pushCacheSweepProgress(final String payloadJson) {
+        final MainActivity act = activeInstance.get();
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        act.notifyWebCallback("onNativeCacheSweepProgress", payloadJson);
+    }
+
+    public static void pushCacheSweepDone(final String payloadJson) {
+        final MainActivity act = activeInstance.get();
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        act.notifyWebCallback("onNativeCacheSweepDone", payloadJson);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeInstance = new WeakReference<MainActivity>(this);
+        captureOpenTabIntent(getIntent());
 
         // İzleme açıksa arka plan servisini otomatik başlat
         bgExecutor.execute(new Runnable() {
@@ -94,12 +109,33 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureOpenTabIntent(intent);
+    }
+
+    private void captureOpenTabIntent(Intent intent) {
+        if (intent == null) return;
+        String tab = intent.getStringExtra("open_tab");
+        if (tab != null && !tab.isEmpty()) {
+            pendingOpenTab = tab;
+            intent.removeExtra("open_tab");
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         activeInstance = new WeakReference<MainActivity>(this);
         PilMonitorService.setUiVisible(true);
         notifyWebCallback("onNativeAppVisibility", "true");
         notifyWebCallback("onNativePermissionsUpdated", buildPermissionsJson());
+        if (pendingOpenTab != null) {
+            String target = pendingOpenTab;
+            pendingOpenTab = null;
+            notifyWebCallback("onNativeOpenTab", target);
+        }
         PilMonitorService svc = PilMonitorService.getInstance();
         if (svc != null) {
             svc.applyOverlayPreference();
@@ -184,6 +220,8 @@ public class MainActivity extends BridgeActivity {
         public boolean saveSettings(final String settingsJson) {
             boolean ok = PilStorage.updateSettings(MainActivity.this, settingsJson);
             if (ok) {
+                final boolean calibChanged = settingsJson != null
+                    && (settingsJson.contains("\"dualCell\"") || settingsJson.contains("\"polarityMode\""));
                 bgExecutor.execute(new Runnable() {
                     @Override
                     public void run() {
@@ -192,6 +230,9 @@ public class MainActivity extends BridgeActivity {
                             if (s.optBoolean("monitorEnabled", true)) {
                                 PilMonitorService.startMonitor(MainActivity.this);
                                 PilMonitorService.rescheduleNow();
+                                if (calibChanged) {
+                                    PilMonitorService.resetCalibrationPeaks();
+                                }
                             } else {
                                 PilMonitorService.stopMonitor(MainActivity.this);
                             }
@@ -595,6 +636,42 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+
+        // === SEÇMELİ GÜVENLİ TEK-TIK ÖNBELLEK ASİSTANI (v1.4.0) ===
+
+        @JavascriptInterface
+        public boolean isCacheAssistantEnabled() {
+            return CacheCleanerAccessibilityService.isEnabled(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getCacheSweepStatusJson() {
+            return CacheCleanerAccessibilityService.getStatusJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (Throwable ignored) {
+                        openAppDetailsSettings();
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String startBulkCacheClean(String targetsJson) {
+            return CacheCleanerAccessibilityService.startSweep(MainActivity.this, targetsJson).toString();
+        }
+
+        @JavascriptInterface
+        public void stopBulkCacheClean() {
+            CacheCleanerAccessibilityService.stopSweep(MainActivity.this);
+        }
     }
 
     private String buildPermissionsJson() {
@@ -607,6 +684,7 @@ public class MainActivity extends BridgeActivity {
             boolean usageStats = BatteryReader.hasUsageStatsPermission(this);
             boolean overlay = FloatingHudManager.canDraw(this);
             boolean installPackages = AppUpdater.canInstallPackages(this);
+            boolean accessibilityCache = CacheCleanerAccessibilityService.isEnabled(this);
             boolean batteryIgnored = true;
             if (Build.VERSION.SDK_INT >= 23) {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -618,6 +696,7 @@ public class MainActivity extends BridgeActivity {
             obj.put("usageStats", usageStats);
             obj.put("overlay", overlay);
             obj.put("installPackages", installPackages);
+            obj.put("accessibilityCache", accessibilityCache);
             obj.put("phoneState", phoneState);
             obj.put("location", location);
             obj.put("serviceRunning", PilMonitorService.isRunning());

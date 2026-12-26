@@ -13,7 +13,7 @@
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">⚡</div>
         <div>
-          <div class="brand-title">Pil Doktoru <span id="appVersionBadge" class="pro-tag">PRO v1.3.0</span></div>
+          <div class="brand-title">Pil Doktoru <span id="appVersionBadge" class="pro-tag">PRO v1.4.0</span></div>
           <div id="topSubTitle" class="brand-sub">Gerçek zamanlı pil & donanım laboratuvarı</div>
         </div>
       </div>
@@ -48,6 +48,16 @@
           </div>
         </div>
 
+        <div id="dualCellWarnBanner" class="dual-cell-banner hidden">
+          <div class="alert-banner-row">
+            <div>
+              <div class="dual-cell-banner-title">⚠️ Çift Hücreli Mod (2×) Uyumsuz!</div>
+              <div id="dualCellWarnDesc" class="alert-banner-desc">Bu cihaz tek hücreli görünüyor; 2× açık olduğu için akım, Watt ve kapasite iki kat fazla görünüyor.</div>
+            </div>
+            <button id="btnDisableDualCell" class="btn btn-sm btn-primary">2× Kapat</button>
+          </div>
+        </div>
+
         <!-- HERO TELEMETRİ GÖSTERGESİ -->
         <div class="card hero-card" id="heroCard">
           <div class="hero-top">
@@ -68,6 +78,7 @@
               </div>
               <div id="heroCurrentLine" class="hero-current">-- mA • -- V</div>
               <div id="heroSourceLine" class="hero-source">Güç Kaynağı: --</div>
+              <div id="heroEvidenceLine" class="hero-evidence"></div>
             </div>
           </div>
           <div id="heroThrottleHint" class="form-hint hidden" style="margin-top:8px;color:#7dd3fc;"></div>
@@ -454,12 +465,80 @@
           </div>
         </div>
 
-        <!-- ALT SEKME 3D: %100 RİSKSİZ UYGULAMA ÖNBELLEK (CACHE) DENETÇİSİ -->
+        <!-- ALT SEKME 3D: %100 RİSKSİZ UYGULAMA ÖNBELLEK (CACHE) DENETÇİSİ & TEK-TIK TEMİZLEYİCİ -->
         <div id="cmd-cache" class="cmd-pane">
           <div class="card safety-card">
-            <div class="safety-title">🛡️ %100 Güvenli Önbellek Denetimi</div>
+            <div class="safety-title">🛡️ %100 Güvenli Önbellek Koruması</div>
             <div class="safety-desc">
-              Kişisel dosya yollarınıza (<code>Documents/</code>, <code>Download/</code>, <code>OtoSMS</code>, fotoğraflar vb.) <strong>ASLA</strong> dokunulmaz ve dosya silme izni istenmez. Yalnızca Android'in resmi paket önbellek boyutları okunur.
+              Kişisel dosya yollarınıza (<code>Documents/</code>, <code>Download/</code>, <code>OtoSMS</code>, fotoğraflar vb.) <strong>ASLA</strong> dokunulmaz ve dosya silme izni istenmez. Tek-tık asistan yalnızca Android'in resmi <strong>"Önbelleği Temizle"</strong> düğmesine basar; <em>"Veriyi Sil"</em> düğmesini kesinlikle reddeder.
+            </div>
+          </div>
+
+          <!-- SEÇMELİ TEK-TIK & EŞİK BİLDİRİMLİ ÖNBELLEK ASİSTANI (v1.4.0) -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">⚡ Tek Tuşla & Seçmeli Önbellek Temizleme</div>
+                <div id="cacheAssistSub" class="card-sub">Yalnızca siz etkinleştirip başlattığınızda çalışır (varsayılan kapalı)</div>
+              </div>
+              <span id="cacheAssistPill" class="status-pill">Asistan Kapalı</span>
+            </div>
+
+            <div id="cacheSweepProgressBox" class="upd-progress-wrap hidden">
+              <div class="upd-progress-head">
+                <span id="cacheSweepText">Temizleniyor...</span>
+                <strong id="cacheSweepCount" class="tabular">0/0</strong>
+              </div>
+              <div class="progress-bar"><div id="cacheSweepFill" class="progress-fill good" style="width:0%"></div></div>
+              <div id="cacheSweepFreed" class="metric-sub tabular" style="margin-top:4px;">Tahmini kazanım: 0 MB</div>
+            </div>
+
+            <div id="manualCacheQueueBar" class="manual-queue-bar hidden">
+              <div id="manualCacheQueueText" class="manual-queue-title">Sıralı Tur Hazır</div>
+              <div class="upd-actions">
+                <button id="btnManualCacheNext" class="btn btn-xs btn-primary">▶ Sonrakini Aç</button>
+                <button id="btnManualCacheStop" class="btn btn-xs btn-ghost">Bitir</button>
+              </div>
+            </div>
+
+            <div class="upd-actions" style="margin-bottom:10px;">
+              <button id="btnCleanAllCaches" class="btn btn-sm btn-primary">🧹 Tüm Önbellekleri Temizle</button>
+              <button id="btnStopCacheClean" class="btn btn-sm btn-danger-ghost hidden">⏹ Durdur</button>
+              <button id="btnOpenAccSettings" class="btn btn-sm btn-ghost">🔓 Asistanı Aç</button>
+              <button id="btnManualCacheTour" class="btn btn-sm btn-ghost">📋 Sıralı Manuel</button>
+            </div>
+
+            <div id="accRestrictedHint" class="form-hint hidden" style="margin-bottom:10px;color:#fcd34d;">
+              Android 13+ cihazlarda Erişilebilirlik gri görünürse: Uygulama Bilgisi → sağ üst <strong>⋮</strong> → <strong>"Kısıtlı ayarlara izin ver"</strong> açın.
+              <button id="btnOpenAppDetailsFromCache" class="act-pill sleep" style="margin-left:4px;">Uygulama Bilgisi</button>
+            </div>
+
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">🛡️ Korumalı Listeyi Atla</div>
+                  <div class="toggle-desc">Korumalı (Whitelist) uygulamaların önbelleğine dokunmaz</div>
+                </div>
+                <input id="setCacheSkipWhitelist" type="checkbox" class="switch" checked />
+              </label>
+              <label class="toggle-row">
+                <div>
+                  <div class="toggle-title">⚙️ Sistem Uygulamalarını Dahil Et</div>
+                  <div class="toggle-desc">Kapalıysa yalnızca kullanıcı uygulamalarının önbelleği temizlenir</div>
+                </div>
+                <input id="setCacheIncludeSystem" type="checkbox" class="switch" />
+              </label>
+              <div class="alarm-block">
+                <label class="toggle-row">
+                  <div>
+                    <div class="toggle-title">🔔 Otomatik Önbellek Eşiği Bildirimi (Seçmeli)</div>
+                    <div class="toggle-desc">Eşik: <strong id="lblAutoCacheMb">500 MB</strong> aşılınca günde 1 kez tek-tık temizleme uyarısı verir</div>
+                  </div>
+                  <input id="setAutoCacheAlert" type="checkbox" class="switch" />
+                </label>
+                <input id="setAutoCacheThresholdMb" type="range" min="200" max="2000" step="100" value="500" class="range-sm" />
+                <div class="form-hint">Not: Android root olmadan arka planda gizlice başka uygulamanın önbelleğini silmeye izin vermez; ekranınızı habersiz ele geçirmek yerine eşik aşılınca bildirim verir, tek dokunuşla temizlersiniz.</div>
+              </div>
             </div>
           </div>
 
@@ -587,19 +666,19 @@
            SEKME 5: KORUMA, ALARMLAR, KALİBRASYON & TAM YETKİ MERKEZİ
       ========================================================== -->
       <section id="tab-protect" class="tab-panel">
-        <!-- TARAYICISIZ UYGULAMA İÇİ GÜNCELLEYİCİ (v1.3.0) -->
+        <!-- TARAYICISIZ UYGULAMA İÇİ GÜNCELLEYİCİ (v1.3.0+) -->
         <div id="updaterCard" class="card updater-card">
           <div class="card-header">
             <div>
               <div class="card-title">🔄 Uygulama İçi Güncelleme (Tek Tık)</div>
               <div id="updSubtitle" class="card-sub">Tarayıcı açmadan doğrudan indirir; mevcut ayar ve izinleri koruyarak günceller</div>
             </div>
-            <span id="updStatusPill" class="status-pill good">v1.3.0</span>
+            <span id="updStatusPill" class="status-pill good">v1.4.0</span>
           </div>
           <div class="upd-meta-grid">
             <div class="upd-meta-box">
               <div class="upd-meta-lbl">Kurulu Sürüm</div>
-              <div id="updCurrentVal" class="upd-meta-val tabular">v1.3.0</div>
+              <div id="updCurrentVal" class="upd-meta-val tabular">v1.4.0</div>
             </div>
             <div class="upd-meta-box">
               <div class="upd-meta-lbl">GitHub Son Sürüm</div>
@@ -786,7 +865,7 @@
             <label class="toggle-row">
               <div>
                 <div class="toggle-title">Çift Hücreli Pil Modu (Dual-Cell 2×)</div>
-                <div class="toggle-desc">65W–120W seri çift bataryalı cihazlarda akım/kapasiteyi 2× düzeltir</div>
+                <div class="toggle-desc">Yalnızca 65W–120W çift bataryalı telefonlar içindir (tablet ve standart cihazlarda KAPALI tutun)</div>
               </div>
               <input id="setDualCell" type="checkbox" class="switch" />
             </label>

@@ -1467,4 +1467,36 @@ input[type="range"] {
   white-space: normal;
 }
 
+/* ÖLÇÜM KANITI, DUAL-CELL UYARISI & ÖNBELLEK ASİSTANI (v1.4.0) */
+.hero-evidence {
+  font-size: 11px;
+  color: #7dd3fc;
+  margin-top: 3px;
+  overflow-wrap: break-word;
+}
+
+.dual-cell-banner {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(245, 158, 11, 0.14));
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  border-radius: var(--radius);
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  max-width: 100%;
+  overflow: hidden;
+}
+.dual-cell-banner-title { font-weight: 800; font-size: 13px; color: #fca5a5; }
+
+.manual-queue-bar {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.manual-queue-title { font-size: 12px; font-weight: 750; color: #7dd3fc; }
+
+
 

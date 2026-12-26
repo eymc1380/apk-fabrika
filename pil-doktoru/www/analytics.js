@@ -67,70 +67,98 @@
   }
 
   /**
-   * Şarj hızını ve protokol sınıfını belirler:
-   * AOSP anlaşmalı adaptör gücü (max_charging_voltage × max_charging_current),
-   * Samsung hv_charger / online bayrakları, USB yüksek voltaj, ekran-kapalı pik Watt
-   * ve anlık net batarya gücünü birlikte değerlendirir.
+   * Şarj hızını ve protokol sınıfını %100 gerçek sensör ve protokol kanıtlarıyla belirler:
+   * - Asla tek anlık peakW sıçramasını hızlı şarj sanmaz.
+   * - Donanım protokolü (hv_charger, USB >= 7.5V, negotiatedMaxW >= 15W, Samsung online)
+   *   raporlanmadıkça "(AFC/QC/PD)" etiketi basmaz.
+   * - Prizdeyken net akım negatifse (ekran tüketimi adaptörü aşıyorsa) "Şarj Yetersiz" uyarısı verir.
    */
   function classifyCharger(snap, activeSession) {
-    if (!snap) return { label: 'Bekleniyor', badge: 'muted', tier: 'idle', throttledHint: '' };
-    if (snap.isFull) return { label: 'Tam Dolu', badge: 'good', tier: 'full', throttledHint: '' };
+    if (!snap) return { label: 'Bekleniyor', badge: 'muted', tier: 'idle', throttledHint: '', evidence: '' };
+    if (snap.isFull) return { label: 'Tam Dolu', badge: 'good', tier: 'full', throttledHint: '', evidence: 'Pil %100 dolu' };
     if (!snap.isPlugged && !snap.isCharging) {
       const ma = isFiniteNum(snap.currentMa) ? Math.abs(snap.currentMa) : 0;
-      if (ma > 1400) return { label: 'Yüksek Deşarj', badge: 'danger', tier: 'heavy_drain', throttledHint: '' };
-      if (ma > 650) return { label: 'Aktif Kullanım', badge: 'warn', tier: 'active_drain', throttledHint: '' };
-      return { label: 'Pil Kullanımda', badge: 'accent', tier: 'drain', throttledHint: '' };
+      if (ma > 1400) return { label: 'Yüksek Deşarj', badge: 'danger', tier: 'heavy_drain', throttledHint: '', evidence: 'Anlık tüketim: ' + Math.round(ma) + ' mA' };
+      if (ma > 650) return { label: 'Aktif Kullanım', badge: 'warn', tier: 'active_drain', throttledHint: '', evidence: 'Anlık tüketim: ' + Math.round(ma) + ' mA' };
+      return { label: 'Pil Kullanımda', badge: 'accent', tier: 'drain', throttledHint: '', evidence: 'Prizsiz çalışma' };
     }
 
-    const liveW = isFiniteNum(snap.powerW) ? Math.max(0, snap.powerW) : 0;
+    const signedMa = isFiniteNum(snap.currentMa) ? snap.currentMa : null;
+    const rawW = isFiniteNum(snap.powerW) ? snap.powerW : 0;
+    const liveW = Math.max(0, rawW);
     const negW = isFiniteNum(snap.negotiatedMaxW) ? snap.negotiatedMaxW : 0;
     const offPeakW = (activeSession && isFiniteNum(activeSession.screenOffPeakW)) ? activeSession.screenOffPeakW : 0;
-    const peakW = (activeSession && isFiniteNum(activeSession.peakW)) ? activeSession.peakW : 0;
     const usbMv = isFiniteNum(snap.usbVoltageMv) ? snap.usbVoltageMv : 0;
     const negMv = isFiniteNum(snap.negotiatedVoltageMv) ? snap.negotiatedVoltageMv : 0;
-    const hv = !!snap.hvCharger || usbMv >= 7500 || negMv >= 7500;
     const samOnline = isFiniteNum(snap.samsungOnline) ? snap.samsungOnline : -1;
+    const samFastType = snap.samsungChargeType === 1;
+    const hv = !!snap.hvCharger || usbMv >= 7500 || negMv >= 7500;
     const plugged = snap.plugged || 0;
     const level = isFiniteNum(snap.level) ? snap.level : 0;
 
-    // Etkin adaptör sınıf gücü (ekran açıkken net güç 2-4W düşük çıkabilir)
-    const refW = Math.max(liveW, negW, offPeakW, peakW);
+    // Prizde olmasına rağmen net akım negatifse (tüketim adaptörü aşıyor!)
+    if (signedMa !== null && signedMa < -30) {
+      return {
+        label: 'Şarj Yetersiz (Pilden Yiyor)',
+        badge: 'danger',
+        tier: 'deficit',
+        evidence: 'Net akım ' + Math.round(signedMa) + ' mA (' + rawW.toFixed(1) + 'W) — Tüketim adaptörü aşıyor',
+        throttledHint: 'Priz takılı olmasına rağmen cihaz şu an şarj almak yerine pilden tüketiyor. Kablo/adaptör zayıf olabilir veya ekran tüketimi adaptör gücünü aşıyor.'
+      };
+    }
+
+    // Protokol kanıtı: Yalnızca donanımın açıkça bildirdiği hızlı şarj bayrakları
+    const hasProtocolFast = hv || negW >= 15 || samOnline === 24 || samOnline === 25 || samOnline === 26 || samOnline === 27 || samFastType;
+    const sustainedW = Math.max(liveW, offPeakW);
+    const refW = Math.max(sustainedW, negW);
+
+    const evParts = [];
+    if (negW > 0) evParts.push('Adaptör Anlaşması: ' + negW.toFixed(0) + 'W' + (negMv > 0 ? ('/' + (negMv / 1000).toFixed(0) + 'V') : ''));
+    if (usbMv >= 7500) evParts.push('USB ' + (usbMv / 1000).toFixed(1) + 'V');
+    if (snap.hvCharger || samOnline >= 24 || samFastType) evParts.push('Samsung HV Protokolü');
+    if (evParts.length === 0) {
+      evParts.push('Anlık Ölçüm: +' + liveW.toFixed(1) + 'W' + (offPeakW > liveW + 0.5 ? (' • Kapalı: ' + offPeakW.toFixed(1) + 'W') : '') + ' (Hızlı protokol bayrağı yok)');
+    }
+    const evidence = evParts.join(' • ');
 
     let throttledHint = '';
-    if (snap.screenOn && (hv || negW >= 12 || offPeakW >= 12) && liveW > 0.5 && liveW < Math.max(10.5, refW * 0.65)) {
+    if (snap.screenOn && hasProtocolFast && liveW > 0.5 && liveW < Math.max(10.5, refW * 0.65)) {
       throttledHint = level >= 80
         ? 'Pil %80 üstünde (CV koruma aşaması): batarya ömrü için akım kademeli azaltılıyor.'
         : 'Ekran açıkken cihaz ~2–4W tükettiği ve ısı koruması devrede olduğu için net güç düşük görünür; ekran kapalıyken tam hızda şarj eder.';
     }
 
     if (plugged === 4) {
-      if (samOnline === 12 || samOnline === 100 || hv || refW >= 11) {
-        return { label: 'Hızlı Kablosuz Şarj', badge: 'good', tier: 'wireless_fast', throttledHint: throttledHint };
+      if (samOnline === 12 || samOnline === 100 || hv || sustainedW >= 11) {
+        return { label: 'Hızlı Kablosuz Şarj', badge: 'good', tier: 'wireless_fast', throttledHint: throttledHint, evidence: evidence };
       }
-      return { label: 'Kablosuz Şarj (Qi)', badge: 'accent', tier: 'wireless', throttledHint: throttledHint };
+      return { label: 'Kablosuz Şarj (Qi)', badge: 'accent', tier: 'wireless', throttledHint: throttledHint, evidence: evidence };
     }
     if (liveW < 0.4 && level >= 95) {
-      return { label: 'Damlama / Tamamlama', badge: 'good', tier: 'trickle', throttledHint: '' };
+      return { label: 'Damlama / Tamamlama', badge: 'good', tier: 'trickle', throttledHint: '', evidence: evidence };
     }
-    if (refW >= 42 || samOnline === 27) {
-      return { label: 'Ultra / Süper Hızlı 2.0 (45W+)', badge: 'purple', tier: 'ultra', throttledHint: throttledHint };
+    if (negW >= 42 || samOnline === 27 || (hasProtocolFast && sustainedW >= 42)) {
+      return { label: 'Süper Hızlı 2.0 (45W+)', badge: 'purple', tier: 'ultra', throttledHint: throttledHint, evidence: evidence };
     }
-    if (refW >= 22 || samOnline === 25 || samOnline === 26) {
-      return { label: 'Süper Hızlı Şarj (PD/PPS)', badge: 'good', tier: 'super_fast', throttledHint: throttledHint };
+    if (negW >= 22 || samOnline === 25 || samOnline === 26 || (hasProtocolFast && sustainedW >= 22)) {
+      return { label: 'Süper Hızlı Şarj (PD/PPS)', badge: 'good', tier: 'super_fast', throttledHint: throttledHint, evidence: evidence };
     }
-    if (refW >= 12 || hv || samOnline === 24 || snap.samsungChargeType === 1) {
-      return { label: 'Hızlı Şarj (AFC/QC/PD)', badge: 'good', tier: 'fast', throttledHint: throttledHint };
+    if (hasProtocolFast) {
+      return { label: 'Hızlı Şarj (AFC/QC/PD)', badge: 'good', tier: 'fast', throttledHint: throttledHint, evidence: evidence };
     }
-    if (liveW >= 6.0 || refW >= 7.5) {
-      return { label: 'Standart Şarj', badge: 'accent', tier: 'standard', throttledHint: '' };
+    if (sustainedW >= 16) {
+      return { label: 'Yüksek Güçlü Şarj (~' + Math.round(sustainedW) + 'W)', badge: 'good', tier: 'high_watt', throttledHint: '', evidence: evidence };
     }
-    if (level >= 85 && liveW >= 1.8) {
-      return { label: 'CV Koruma Şarjı', badge: 'accent', tier: 'cv_taper', throttledHint: '' };
+    if (sustainedW >= 6.5) {
+      return { label: 'Standart Şarj (5V)', badge: 'accent', tier: 'standard', throttledHint: '', evidence: evidence };
+    }
+    if (level >= 85 && liveW >= 1.5) {
+      return { label: 'CV Koruma Şarjı', badge: 'accent', tier: 'cv_taper', throttledHint: '', evidence: evidence };
     }
     if (plugged === 2) {
-      return { label: 'Yavaş USB Şarjı', badge: 'warn', tier: 'slow_usb', throttledHint: '' };
+      return { label: 'Yavaş USB Şarjı', badge: 'warn', tier: 'slow_usb', throttledHint: '', evidence: evidence };
     }
-    return { label: 'Yavaş Şarj (Kablo/Adaptör Kontrol)', badge: 'warn', tier: 'slow', throttledHint: '' };
+    return { label: 'Yavaş Şarj (5V)', badge: 'warn', tier: 'slow', throttledHint: '', evidence: evidence };
   }
 
   /**

@@ -155,7 +155,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Pil Doktoru Pro v${APP_VER}: Tarayıcısız Uygulama İçi Tek-Tık Güncelleyici (Koruma sekmesinden doğrudan indir & kur), Samsung/PD Hızlı Şarj tespiti, Genel Yönetim Odası (uygulama uyku/durdur/koru/kaldır), Canlı İşlem Radarı, Akıllı RAM + Korumalı Liste, %100 Risksiz Önbellek Denetçisi, Ana Ekran Widget'ı ve Eco arka plan motoru."
+          NOTES="Pil Doktoru Pro v${APP_VER}: Gerçek protokol kanıtlı şarj sınıflandırması (tek anlık pik yanılgısı ve prizde net deşarj polarite hatası düzeltildi, Dual-Cell 2x uyumsuzluk uyarısı eklendi), Seçmeli %100 Güvenli Tek-Tık Uygulama Önbellek Temizleyici + Sıralı Manuel Tur + Günlük Eşik Bildirimi, Tarayıcısız Uygulama İçi Güncelleyici, Yönetim Odası ve Eco arka plan motoru."
           if gh release view pil-doktoru-latest >/dev/null 2>&1; then
             # Önceki APK dosyalarını temizle ki tarayıcı/İndirilenler çakışması olmasın
             for OLD_ASSET in $(gh release view pil-doktoru-latest --json assets --jq '.assets[].name'); do
