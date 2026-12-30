@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Dış güvenlik kalkanı -->
+    <path
+        android:fillColor="#111c33"
+        android:strokeColor="#6366f1"
+        android:strokeWidth="3.2"
+        android:pathData="M54,18 L82,29 L82,53 C82,70 69.5,83.5 54,89 C38.5,83.5 26,70 26,53 L26,29 Z" />
+
+    <!-- İç parıltı kalkanı -->
+    <path
+        android:fillColor="#0b1326"
+        android:strokeColor="#22d3ee"
+        android:strokeWidth="1.5"
+        android:pathData="M54,24 L76,33 L76,53 C76,66.5 66.2,77.5 54,82.5 C41.8,77.5 32,66.5 32,53 L32,33 Z" />
+
+    <!-- Kilit üst kemeri -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22d3ee"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:pathData="M44,48 L44,41 C44,35.5 48.5,31 54,31 C59.5,31 64,35.5 64,41 L64,48" />
+
+    <!-- Kilit gövdesi -->
+    <path
+        android:fillColor="#6366f1"
+        android:pathData="M41,47 L67,47 C69.2,47 71,48.8 71,51 L71,67 C71,69.2 69.2,71 67,71 L41,71 C38.8,71 37,69.2 37,67 L37,51 C37,48.8 38.8,47 41,47 Z" />
+
+    <!-- Parmak izi / anahtar deliği vurgusu -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#e0f2fe"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M47,59 C47,55.2 50.1,52 54,52 C57.9,52 61,55.2 61,59 C61,62 59.8,64.8 57.5,66.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#22d3ee"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M51,59 C51,57.3 52.3,56 54,56 C55.7,56 57,57.3 57,59 C57,61.8 55.6,64.5 53.5,66.2" />
+    <path
+        android:fillColor="#e0f2fe"
+        android:pathData="M54,58.2 A1.5,1.5 0 1,0 54,61.2 A1.5,1.5 0 1,0 54,58.2 Z" />
+</vector>

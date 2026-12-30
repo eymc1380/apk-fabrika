@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Uygulama Kilidi Pro</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">🛡️</div>
+        <div class="brand-text">
+          <div class="brand-title">
+            Uygulama Kilidi Pro
+            <span id="versionBadge" class="version-badge">v1.0.0</span>
+          </div>
+          <div id="topbarEngineSub" class="brand-sub">Parmak İzi &amp; Yükleyici Kalkanı</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnQuickRelock" class="pill-btn" type="button">🔒 Kilitle</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ==================== SEKME 1: KALKAN (ANA PANEL) ==================== -->
+      <section id="tab-home" class="tab-panel active">
+        <div class="card card-hero">
+          <div class="hero-top">
+            <div class="hero-status-wrap">
+              <div id="heroOrb" class="shield-orb">🛡️</div>
+              <div>
+                <h1 id="heroTitle" class="hero-title">Koruma Hazırlanıyor</h1>
+                <div id="heroSub" class="hero-sub">Parmak izi kalkanı durumu kontrol ediliyor...</div>
+              </div>
+            </div>
+            <label class="switch" aria-label="Ana koruma anahtarı">
+              <input id="masterProtectionToggle" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="score-bar-track">
+            <div id="scoreBarFill" class="score-bar-fill" style="width: 0%;"></div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-box">
+              <div id="statLockedCount" class="stat-val">0</div>
+              <div class="stat-lbl">Kilitli Uygulama</div>
+            </div>
+            <div class="stat-box">
+              <div id="statEngine" class="stat-val">—</div>
+              <div class="stat-lbl">Kilit Motoru</div>
+            </div>
+            <div class="stat-box">
+              <div id="statScore" class="stat-val">0%</div>
+              <div class="stat-lbl">Güvenlik Skoru</div>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnTestLock" class="btn btn-primary" type="button">👆 Parmak İzini Test Et</button>
+            <button id="btnGoApps" class="btn btn-cyan" type="button">📱 Uygulama Seç</button>
+          </div>
+        </div>
+
+        <!-- TEK TIKLA UYGULAMA YÜKLEYİCİ & KURCALAMA KALKANI -->
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">🚫 Yükleyici &amp; Kurcalama Engeli</h2>
+            <span id="installerShieldBadge" class="badge badge-warn">Kapalı</span>
+          </div>
+          <p class="section-desc">
+            İzinsiz APK/uygulama kurulmasını, kaldırılmasını veya telefon ayarlarının değiştirilmesini parmak izi arkasına kilitleyin.
+          </p>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Uygulama Yükleyiciyi Engelle (APK / Paket Yükleyici)</div>
+              <div id="installerPackagesText" class="row-sub">Sistem paket yükleyicileri taranıyor...</div>
+            </div>
+            <label class="switch">
+              <input id="toggleInstallerShield" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Ayarlar Uygulamasını Kilitle (Kaldırma Koruması)</div>
+              <div class="row-sub">Ayarlar üzerinden kilidi durdurmayı veya silmeyi engeller.</div>
+            </div>
+            <label class="switch">
+              <input id="toggleSettingsLock" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Play Store &amp; Galaxy Store'u Kilitle</div>
+              <div class="row-sub">Mağazalardan izinsiz yeni uygulama indirilmesini engeller.</div>
+            </div>
+            <label class="switch">
+              <input id="toggleStoresLock" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- İZİNLER & MOTOR KURULUMU -->
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">⚡ İzinler &amp; Parmak İzi Hazırlığı</h2>
+            <button id="btnRefreshStatus" class="btn btn-sm" type="button">Yenile</button>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Parmak İzi / Biyometri <span id="badgeBio" class="badge badge-warn">Kontrol</span></div>
+              <div id="bioStatusSub" class="row-sub">Sensör kontrol ediliyor...</div>
+            </div>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">1. Üstte Gösterme İzni <span id="badgeOverlay" class="badge badge-danger">Gerekli</span></div>
+              <div class="row-sub">Kilitli uygulama açıldığında parmak izi ekranını anında göstermek için zorunlu.</div>
+            </div>
+            <button id="btnPermOverlay" class="btn btn-sm btn-primary" type="button">İzin Ver</button>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">2. Kullanım Erişimi (Kolay Motor) <span id="badgeUsage" class="badge badge-warn">Önerilen</span></div>
+              <div class="row-sub">Kısıtlı ayar gerektirmez; ekran açıkken kilitli uygulamaları algılar (ekran kapalıyken %0 pil).</div>
+            </div>
+            <button id="btnPermUsage" class="btn btn-sm btn-cyan" type="button">Aç</button>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">3. Turbo 0ms Motor (Erişilebilirlik) <span id="badgeAcc" class="badge badge-warn">İsteğe Bağlı</span></div>
+              <div class="row-sub">0 ms gecikme, sıfır polling, sıfır pil tüketimi. Ekran içeriğini asla okumaz.</div>
+            </div>
+            <button id="btnPermAcc" class="btn btn-sm btn-cyan" type="button">Aç</button>
+          </div>
+
+          <div class="hint-box">
+            <strong>Samsung Android 13–16 İpucu:</strong> Erişilebilirlik açılırken "Kısıtlı Ayar" uyarısı çıkarsa önce aşağıdaki
+            <strong>Uygulama Bilgileri</strong> butonuna basıp sağ üst <strong>⋮ → Kısıtlı ayarlara izin ver</strong> deyin.
+            İstemezseniz sadece <strong>Üstte Gösterme + Kullanım Erişimi</strong> ikilisiyle de tam koruma çalışır!
+            <div class="btn-row" style="margin-top:8px;">
+              <button id="btnOpenAppInfo" class="btn btn-sm" style="width:100%;" type="button">ℹ️ Uygulama Bilgileri</button>
+              <button id="btnPermBattery" class="btn btn-sm" style="width:100%;" type="button">🔋 Pil Kısıtlamasız</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SEKME 2: UYGULAMALAR ==================== -->
+      <section id="tab-apps" class="tab-panel">
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">📱 Uygulamaları Seç</h2>
+            <span id="appsCountBadge" class="badge badge-cyan">Yükleniyor...</span>
+          </div>
+
+          <input id="appSearchInput" class="search-input" type="search" placeholder="Uygulama adı veya paket adı ara (örn. WhatsApp, yükleyici, ayarlar)..." />
+
+          <div id="appFilterChips" class="chips-row">
+            <button class="chip active" data-tab="all" type="button">Tümü</button>
+            <button class="chip" data-tab="locked" type="button">🔒 Kilitliler</button>
+            <button class="chip" data-tab="installer" type="button">🚫 Yükleyici &amp; Mağaza</button>
+            <button class="chip" data-tab="user" type="button">📦 Yüklenenler</button>
+            <button class="chip" data-tab="system" type="button">⚙️ Sistem Uyg.</button>
+            <button class="chip" data-tab="finance" type="button">🏦 Banka</button>
+            <button class="chip" data-tab="social" type="button">💬 Sosyal</button>
+            <button class="chip" data-tab="media" type="button">🖼️ Galeri &amp; Dosya</button>
+          </div>
+
+          <div class="row-item" style="padding:8px 0 4px;">
+            <div class="row-main">
+              <div class="row-title" style="font-size:12.5px;">Tüm gizli / arayüzsüz sistem paketlerini de göster</div>
+              <div class="row-sub" style="font-size:11px;">Paket yükleyici, sistem araçları ve arka plan servislerini listeler.</div>
+            </div>
+            <label class="switch">
+              <input id="toggleShowHiddenSystem" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="btn-row" style="margin-top:8px;">
+            <button id="btnLockRecommended" class="btn btn-sm btn-cyan" style="width:100%;" type="button">✨ Önerilenleri Kilitle</button>
+            <button id="btnLockFiltered" class="btn btn-sm" style="width:100%;" type="button">🔒 Görünenleri Kilitle</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="appsListContainer">
+            <div class="empty-state">Yüklü ve sistem uygulamaları taranıyor...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SEKME 3: PROFİLLER & GÜNLÜK ==================== -->
+      <section id="tab-profiles" class="tab-panel">
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">🎭 Tek Tıkla Güvenlik Profilleri</h2>
+          </div>
+          <p class="section-desc">Farklı durumlar için hazır kilit paketlerini tek dokunuşla uygulayın veya kendi listenizi profil olarak kaydedin.</p>
+
+          <div class="profile-grid">
+            <button class="profile-card" data-preset="guest" type="button">
+              <div class="profile-card-title">🧒 Çocuk / Misafir</div>
+              <div class="profile-card-sub">Yükleyici, Mağaza, Ayarlar, Banka, Sosyal &amp; Galeri kilitli</div>
+            </button>
+            <button class="profile-card" data-preset="installer_shield" type="button">
+              <div class="profile-card-title">🚫 Sadece Yükleyici</div>
+              <div class="profile-card-sub">Paket Yükleyici, Play Store, Galaxy Store &amp; Ayarlar</div>
+            </button>
+            <button class="profile-card" data-preset="office" type="button">
+              <div class="profile-card-title">💼 İş / Ofis</div>
+              <div class="profile-card-sub">Sosyal Medya, Mesajlaşma, Galeri &amp; Banka</div>
+            </button>
+            <button class="profile-card" id="btnSaveCustomProfile" type="button">
+              <div class="profile-card-title">➕ Mevcut Listeyi Kaydet</div>
+              <div class="profile-card-sub">Şu anki kilitli uygulamalardan özel profil oluştur</div>
+            </button>
+          </div>
+
+          <div id="customProfilesList" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">⏰ Zamanlanmış Koruma</h2>
+            <label class="switch">
+              <input id="toggleSchedule" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <p class="section-desc">Kapalıysa 7/24 koruma aktiftir. Açarsanız kilit yalnızca seçili saat aralığında devreye girer.</p>
+          <div class="time-grid">
+            <div>
+              <label class="field-label" for="scheduleStart">Başlangıç Saati</label>
+              <input id="scheduleStart" class="text-input" type="time" value="09:00" />
+            </div>
+            <div>
+              <label class="field-label" for="scheduleEnd">Bitiş Saati</label>
+              <input id="scheduleEnd" class="text-input" type="time" value="18:00" />
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">📸 İzinsiz Giriş Fotoğrafları</h2>
+            <button id="btnClearIntruders" class="btn btn-sm btn-danger" type="button">Temizle</button>
+          </div>
+          <p class="section-desc">Yalnızca uygulamanın gizli dahili klasöründe tutulur; telefon galerisine veya harici depolamaya kaydedilmez.</p>
+          <div id="intruderGallery" class="empty-state">Kayıtlı izinsiz giriş fotoğrafı yok.</div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">📋 Güvenlik Günlüğü</h2>
+            <button id="btnClearLogs" class="btn btn-sm" type="button">Temizle</button>
+          </div>
+          <div id="auditLogList" class="empty-state">Henüz kilit etkinliği kaydedilmedi.</div>
+        </div>
+      </section>
+
+      <!-- ==================== SEKME 4: AYARLAR & GÜNCELLEME ==================== -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">👆 Kimlik Doğrulama</h2>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Parmak İzi ile Kilit Açma</div>
+              <div class="row-sub">Kilitli uygulamalarda parmak izi doğrulamasını kullan.</div>
+            </div>
+            <label class="switch">
+              <input id="setBiometric" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Otomatik Parmak İzi Sor</div>
+              <div class="row-sub">Kilit ekranı açılır açılmaz parmak izi sensörünü hemen tetikler.</div>
+            </div>
+            <label class="switch">
+              <input id="setAutoBio" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Yedek Kilit Türü</div>
+              <div class="row-sub">Parmak izi kullanılmadığında ilk açılan yöntem.</div>
+            </div>
+            <select id="setAuthMode" class="select-input" style="width:130px;">
+              <option value="pin">PIN Kodu</option>
+              <option value="pattern">3×3 Desen</option>
+            </select>
+          </div>
+
+          <div class="btn-row">
+            <button id="btnOpenPinModal" class="btn" type="button">🔢 PIN Değiştir</button>
+            <button id="btnOpenPatternModal" class="btn" type="button">🕸️ Desen Belirle</button>
+          </div>
+          <div style="margin-top:8px;">
+            <button id="btnOpenRecoveryModal" class="btn" type="button">🛟 Kurtarma Sorusu Ayarla</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">⏱️ Yeniden Kilitleme Politikası</h2>
+          </div>
+          <label class="field-label" for="setRelockMode">Bir uygulamanın kilidi açıldıktan sonra ne zaman tekrar kilitlensin?</label>
+          <select id="setRelockMode" class="select-input">
+            <option value="immediate">Hemen (Uygulamadan çıkınca anında kilitle)</option>
+            <option value="screen_off">Ekran Kapanınca (Ekran kapanana kadar açık kalsın)</option>
+            <option value="timeout_60">1 Dakika Sonra</option>
+            <option value="timeout_180">3 Dakika Sonra</option>
+            <option value="timeout_300">5 Dakika Sonra</option>
+            <option value="timeout_900">15 Dakika Sonra</option>
+          </select>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">🛡️ Gelişmiş Güvenlik Özellikleri</h2>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Karıştırılmış PIN Tuş Takımı</div>
+              <div class="row-sub">Her açılışta 0–9 rakamlarının yerini değiştirerek omuz sörfünü önler.</div>
+            </div>
+            <label class="switch">
+              <input id="setScramble" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Desen Çizgisini Gizle</div>
+              <div class="row-sub">Desen çizerken iz bırakmaz.</div>
+            </div>
+            <label class="switch">
+              <input id="setHidePattern" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Gizli Kilit (Sahte Hata Modu)</div>
+              <div class="row-sub">Kilit yerine "Uygulama durduruldu" penceresi gösterir. <strong>"Uygulamayı kapat"</strong> butonuna <strong>uzun basınca</strong> Parmak İzi ekranı açılır!</div>
+            </div>
+            <label class="switch">
+              <input id="setFakeCrash" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">İzinsiz Giriş Selfie Kamerası <span id="badgeCam" class="badge badge-sys">İsteğe Bağlı</span></div>
+              <div class="row-sub">3 hatalı şifre denemesinde ön kameradan sessizce fotoğraf çeker (sadece uygulama içinde saklanır).</div>
+            </div>
+            <label class="switch">
+              <input id="setIntruderSelfie" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Yeni Kurulan Uygulamaları Otomatik Kilitle</div>
+              <div class="row-sub">Telefona yeni bir uygulama yüklendiğinde anında kilit listesine ekler.</div>
+            </div>
+            <label class="switch">
+              <input id="setAutoLockNew" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Yeni Uygulama Kurulduğunda Bildir</div>
+              <div class="row-sub">Yeni uygulama yüklendiğinde hızlı kilitleme bildirimi gösterir.</div>
+            </div>
+            <label class="switch">
+              <input id="setAlertNewApp" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Uygulama Kilidi Pro Girişini Koru</div>
+              <div class="row-sub">Bu yönetim paneline girerken de parmak izi/PIN ister.</div>
+            </div>
+            <label class="switch">
+              <input id="setProtectSelf" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">Dokunsal Titreşim</div>
+              <div class="row-sub">Tuş, desen ve doğrulama titreşimi.</div>
+            </div>
+            <label class="switch">
+              <input id="setVibrate" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TARAYICISIZ UYGULAMA İÇİ GÜNCELLEYİCİ -->
+        <div class="card">
+          <div class="section-head">
+            <h2 class="section-title">🚀 Uygulama İçi Güncelleme</h2>
+            <span id="updateCurVer" class="badge badge-cyan">v1.0.0</span>
+          </div>
+          <div id="updateStatusText" class="section-desc">Son sürümü tarayıcı açmadan doğrudan indirip kurabilirsiniz.</div>
+          <div id="updateProgressWrap" style="display:none;">
+            <div class="progress-track"><div id="updateProgressFill" class="progress-fill"></div></div>
+            <div id="updateProgressLabel" class="row-sub" style="text-align:center;">İndiriliyor...</div>
+          </div>
+          <div class="btn-row">
+            <button id="btnCheckUpdate" class="btn btn-cyan" type="button">🔄 Güncelleme Denetle</button>
+            <button id="btnInstallUpdate" class="btn btn-primary" type="button" style="display:none;">⬇️ İndir ve Kur</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-target="tab-home" type="button">
+        <span class="nav-ic">🛡️</span>
+        <span>Kalkan</span>
+      </button>
+      <button class="nav-btn" data-target="tab-apps" type="button">
+        <span class="nav-ic">📱</span>
+        <span>Uygulamalar</span>
+      </button>
+      <button class="nav-btn" data-target="tab-profiles" type="button">
+        <span class="nav-ic">🎭</span>
+        <span>Profil &amp; Log</span>
+      </button>
+      <button class="nav-btn" data-target="tab-settings" type="button">
+        <span class="nav-ic">⚙️</span>
+        <span>Ayarlar</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== İLK KURULUM SİHİRBAZI MODALI ==================== -->
+  <div id="setupModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="text-align:center;margin-bottom:10px;">
+        <div style="font-size:38px;">🛡️</div>
+        <h2 style="margin:4px 0 4px;font-size:19px;">Uygulama Kilidi Pro Kurulumu</h2>
+        <div class="row-sub">Parmak izine ek olarak yedek bir PIN kodu belirleyin. Şifreleriniz tuzlu SHA-256 ile cihazınızda güvenle saklanır.</div>
+      </div>
+
+      <label class="field-label" for="setupPin1">Yedek PIN (4–8 rakam)</label>
+      <input id="setupPin1" class="text-input" type="password" inputmode="numeric" maxlength="8" placeholder="Örn. 1453 veya 258096" />
+
+      <label class="field-label" for="setupPin2">PIN Tekrar</label>
+      <input id="setupPin2" class="text-input" type="password" inputmode="numeric" maxlength="8" placeholder="Aynı PIN'i tekrar girin" />
+
+      <label class="field-label" for="setupRecQ">Kurtarma Sorusu (İsteğe Bağlı)</label>
+      <input id="setupRecQ" class="text-input" type="text" value="İlk okulunuzun adı nedir?" />
+
+      <label class="field-label" for="setupRecA">Kurtarma Yanıtı (İsteğe Bağlı)</label>
+      <input id="setupRecA" class="text-input" type="text" placeholder="Şifreyi unutursanız sıfırlamak için" />
+
+      <div id="setupError" class="row-sub" style="color:#fb7185;margin-top:8px;min-height:18px;"></div>
+
+      <button id="btnCompleteSetup" class="btn btn-primary" style="margin-top:10px;" type="button">🛡️ Korumayı Başlat</button>
+    </div>
+  </div>
+
+  <!-- ==================== PIN DEĞİŞTİR MODALI ==================== -->
+  <div id="pinModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 style="margin:0 0 8px;">🔢 Yeni PIN Belirle</h3>
+      <label class="field-label" for="newPin1">Yeni PIN (4–8 rakam)</label>
+      <input id="newPin1" class="text-input" type="password" inputmode="numeric" maxlength="8" />
+      <label class="field-label" for="newPin2">Yeni PIN Tekrar</label>
+      <input id="newPin2" class="text-input" type="password" inputmode="numeric" maxlength="8" />
+      <div id="pinModalErr" class="row-sub" style="color:#fb7185;margin-top:6px;"></div>
+      <div class="btn-row">
+        <button id="btnClosePinModal" class="btn" type="button">İptal</button>
+        <button id="btnSavePinModal" class="btn btn-primary" type="button">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 3x3 DESEN BELİRLE MODALI ==================== -->
+  <div id="patternModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 style="margin:0 0 4px;">🕸️ 3×3 Desen Kilidi Belirle</h3>
+      <div id="patternModalHint" class="row-sub">En az 4 noktayı parmağınızla birleştirin.</div>
+      <div class="pattern-canvas-wrap">
+        <canvas id="patternCanvas" class="pattern-canvas" width="240" height="240"></canvas>
+      </div>
+      <div id="patternModalErr" class="row-sub" style="color:#fb7185;text-align:center;min-height:18px;"></div>
+      <div class="btn-row">
+        <button id="btnClosePatternModal" class="btn" type="button">İptal</button>
+        <button id="btnResetPatternModal" class="btn" type="button">Tekrar Çiz</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== KURTARMA SORUSU MODALI ==================== -->
+  <div id="recoveryModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h3 style="margin:0 0 8px;">🛟 Kurtarma Sorusu</h3>
+      <label class="field-label" for="recModalQ">Güvenlik Sorusu</label>
+      <input id="recModalQ" class="text-input" type="text" placeholder="Örn. En sevdiğiniz şehir?" />
+      <label class="field-label" for="recModalA">Gizli Yanıtınız</label>
+      <input id="recModalA" class="text-input" type="text" placeholder="Yanıtı yazın" />
+      <div id="recModalErr" class="row-sub" style="color:#fb7185;margin-top:6px;"></div>
+      <div class="btn-row">
+        <button id="btnCloseRecModal" class="btn" type="button">İptal</button>
+        <button id="btnSaveRecModal" class="btn btn-primary" type="button">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="logic.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

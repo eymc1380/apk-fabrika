@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">Uygulama Kilidi Pro (Anında Koruma)</string>
+    <string name="accessibility_service_description">Kilitli bir uygulamayı açtığınız anda (0 ms gecikme ve sıfır pil tüketimi ile) parmak izi veya PIN ekranını gösterir. Ekran içeriğini veya yazdığınız metinleri kesinlikle okumaz ve internete göndermez.</string>
+    <string name="tile_label">Uygulama Kilidi</string>
+</resources>

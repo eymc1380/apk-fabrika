@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.uygulamakilidi",
+  "appName": "Uygulama Kilidi Pro",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
