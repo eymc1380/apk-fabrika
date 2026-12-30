@@ -27,17 +27,32 @@
     return { ok: true, value: parts.join('-') };
   }
 
-  function isScheduleActive(settings, nowDate) {
-    if (!settings || !settings.scheduleEnabled) return true;
-    var startMin = parseHhMm(settings.scheduleStart, 9 * 60);
-    var endMin = parseHhMm(settings.scheduleEnd, 18 * 60);
-    var d = nowDate instanceof Date ? nowDate : new Date();
-    var nowMin = d.getHours() * 60 + d.getMinutes();
+  function isTimeInRange(nowMin, startMin, endMin) {
     if (startMin === endMin) return true;
     if (startMin < endMin) {
       return nowMin >= startMin && nowMin < endMin;
     }
     return nowMin >= startMin || nowMin < endMin;
+  }
+
+  function isScheduleActive(settings, nowDate) {
+    if (!settings || !settings.scheduleEnabled) return true;
+    var d = nowDate instanceof Date ? nowDate : new Date();
+    var dow = d.getDay(); // 0 = Pazar, 6 = Cumartesi
+    var isWeekend = (dow === 0 || dow === 6);
+    var nowMin = d.getHours() * 60 + d.getMinutes();
+
+    if (isWeekend) {
+      if (settings.weekendScheduleEnabled === false) return false;
+      var weStart = parseHhMm(settings.weekendStart || settings.scheduleStart, 10 * 60);
+      var weEnd = parseHhMm(settings.weekendEnd || settings.scheduleEnd, 22 * 60);
+      return isTimeInRange(nowMin, weStart, weEnd);
+    }
+
+    if (settings.weekdayScheduleEnabled === false) return false;
+    var wdStart = parseHhMm(settings.weekdayStart || settings.scheduleStart, 9 * 60);
+    var wdEnd = parseHhMm(settings.weekdayEnd || settings.scheduleEnd, 18 * 60);
+    return isTimeInRange(nowMin, wdStart, wdEnd);
   }
 
   function parseHhMm(str, fallback) {

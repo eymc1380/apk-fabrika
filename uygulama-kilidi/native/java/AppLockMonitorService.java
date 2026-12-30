@@ -28,7 +28,7 @@ import androidx.core.app.NotificationCompat;
 public class AppLockMonitorService extends Service {
     public static final String CHANNEL_ID = "uygulama_kilidi_guard";
     private static final int NOTIF_ID = 4401;
-    private static final long POLL_INTERVAL_MS = 450L;
+    private static final long POLL_INTERVAL_MS = 150L;
 
     private static volatile AppLockMonitorService instance;
 

@@ -334,8 +334,12 @@
     syncChecked('setProtectSelf', s.protectSelf !== false);
     syncChecked('setVibrate', s.vibrateFeedback !== false);
     syncChecked('toggleSchedule', !!s.scheduleEnabled);
-    syncValue('scheduleStart', s.scheduleStart || '09:00');
-    syncValue('scheduleEnd', s.scheduleEnd || '18:00');
+    syncChecked('toggleWeekdaySchedule', s.weekdayScheduleEnabled !== false);
+    syncValue('weekdayStart', s.weekdayStart || s.scheduleStart || '09:00');
+    syncValue('weekdayEnd', s.weekdayEnd || s.scheduleEnd || '18:00');
+    syncChecked('toggleWeekendSchedule', s.weekendScheduleEnabled !== false);
+    syncValue('weekendStart', s.weekendStart || '10:00');
+    syncValue('weekendEnd', s.weekendEnd || '22:00');
   }
 
   function setBadge(id, text, cls) {
@@ -878,13 +882,23 @@
       }
     });
 
-    // Zamanlama
+    // Zamanlama (Hafta İçi / Hafta Sonu)
     $('toggleSchedule').addEventListener('change', function () {
       patchSettings({ scheduleEnabled: this.checked });
-      showToast(this.checked ? 'Zamanlanmış kilit etkinleştirildi' : '7/24 sürekli koruma aktif');
+      showToast(this.checked ? 'Hafta içi / sonu zamanlaması aktif' : '7/24 sürekli koruma aktif');
     });
-    $('scheduleStart').addEventListener('change', function () { patchSettings({ scheduleStart: this.value }); });
-    $('scheduleEnd').addEventListener('change', function () { patchSettings({ scheduleEnd: this.value }); });
+    $('toggleWeekdaySchedule').addEventListener('change', function () {
+      patchSettings({ weekdayScheduleEnabled: this.checked });
+      showToast(this.checked ? 'Hafta içi koruması açık' : 'Hafta içi koruması kapalı');
+    });
+    $('weekdayStart').addEventListener('change', function () { patchSettings({ weekdayStart: this.value, scheduleStart: this.value }); });
+    $('weekdayEnd').addEventListener('change', function () { patchSettings({ weekdayEnd: this.value, scheduleEnd: this.value }); });
+    $('toggleWeekendSchedule').addEventListener('change', function () {
+      patchSettings({ weekendScheduleEnabled: this.checked });
+      showToast(this.checked ? 'Hafta sonu koruması açık' : 'Hafta sonu koruması kapalı');
+    });
+    $('weekendStart').addEventListener('change', function () { patchSettings({ weekendStart: this.value }); });
+    $('weekendEnd').addEventListener('change', function () { patchSettings({ weekendEnd: this.value }); });
 
     // Günlük ve izinsiz giriş fotoğrafları
     $('btnClearLogs').addEventListener('click', function () {

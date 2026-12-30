@@ -14,7 +14,7 @@
         <div class="brand-text">
           <div class="brand-title">
             Uygulama Kilidi Pro
-            <span id="versionBadge" class="version-badge">v1.0.0</span>
+            <span id="versionBadge" class="version-badge">v1.1.0</span>
           </div>
           <div id="topbarEngineSub" class="brand-sub">Parmak İzi &amp; Yükleyici Kalkanı</div>
         </div>
@@ -238,21 +238,53 @@
 
         <div class="card">
           <div class="section-head">
-            <h2 class="section-title">⏰ Zamanlanmış Koruma</h2>
+            <h2 class="section-title">⏰ Zamanlanmış Koruma (Hafta İçi / Sonu)</h2>
             <label class="switch">
               <input id="toggleSchedule" type="checkbox" />
               <span class="slider"></span>
             </label>
           </div>
-          <p class="section-desc">Kapalıysa 7/24 koruma aktiftir. Açarsanız kilit yalnızca seçili saat aralığında devreye girer.</p>
-          <div class="time-grid">
+          <p class="section-desc">Kapalıysa 7/24 koruma aktiftir. Açarsanız hafta içi ve hafta sonu için ayrı saat aralıkları belirleyebilirsiniz (Başlangıç = Bitiş ise o gün 24 saat aktif).</p>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">📅 Hafta İçi (Pazartesi – Cuma)</div>
+              <div class="row-sub">Hafta içi kilit korumasının aktif olacağı saatler</div>
+            </div>
+            <label class="switch">
+              <input id="toggleWeekdaySchedule" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="time-grid" style="margin-bottom:12px;">
             <div>
-              <label class="field-label" for="scheduleStart">Başlangıç Saati</label>
-              <input id="scheduleStart" class="text-input" type="time" value="09:00" />
+              <label class="field-label" for="weekdayStart">Hafta İçi Başlangıç</label>
+              <input id="weekdayStart" class="text-input" type="time" value="09:00" />
             </div>
             <div>
-              <label class="field-label" for="scheduleEnd">Bitiş Saati</label>
-              <input id="scheduleEnd" class="text-input" type="time" value="18:00" />
+              <label class="field-label" for="weekdayEnd">Hafta İçi Bitiş</label>
+              <input id="weekdayEnd" class="text-input" type="time" value="18:00" />
+            </div>
+          </div>
+
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-title">🌅 Hafta Sonu (Cumartesi – Pazar)</div>
+              <div class="row-sub">Hafta sonu kilit korumasının aktif olacağı saatler</div>
+            </div>
+            <label class="switch">
+              <input id="toggleWeekendSchedule" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="time-grid">
+            <div>
+              <label class="field-label" for="weekendStart">Hafta Sonu Başlangıç</label>
+              <input id="weekendStart" class="text-input" type="time" value="10:00" />
+            </div>
+            <div>
+              <label class="field-label" for="weekendEnd">Hafta Sonu Bitiş</label>
+              <input id="weekendEnd" class="text-input" type="time" value="22:00" />
             </div>
           </div>
         </div>

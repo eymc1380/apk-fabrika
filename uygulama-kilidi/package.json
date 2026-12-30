@@ -1,6 +1,6 @@
 {
   "name": "uygulama-kilidi",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Uygulama Kilidi Pro — Parmak izi, karıştırılmış PIN, 3x3 desen, gizli hata modu, kurcalama koruması, profiller, güvenlik günlüğü ve uygulama içi güncelleyici",
   "scripts": {
     "test": "node test/logic.test.js"

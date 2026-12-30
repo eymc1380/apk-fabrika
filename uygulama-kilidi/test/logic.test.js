@@ -14,29 +14,49 @@ assert.strictEqual(Logic.validatePattern('0-1-2').ok, false);
 assert.strictEqual(Logic.validatePattern('0-1-1-2').ok, false);
 assert.strictEqual(Logic.validatePattern('0-1-9-2').ok, false);
 
-// 3. Schedule window (normal + overnight)
+// 3. Schedule window (weekday + weekend + overnight)
+// 2026-01-01 = Thursday (Weekday), 2026-01-03 = Saturday (Weekend), 2026-01-04 = Sunday (Weekend)
 assert.strictEqual(
   Logic.isScheduleActive({ scheduleEnabled: false }, new Date(2026, 0, 1, 3, 0)),
   true
 );
+const dualCfg = {
+  scheduleEnabled: true,
+  weekdayScheduleEnabled: true,
+  weekdayStart: '09:00',
+  weekdayEnd: '18:00',
+  weekendScheduleEnabled: true,
+  weekendStart: '11:00',
+  weekendEnd: '23:00'
+};
+// Weekday inside & outside
+assert.strictEqual(Logic.isScheduleActive(dualCfg, new Date(2026, 0, 1, 12, 30)), true);
+assert.strictEqual(Logic.isScheduleActive(dualCfg, new Date(2026, 0, 1, 20, 0)), false);
+// Weekend inside & outside
+assert.strictEqual(Logic.isScheduleActive(dualCfg, new Date(2026, 0, 3, 10, 0)), false);
+assert.strictEqual(Logic.isScheduleActive(dualCfg, new Date(2026, 0, 3, 21, 30)), true);
+assert.strictEqual(Logic.isScheduleActive(dualCfg, new Date(2026, 0, 4, 22, 0)), true);
+// Weekend disabled while weekday enabled
 assert.strictEqual(
-  Logic.isScheduleActive({ scheduleEnabled: true, scheduleStart: '09:00', scheduleEnd: '18:00' }, new Date(2026, 0, 1, 12, 30)),
-  true
-);
-assert.strictEqual(
-  Logic.isScheduleActive({ scheduleEnabled: true, scheduleStart: '09:00', scheduleEnd: '18:00' }, new Date(2026, 0, 1, 20, 0)),
+  Logic.isScheduleActive({ ...dualCfg, weekendScheduleEnabled: false }, new Date(2026, 0, 3, 15, 0)),
   false
 );
+// Weekday disabled while weekend enabled
 assert.strictEqual(
-  Logic.isScheduleActive({ scheduleEnabled: true, scheduleStart: '22:00', scheduleEnd: '07:00' }, new Date(2026, 0, 1, 23, 15)),
+  Logic.isScheduleActive({ ...dualCfg, weekdayScheduleEnabled: false }, new Date(2026, 0, 1, 15, 0)),
+  false
+);
+// Overnight schedule on weekday
+assert.strictEqual(
+  Logic.isScheduleActive({ scheduleEnabled: true, weekdayScheduleEnabled: true, weekdayStart: '22:00', weekdayEnd: '07:00' }, new Date(2026, 0, 1, 23, 15)),
   true
 );
 assert.strictEqual(
-  Logic.isScheduleActive({ scheduleEnabled: true, scheduleStart: '22:00', scheduleEnd: '07:00' }, new Date(2026, 0, 1, 6, 45)),
+  Logic.isScheduleActive({ scheduleEnabled: true, weekdayScheduleEnabled: true, weekdayStart: '22:00', weekdayEnd: '07:00' }, new Date(2026, 0, 1, 6, 45)),
   true
 );
 assert.strictEqual(
-  Logic.isScheduleActive({ scheduleEnabled: true, scheduleStart: '22:00', scheduleEnd: '07:00' }, new Date(2026, 0, 1, 14, 0)),
+  Logic.isScheduleActive({ scheduleEnabled: true, weekdayScheduleEnabled: true, weekdayStart: '22:00', weekdayEnd: '07:00' }, new Date(2026, 0, 1, 14, 0)),
   false
 );
 

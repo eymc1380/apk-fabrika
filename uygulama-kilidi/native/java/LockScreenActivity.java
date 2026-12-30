@@ -156,7 +156,26 @@ public class LockScreenActivity extends AppCompatActivity {
         showing = true;
         activeTargetPkg = targetPkg;
         updateCooldownUi();
+        // Kilit ekranı ilk karesini çizdiği anda perdeyi kaldır (parmak izi sensörü engellenmesin, kilitli uygulama da parlamasın)
+        if (rootFrame != null) {
+            rootFrame.post(new Runnable() {
+                @Override
+                public void run() {
+                    InstantCurtainOverlay.hide();
+                }
+            });
+        } else {
+            InstantCurtainOverlay.hide();
+        }
         scheduleAutoBiometricIfNeeded();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            InstantCurtainOverlay.hide();
+        }
     }
 
     @Override
@@ -679,7 +698,7 @@ public class LockScreenActivity extends AppCompatActivity {
                     triggerBiometricPrompt();
                 }
             }
-        }, 160L);
+        }, 80L);
     }
 
     private void triggerBiometricPrompt() {
@@ -860,12 +879,16 @@ public class LockScreenActivity extends AppCompatActivity {
     private void goHomeAndFinish() {
         try {
             if (!MODE_UNLOCK_SELF.equals(mode)) {
+                InstantCurtainOverlay.show(this, targetName);
+                InstantCurtainOverlay.hideAfterDelay(260L);
                 Intent home = new Intent(Intent.ACTION_MAIN);
                 home.addCategory(Intent.CATEGORY_HOME);
                 home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(home);
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+            InstantCurtainOverlay.hide();
+        }
         finish();
         overridePendingTransition(0, 0);
     }

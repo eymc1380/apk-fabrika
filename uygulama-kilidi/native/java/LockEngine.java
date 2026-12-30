@@ -91,6 +91,10 @@ public class LockEngine {
     public static void launchLockScreen(Context ctx, String targetPkg, String mode) {
         try {
             String appLabel = resolveAppLabel(ctx, targetPkg);
+            // Kilitli uygulama tek kare bile görünmeden ekranı ~3-5ms içinde opak perdeyle kapat
+            if (LockScreenActivity.MODE_UNLOCK_APP.equals(mode)) {
+                InstantCurtainOverlay.show(ctx, appLabel);
+            }
             Intent intent = new Intent(ctx.getApplicationContext(), LockScreenActivity.class);
             intent.putExtra(LockScreenActivity.EXTRA_TARGET_PACKAGE, targetPkg);
             intent.putExtra(LockScreenActivity.EXTRA_TARGET_NAME, appLabel);
@@ -103,7 +107,9 @@ public class LockEngine {
                 | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
             );
             ctx.getApplicationContext().startActivity(intent);
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+            InstantCurtainOverlay.hide();
+        }
     }
 
     public static String resolveAppLabel(Context ctx, String pkg) {

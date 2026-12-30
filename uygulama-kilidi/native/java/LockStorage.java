@@ -232,6 +232,12 @@ public class LockStorage {
             o.put("vibrateFeedback", true);
             o.put("protectSelf", true);
             o.put("scheduleEnabled", false);
+            o.put("weekdayScheduleEnabled", true);
+            o.put("weekdayStart", "09:00");
+            o.put("weekdayEnd", "18:00");
+            o.put("weekendScheduleEnabled", true);
+            o.put("weekendStart", "10:00");
+            o.put("weekendEnd", "22:00");
             o.put("scheduleStart", "09:00");
             o.put("scheduleEnd", "18:00");
             o.put("activeProfileId", "custom");
@@ -260,19 +266,33 @@ public class LockStorage {
 
     public static boolean isScheduleActiveNow(JSONObject settings) {
         if (!settings.optBoolean("scheduleEnabled", false)) return true;
-        String start = settings.optString("scheduleStart", "09:00");
-        String end = settings.optString("scheduleEnd", "18:00");
-        int startMin = parseHhMm(start, 9 * 60);
-        int endMin = parseHhMm(end, 18 * 60);
         Calendar cal = Calendar.getInstance();
+        int dow = cal.get(Calendar.DAY_OF_WEEK);
+        boolean isWeekend = (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY);
         int nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+
+        if (isWeekend) {
+            if (!settings.optBoolean("weekendScheduleEnabled", true)) return false;
+            String start = settings.optString("weekendStart", "10:00");
+            String end = settings.optString("weekendEnd", "22:00");
+            return isTimeInRange(nowMin, parseHhMm(start, 10 * 60), parseHhMm(end, 22 * 60));
+        } else {
+            if (!settings.optBoolean("weekdayScheduleEnabled", true)) return false;
+            String fallbackStart = settings.optString("scheduleStart", "09:00");
+            String fallbackEnd = settings.optString("scheduleEnd", "18:00");
+            String start = settings.optString("weekdayStart", fallbackStart);
+            String end = settings.optString("weekdayEnd", fallbackEnd);
+            return isTimeInRange(nowMin, parseHhMm(start, 9 * 60), parseHhMm(end, 18 * 60));
+        }
+    }
+
+    private static boolean isTimeInRange(int nowMin, int startMin, int endMin) {
         if (startMin == endMin) return true;
         if (startMin < endMin) {
             return nowMin >= startMin && nowMin < endMin;
-        } else {
-            // Gece yarısını aşan zaman aralığı (örn. 22:00 - 07:00)
-            return nowMin >= startMin || nowMin < endMin;
         }
+        // Gece yarısını aşan zaman aralığı (örn. 22:00 - 07:00)
+        return nowMin >= startMin || nowMin < endMin;
     }
 
     private static int parseHhMm(String s, int fallback) {
