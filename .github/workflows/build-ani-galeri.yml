@@ -153,7 +153,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Anı Galeri v${APP_VER}: Google Drive Apps Script köprülü çevrimdışı-önce akıllı fotoğraf galerisi. Yüz algılamalı dokunarak kişi iğneleme (Pin), kişi başlıkları, kişi kesişim (VE/VEYA) ve tekil/toplu filtreleri, dahili & özel MP3 müzikli sinematik Ken Burns slayt gösterisi, çok sayfalı TIFF, kapaklı PDF albüm, müzikli video, tek dosya HTML albüm ve kolaj poster dışa aktarım stüdyosu + tarayıcısız uygulama içi güncelleyici."
+          NOTES="Anı Galeri v${APP_VER}: Tek Tıkla Aile Davet Kodu (WhatsApp paylaşımı + Code.gs değiştirmeden 3 yetki düzeyi: Yönetici / Katılımcı / İzleyici), ortak aile müziği indirme, tek dokunuşla kolay Code.gs kopyala/paylaş butonları, yüz algılamalı kişi iğneleme, müzikli Ken Burns slayt ve 5 formatlı çıktı stüdyosu (PDF, Çok Sayfalı TIFF, Video, HTML Albüm, Kolaj Poster)."
           if gh release view ani-galeri-latest >/dev/null 2>&1; then
             for OLD_ASSET in $(gh release view ani-galeri-latest --json assets --jq '.assets[].name'); do
               gh release delete-asset ani-galeri-latest "$OLD_ASSET" --yes || true

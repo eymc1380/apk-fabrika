@@ -183,3 +183,47 @@ test('buildStandaloneHtmlAlbum embeds photos safely and escapes closing script t
   assert.ok(!html.includes('Test </script>'));
   assert.ok(html.includes('Test <\\/script>'));
 });
+
+test('encodeFamilyInvite and decodeFamilyInvite round-trip Turkish labels and extract from WhatsApp text', () => {
+  const code = Filter.encodeFamilyInvite({
+    driveUrl: 'https://script.google.com/macros/s/AKfycbTest12345/exec',
+    drivePin: 'Erh_2027_Güçlü!',
+    role: 'contributor',
+    label: 'Yamaç Ailesi Anıları',
+  });
+  assert.ok(code.startsWith('ANIGALERI-1:'));
+
+  const whatsappText = 'Merhaba! Aile galerimize katıl:\n\n' + code + '\n\nİyi seyirler!';
+  const decoded = Filter.decodeFamilyInvite(whatsappText);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.driveUrl, 'https://script.google.com/macros/s/AKfycbTest12345/exec');
+  assert.equal(decoded.drivePin, 'Erh_2027_Güçlü!');
+  assert.equal(decoded.role, 'contributor');
+  assert.equal(decoded.label, 'Yamaç Ailesi Anıları');
+
+  const bad = Filter.decodeFamilyInvite('rastgele metin');
+  assert.equal(bad.ok, false);
+});
+
+test('getRoleCapabilities enforces admin, contributor, and viewer permissions accurately', () => {
+  const admin = Filter.getRoleCapabilities('admin');
+  assert.equal(admin.canAdd, true);
+  assert.equal(admin.canEdit, true);
+  assert.equal(admin.canDelete, true);
+  assert.equal(admin.canManageInvite, true);
+
+  const contrib = Filter.getRoleCapabilities('contributor');
+  assert.equal(contrib.canAdd, true);
+  assert.equal(contrib.canEdit, true);
+  assert.equal(contrib.canDelete, false);
+  assert.equal(contrib.canPushDrive, true);
+  assert.equal(contrib.canManageInvite, false);
+
+  const viewer = Filter.getRoleCapabilities('viewer');
+  assert.equal(viewer.canAdd, false);
+  assert.equal(viewer.canEdit, false);
+  assert.equal(viewer.canDelete, false);
+  assert.equal(viewer.canPushDrive, false);
+  assert.equal(viewer.canManageInvite, false);
+});
+

@@ -55,7 +55,7 @@ public class AppUpdater {
                 return pi.versionName.trim();
             }
         } catch (Throwable ignored) {}
-        return "1.0.0";
+        return "1.1.0";
     }
 
     public static long getInstalledVersionCode(Context ctx) {

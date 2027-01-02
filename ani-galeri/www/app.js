@@ -21,6 +21,8 @@
       autoSync: false,
       lastSyncAt: 0,
       driveConnected: false,
+      role: 'admin',
+      galleryLabel: '',
     },
     activeTab: 'gallery',
     filter: {
@@ -189,6 +191,63 @@
     return Filter.filterPhotos(getActivePhotos(), getActivePeople(), state.filter);
   }
 
+  function getCaps() {
+    return Filter.getRoleCapabilities(state.settings.role || 'admin');
+  }
+
+  function copyTextReliable(text, successMsg) {
+    const str = String(text || '');
+    if (window.AndroidBridge && typeof window.AndroidBridge.copyToClipboard === 'function') {
+      try {
+        window.AndroidBridge.copyToClipboard(str);
+        haptic();
+        showToast(successMsg || 'Panoya kopyalandı!');
+        return true;
+      } catch (_) {}
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(str)
+        .then(() => showToast(successMsg || 'Panoya kopyalandı!'))
+        .catch(() => fallbackCopyTextarea(str, successMsg));
+      return true;
+    }
+    return fallbackCopyTextarea(str, successMsg);
+  }
+
+  function fallbackCopyTextarea(str, successMsg) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast(successMsg || 'Panoya kopyalandı!');
+      return true;
+    } catch (_) {
+      showToast('Kopyalanamadı, metni seçerek kopyalayın.');
+      return false;
+    }
+  }
+
+  function shareTextReliable(subject, text) {
+    if (window.AndroidBridge && typeof window.AndroidBridge.shareText === 'function') {
+      try {
+        window.AndroidBridge.shareText(subject || 'Anı Galeri', text || '');
+        return;
+      } catch (_) {}
+    }
+    if (navigator.share) {
+      navigator.share({ title: subject || 'Anı Galeri', text: text || '' }).catch(() => {
+        copyTextReliable(text, 'Paylaşım metni panoya kopyalandı!');
+      });
+      return;
+    }
+    copyTextReliable(text, 'Paylaşım metni panoya kopyalandı!');
+  }
+
   function initials(name) {
     const parts = String(name || '?').trim().split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toLocaleUpperCase('tr-TR');
@@ -248,15 +307,50 @@
     $('drivePinInput').value = state.settings.drivePin || '1234';
     $('photoQualitySelect').value = String(state.settings.photoQuality || 1600);
     $('autoSyncChk').checked = Boolean(state.settings.autoSync);
+    if ($('inviteLabelInput') && state.settings.galleryLabel) {
+      $('inviteLabelInput').value = state.settings.galleryLabel;
+    }
   }
 
   async function saveSettings() {
-    state.settings.driveUrl = $('driveUrlInput').value.trim();
-    state.settings.drivePin = $('drivePinInput').value.trim();
-    state.settings.photoQuality = Number($('photoQualitySelect').value || 1600);
-    state.settings.autoSync = $('autoSyncChk').checked;
+    const caps = getCaps();
+    if (caps.canManageInvite) {
+      state.settings.driveUrl = $('driveUrlInput').value.trim();
+      state.settings.drivePin = $('drivePinInput').value.trim();
+      state.settings.photoQuality = Number($('photoQualitySelect').value || 1600);
+      state.settings.autoSync = $('autoSyncChk').checked;
+    }
     await Storage.setSetting('app_settings', state.settings);
     updateDriveStatusUi();
+  }
+
+  function applyRoleUi() {
+    const caps = getCaps();
+    const roleBadge = $('appRoleBadge');
+    const brandTitle = $('appBrandTitle');
+    if (brandTitle) {
+      brandTitle.textContent = (caps.role !== 'admin' && state.settings.galleryLabel)
+        ? state.settings.galleryLabel
+        : 'Anı Galeri';
+    }
+    if (roleBadge) {
+      if (caps.role === 'viewer') {
+        roleBadge.textContent = '👁️ İzleyici';
+        roleBadge.style.display = 'inline-flex';
+      } else if (caps.role === 'contributor') {
+        roleBadge.textContent = '🤝 Katılımcı';
+        roleBadge.style.display = 'inline-flex';
+      } else {
+        roleBadge.style.display = 'none';
+      }
+    }
+
+    // Ekleme & silme butonlarını role göre yönet
+    $('addPhotoFab').style.display = (caps.canAdd && !state.selectMode) ? 'flex' : 'none';
+    $('addPersonBtn').style.display = caps.canAdd ? 'inline-flex' : 'none';
+    $('addMusicBtn').style.display = caps.canAdd ? 'inline-flex' : 'none';
+    $('bulkTagBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+    $('bulkDeleteBtn').style.display = caps.canDelete ? 'inline-flex' : 'none';
   }
 
   // ===========================================================================
@@ -267,6 +361,7 @@
     const activePeople = getActivePeople();
     $('topSummary').textContent = activePhotos.length + ' fotoğraf • ' + activePeople.length + ' kişi';
 
+    applyRoleUi();
     renderGalleryTab();
     renderPeopleTab();
     renderShowTab();
@@ -503,13 +598,16 @@
   function updateBulkBar() {
     const bar = $('bulkBar');
     const fab = $('addPhotoFab');
+    const caps = getCaps();
     if (state.selectMode) {
       bar.classList.add('open');
       fab.style.display = 'none';
       $('bulkCountText').textContent = state.selectedPhotoIds.size + ' fotoğraf seçildi';
+      $('bulkTagBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+      $('bulkDeleteBtn').style.display = caps.canDelete ? 'inline-flex' : 'none';
     } else {
       bar.classList.remove('open');
-      fab.style.display = 'flex';
+      fab.style.display = caps.canAdd ? 'flex' : 'none';
     }
   }
 
@@ -519,6 +617,7 @@
   function renderPeopleTab() {
     const container = $('peopleGridContainer');
     container.innerHTML = '';
+    const caps = getCaps();
     const stats = Filter.computePeopleStats(getActivePhotos(), getActivePeople());
 
     if (stats.length === 0) {
@@ -526,7 +625,9 @@
         <div class="empty-state">
           <div class="empty-ic">👥</div>
           <h3>Henüz kişi eklenmedi</h3>
-          <p>Fotoğrafları açıp yüzlere dokunarak veya yukarıdaki "+ Kişi Ekle" butonuyla kişileri oluşturun.</p>
+          <p>${caps.canAdd
+            ? 'Fotoğrafları açıp yüzlere dokunarak veya yukarıdaki "+ Kişi Ekle" butonuyla kişileri oluşturun.'
+            : 'Drive sekmesinden "Yeni Fotoğrafları Çek" diyerek ortak aile galerisini senkronize edin.'}</p>
         </div>`;
       return;
     }
@@ -555,7 +656,7 @@
             </div>
             ${p.note ? `<div class="muted" style="font-size:11.5px;margin-top:2px;">${Exporters.escapeHtml(p.note)}</div>` : ''}
           </div>
-          <button class="btn btn-outline btn-sm edit-person-btn" type="button" title="Düzenle">✏️</button>
+          ${caps.canEdit ? '<button class="btn btn-outline btn-sm edit-person-btn" type="button" title="Düzenle">✏️</button>' : ''}
         </div>
         ${st.coStars.length > 0
           ? `<div class="costar-row">
@@ -573,7 +674,8 @@
       `;
 
       card.querySelector('.open-album-btn').addEventListener('click', () => openPersonHeading(p.id));
-      card.querySelector('.edit-person-btn').addEventListener('click', () => openPersonModal(p.id));
+      const editBtn = card.querySelector('.edit-person-btn');
+      if (editBtn) editBtn.addEventListener('click', () => openPersonModal(p.id));
       card.querySelector('.play-person-btn').addEventListener('click', () => {
         const list = Filter.filterPhotos(getActivePhotos(), getActivePeople(), { selectedPersonIds: [p.id] });
         launchSlideshow(list, { withMusic: true, title: p.name });
@@ -606,6 +708,7 @@
   function renderShowTab() {
     const activePhotos = getActivePhotos();
     const activePeople = getActivePeople();
+    const caps = getCaps();
 
     // Kaynak seçici
     const srcSel = $('showSourceSelect');
@@ -653,15 +756,18 @@
             <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🎵 ${Exporters.escapeHtml(m.name)}</div>
             <div class="muted" style="font-size:11px;">${Storage.formatBytes(m.sizeBytes)} • ${m.driveFileId ? '☁️ Drive\'da' : '⏳ Yerel'}</div>
           </div>
-          <button class="btn btn-danger btn-sm" type="button">Sil</button>
+          ${caps.canDelete ? '<button class="btn btn-danger btn-sm" type="button">Sil</button>' : ''}
         `;
-        row.querySelector('button').addEventListener('click', async () => {
-          m.deleted = true;
-          m.updatedAt = Date.now();
-          await Storage.putItem('music', m);
-          renderShowTab();
-          showToast('Müzik listeden kaldırıldı.');
-        });
+        const delBtn = row.querySelector('button');
+        if (delBtn) {
+          delBtn.addEventListener('click', async () => {
+            m.deleted = true;
+            m.updatedAt = Date.now();
+            await Storage.putItem('music', m);
+            renderShowTab();
+            showToast('Müzik listeden kaldırıldı.');
+          });
+        }
         mContainer.appendChild(row);
       });
     }
@@ -910,6 +1016,7 @@
   function openPhotoDetail(photoId) {
     const photo = state.photos.find((p) => p.id === photoId);
     if (!photo) return;
+    const caps = getCaps();
     state.detailPhotoId = photoId;
     state.detailPinMode = false;
     state.detailShowPins = true;
@@ -925,6 +1032,19 @@
     $('togglePinOverlayBtn').textContent = '👁️ Etiketler: Açık';
     $('pinStage').classList.remove('pin-mode');
 
+    // Rol bazlı düzenleme & silme kontrolleri
+    $('detectFacesBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+    $('togglePinModeBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+    $('rotatePhotoBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+    $('detailFavBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+    $('detailSaveBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+    $('detailDeleteBtn').style.display = caps.canDelete ? 'inline-flex' : 'none';
+    $('quickTagPersonInput').style.display = caps.canEdit ? 'block' : 'none';
+    $('quickTagAddBtn').style.display = caps.canEdit ? 'inline-flex' : 'none';
+    $('detailTitleInput').readOnly = !caps.canEdit;
+    $('detailDateInput').readOnly = !caps.canEdit;
+    $('detailNoteInput').readOnly = !caps.canEdit;
+
     renderDetailPinsAndChips();
     openModal('photoDetailModal');
   }
@@ -932,6 +1052,7 @@
   function renderDetailPinsAndChips() {
     const photo = state.photos.find((p) => p.id === state.detailPhotoId);
     if (!photo) return;
+    const caps = getCaps();
     const stage = $('pinStage');
     const peopleMap = getPeopleMap();
 
@@ -949,6 +1070,7 @@
       box.innerHTML = '<span>Bu kim?</span>';
       box.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (!caps.canEdit) return;
         state.pendingPinCoord = { x: face.x, y: face.y, w: face.w, h: face.h, faceIdx: idx };
         state.bulkTaggingMode = false;
         openPinPickerModal();
@@ -965,10 +1087,10 @@
         marker.className = 'pin-marker';
         marker.style.left = (pin.x * 100) + '%';
         marker.style.top = (pin.y * 100) + '%';
-        marker.innerHTML = `<div class="pin-label">${Exporters.escapeHtml(person.name)} <span style="opacity:.65;">×</span></div><div class="pin-dot"></div>`;
+        marker.innerHTML = `<div class="pin-label">${Exporters.escapeHtml(person.name)}${caps.canEdit ? ' <span style="opacity:.65;">×</span>' : ''}</div><div class="pin-dot"></div>`;
         marker.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          if (state.detailPinMode) {
+          if (state.detailPinMode && caps.canEdit) {
             photo.pins.splice(pinIdx, 1);
             photo.updatedAt = Date.now();
             photo.syncStatus = 'pending';
@@ -988,7 +1110,9 @@
     chipsWrap.innerHTML = '';
     const pIds = Filter.getPhotoPersonIds(photo);
     if (pIds.length === 0) {
-      chipsWrap.innerHTML = '<span class="muted" style="font-size:12px;">Henüz kimse etiketlenmedi. Yukarıdan yüz bulun veya aşağıya isim yazın.</span>';
+      chipsWrap.innerHTML = '<span class="muted" style="font-size:12px;">' + (caps.canEdit
+        ? 'Henüz kimse etiketlenmedi. Yukarıdan yüz bulun veya aşağıya isim yazın.'
+        : 'Bu fotoğrafta kişi etiketi bulunmuyor.') + '</span>';
     } else {
       pIds.forEach((pid) => {
         const person = peopleMap.get(pid);
@@ -996,9 +1120,14 @@
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'chip active';
-        chip.textContent = person.name + ' ✕';
-        chip.title = 'Etiketi kaldır';
+        chip.textContent = caps.canEdit ? (person.name + ' ✕') : person.name;
+        chip.title = caps.canEdit ? 'Etiketi kaldır' : 'Kişi albümünü aç';
         chip.addEventListener('click', () => {
+          if (!caps.canEdit) {
+            closeModal('photoDetailModal');
+            openPersonHeading(person.id);
+            return;
+          }
           photo.personIds = (photo.personIds || []).filter((id) => id !== pid);
           photo.pins = (photo.pins || []).filter((pin) => pin.personId !== pid);
           photo.updatedAt = Date.now();
@@ -1162,12 +1291,14 @@
   // KİŞİ EKLE / DÜZENLE MODALI
   // ===========================================================================
   function openPersonModal(personId) {
+    const caps = getCaps();
+    if (!caps.canEdit) return;
     state.editingPersonId = personId || '';
     const p = personId ? getPeopleMap().get(personId) : null;
     $('personModalTitle').textContent = p ? '✏️ Kişiyi Düzenle' : '👤 Yeni Kişi Ekle';
     $('personNameInput').value = p ? p.name : '';
     $('personNoteInput').value = p ? (p.note || '') : '';
-    $('personDeleteBtn').style.display = p ? 'inline-flex' : 'none';
+    $('personDeleteBtn').style.display = (p && caps.canDelete) ? 'inline-flex' : 'none';
     openModal('personModal');
   }
 
@@ -1306,14 +1437,36 @@
   }
 
   // ===========================================================================
-  // SEKME 4: GOOGLE DRIVE SENKRONİZASYON & GÜNCELLEYİCİ
+  // SEKME 4: GOOGLE DRIVE SENKRONİZASYON, AİLE PAYLAŞIMI & GÜNCELLEYİCİ
   // ===========================================================================
   function renderDriveTab() {
     const activePhotos = getActivePhotos();
     const syncedCount = activePhotos.filter((p) => p.syncStatus === 'synced' && p.driveFileId).length;
+    const caps = getCaps();
+
     $('statPhotos').textContent = String(activePhotos.length);
     $('statSynced').textContent = String(syncedCount);
     $('statPeople').textContent = String(getActivePeople().length);
+
+    $('activeRolePill').textContent = caps.label;
+    $('activeRolePill').className = 'badge-pill ' + (caps.role === 'admin' ? 'gold' : 'synced');
+
+    // Yönetici / Aile üyesi kart görünürlüğü
+    const isSharedMember = caps.role !== 'admin';
+    $('sharedModeNotice').style.display = isSharedMember ? 'block' : 'none';
+    $('invitePasteSection').style.display = isSharedMember ? 'none' : 'block';
+    $('familyShareAdminCard').style.display = caps.canManageInvite ? 'block' : 'none';
+    $('adminDriveSettingsCard').style.display = caps.canManageInvite ? 'block' : 'none';
+    $('appsScriptWizardCard').style.display = caps.canManageInvite ? 'block' : 'none';
+    $('localBackupCard').style.display = caps.canManageInvite ? 'block' : 'none';
+
+    if (isSharedMember) {
+      const galName = state.settings.galleryLabel || 'Ortak Aile Galerisi';
+      const desc = caps.role === 'viewer'
+        ? 'Bu telefon "' + galName + '" ortak galerisine İzleyici (Salt Okunur) olarak bağlı. Tüm fotoğrafları görebilir, müzikli slayt izleyebilir ve PDF/TIFF çıktı alabilirsiniz; yanlışlıkla silme korumalıdır.'
+        : 'Bu telefon "' + galName + '" ortak galerisine Aile Katılımcısı olarak bağlı. Yeni fotoğraf ekleyip kişi etiketleyebilirsiniz; mevcut fotoğrafları silme korumalıdır.';
+      $('sharedModeText').textContent = desc;
+    }
 
     if (state.settings.lastSyncAt) {
       const dt = new Date(state.settings.lastSyncAt);
@@ -1321,6 +1474,78 @@
     } else {
       $('lastSyncInfo').textContent = 'Henüz Google Drive senkronizasyonu yapılmadı.';
     }
+  }
+
+  async function buildFamilyInviteCode() {
+    await saveSettings();
+    if (!state.settings.driveUrl || !state.settings.driveUrl.startsWith('https://script.google.com/')) {
+      showToast('Önce kendi Google Apps Script Web App URL adresinizi girin.');
+      return null;
+    }
+    if (!state.settings.drivePin) {
+      showToast('Önce Güvenlik Anahtarı (PIN) belirleyin.');
+      return null;
+    }
+    const role = $('inviteRoleSelect').value || 'contributor';
+    const label = ($('inviteLabelInput').value || '').trim() || 'Aile Galerisi';
+    state.settings.galleryLabel = label;
+    await Storage.setSetting('app_settings', state.settings);
+
+    const code = Filter.encodeFamilyInvite({
+      driveUrl: state.settings.driveUrl,
+      drivePin: state.settings.drivePin,
+      role,
+      label,
+    });
+    const roleText = Filter.getRoleCapabilities(role).label;
+    const shareMsg =
+      '📸 ' + label + ' — Anı Galeri Aile Daveti\n' +
+      'Yetki: ' + roleText + '\n\n' +
+      '1) Anı Galeri uygulamasını açıp "Drive" sekmesine girin.\n' +
+      '2) Bu mesajın tamamını "Aile Davet Koduyla Bağlan" kutusuna yapıştırıp bağlanın:\n\n' +
+      code;
+    return { code, shareMsg, label, roleText };
+  }
+
+  async function connectWithFamilyInvite() {
+    const raw = ($('inviteCodeInput').value || '').trim();
+    if (!raw) {
+      showToast('Önce WhatsApp\'tan gelen davet kodunu yapıştırın.');
+      return;
+    }
+    const parsed = Filter.decodeFamilyInvite(raw);
+    if (!parsed.ok) {
+      showToast(parsed.error || 'Davet kodu geçersiz.', 3600);
+      return;
+    }
+    state.settings.driveUrl = parsed.driveUrl;
+    state.settings.drivePin = parsed.drivePin;
+    state.settings.role = parsed.role;
+    state.settings.galleryLabel = parsed.label || 'Aile Galerisi';
+    state.settings.autoSync = parsed.role !== 'viewer';
+    await Storage.setSetting('app_settings', state.settings);
+
+    $('inviteCodeInput').value = '';
+    $('driveUrlInput').value = parsed.driveUrl;
+    $('drivePinInput').value = parsed.drivePin;
+    renderAll();
+    showToast('"' + state.settings.galleryLabel + '" galerisine bağlanıldı! Fotoğraflar çekiliyor...', 3200);
+    await runDriveSync(false);
+  }
+
+  async function resetFamilyConnection() {
+    if (!confirm('Ortak aile bağlantısı kaldırılıp Yönetici kurulum ekranına dönülsün mü? (Cihazdaki mevcut fotoğraflar silinmez)')) {
+      return;
+    }
+    state.settings.role = 'admin';
+    state.settings.driveUrl = '';
+    state.settings.drivePin = '1234';
+    state.settings.driveConnected = false;
+    await Storage.setSetting('app_settings', state.settings);
+    $('driveUrlInput').value = '';
+    $('drivePinInput').value = '1234';
+    renderAll();
+    showToast('Bağlantı sıfırlandı. Yeni davet kodu girebilir veya kendi Drive\'ınızı kurabilirsiniz.');
   }
 
   async function testDriveConnection() {
@@ -1350,7 +1575,7 @@
     if (!state.settings.driveUrl) {
       if (!silent) {
         switchTab('drive');
-        showToast('Önce 1 dakikalık Drive köprüsünü kurun.');
+        showToast('Önce 1 dakikalık Drive köprüsünü kurun veya Aile Davet Kodu yapıştırın.');
       }
       return;
     }
@@ -1360,11 +1585,16 @@
     $('syncProgressWrap').style.display = 'block';
     $('syncProgressBar').style.width = '5%';
     $('syncProgressText').textContent = 'Google Drive ile eşitleniyor...';
-    $('syncNowBtn').disabled = true;
+    if ($('syncNowBtn')) $('syncNowBtn').disabled = true;
+    if ($('sharedSyncNowBtn')) $('sharedSyncNowBtn').disabled = true;
 
     try {
       const res = await Drive.syncAll(
-        { scriptUrl: state.settings.driveUrl, pin: state.settings.drivePin },
+        {
+          scriptUrl: state.settings.driveUrl,
+          pin: state.settings.drivePin,
+          role: state.settings.role || 'admin',
+        },
         state,
         Storage,
         (msg, pct) => {
@@ -1379,9 +1609,10 @@
         await Storage.setSetting('app_settings', state.settings);
         await reloadFromDb();
         renderAll();
+        const extraMusic = res.downloadedMusic ? (' • 🎵 ' + res.downloadedMusic + ' müzik') : '';
         showToast(
-          'Drive eşitlendi! ↑' + res.uploadedPhotos + ' yüklendi, ↓' + res.downloadedPhotos + ' indirildi.',
-          3600
+          'Drive eşitlendi! ↑' + res.uploadedPhotos + ' yüklendi, ↓' + res.downloadedPhotos + ' indirildi' + extraMusic,
+          3800
         );
       } else {
         if (!silent) showToast('Senkronizasyon hatası: ' + (res.error || ''), 4500);
@@ -1389,7 +1620,8 @@
       }
     } finally {
       state.syncing = false;
-      $('syncNowBtn').disabled = false;
+      if ($('syncNowBtn')) $('syncNowBtn').disabled = false;
+      if ($('sharedSyncNowBtn')) $('sharedSyncNowBtn').disabled = false;
       updateDriveStatusUi();
     }
   }
@@ -1820,20 +2052,47 @@
     $('exportSaveBtn').addEventListener('click', () => runExport(false));
     $('exportShareBtn').addEventListener('click', () => runExport(true));
 
-    // Drive & Ayarlar
+    // Drive, Aile Paylaşımı & Ayarlar
     ['driveUrlInput', 'drivePinInput', 'photoQualitySelect', 'autoSyncChk'].forEach((id) => {
       $(id).addEventListener('change', saveSettings);
     });
     $('testDriveBtn').addEventListener('click', testDriveConnection);
     $('syncNowBtn').addEventListener('click', () => runDriveSync(false));
-    $('copyScriptBtn').addEventListener('click', () => {
-      const code = Drive.APPS_SCRIPT_CODE;
-      if (window.AndroidBridge && typeof window.AndroidBridge.copyToClipboard === 'function') {
-        window.AndroidBridge.copyToClipboard(code);
-        showToast('Apps Script (Code.gs) panoya kopyalandı!');
-      } else if (navigator.clipboard) {
-        navigator.clipboard.writeText(code).then(() => showToast('Apps Script (Code.gs) panoya kopyalandı!'));
+    $('sharedSyncNowBtn').addEventListener('click', () => runDriveSync(false));
+    $('connectInviteBtn').addEventListener('click', connectWithFamilyInvite);
+    $('resetRoleBtn').addEventListener('click', resetFamilyConnection);
+
+    $('copyInviteBtn').addEventListener('click', async () => {
+      try {
+        const inv = await buildFamilyInviteCode();
+        if (!inv) return;
+        copyTextReliable(inv.code, 'Aile davet kodu kopyalandı! (' + inv.roleText + ')');
+      } catch (err) {
+        showToast(err && err.message ? err.message : 'Davet kodu oluşturulamadı.');
       }
+    });
+    $('shareInviteBtn').addEventListener('click', async () => {
+      try {
+        const inv = await buildFamilyInviteCode();
+        if (!inv) return;
+        shareTextReliable(inv.label + ' — Anı Galeri Daveti', inv.shareMsg);
+      } catch (err) {
+        showToast(err && err.message ? err.message : 'Davet kodu oluşturulamadı.');
+      }
+    });
+
+    const handleCopyCodeGs = (btnEl) => {
+      copyTextReliable(Drive.APPS_SCRIPT_CODE, 'Code.gs kodu panoya kopyalandı!');
+      if (btnEl) {
+        const orig = btnEl.textContent;
+        btnEl.textContent = '✅ Kopyalandı!';
+        setTimeout(() => { btnEl.textContent = orig; }, 1800);
+      }
+    };
+    $('copyScriptBtn').addEventListener('click', () => handleCopyCodeGs($('copyScriptBtn')));
+    $('copyScriptBigBtn').addEventListener('click', () => handleCopyCodeGs($('copyScriptBigBtn')));
+    $('shareScriptBtn').addEventListener('click', () => {
+      shareTextReliable('Anı Galeri — Code.gs (Apps Script)', Drive.APPS_SCRIPT_CODE);
     });
 
     // Yerel Yedek

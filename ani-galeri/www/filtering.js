@@ -274,6 +274,105 @@
     return Array.from(map.values());
   }
 
+  const INVITE_PREFIX = 'ANIGALERI-1:';
+  const VALID_ROLES = ['admin', 'contributor', 'viewer'];
+
+  function normalizeRole(role) {
+    return VALID_ROLES.includes(role) ? role : 'admin';
+  }
+
+  function getRoleCapabilities(role) {
+    const r = normalizeRole(role);
+    return {
+      role: r,
+      canAdd: r === 'admin' || r === 'contributor',
+      canEdit: r === 'admin' || r === 'contributor',
+      canDelete: r === 'admin',
+      canPushDrive: r === 'admin' || r === 'contributor',
+      canManageInvite: r === 'admin',
+      label: r === 'viewer' ? 'İzleyici (Salt Okunur)'
+        : r === 'contributor' ? 'Aile Katılımcısı (Silemez)'
+        : 'Yönetici (Tam Yetki)',
+    };
+  }
+
+  function toBase64UrlUtf8(str) {
+    const utf8 = unescape(encodeURIComponent(String(str || '')));
+    let b64;
+    if (typeof Buffer !== 'undefined') {
+      b64 = Buffer.from(utf8, 'binary').toString('base64');
+    } else {
+      b64 = btoa(utf8);
+    }
+    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function fromBase64UrlUtf8(b64url) {
+    let b64 = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    let bin;
+    if (typeof Buffer !== 'undefined') {
+      bin = Buffer.from(b64, 'base64').toString('binary');
+    } else {
+      bin = atob(b64);
+    }
+    return decodeURIComponent(escape(bin));
+  }
+
+  /**
+   * Aile bireyleriyle tek tıkla paylaşılacak kompakt davet kodu üretir.
+   * Code.gs değişikliği gerektirmez.
+   */
+  function encodeFamilyInvite(opts) {
+    const cfg = opts || {};
+    const url = String(cfg.driveUrl || '').trim();
+    const pin = String(cfg.drivePin || '').trim();
+    if (!url || !url.startsWith('https://script.google.com/')) {
+      throw new Error('Geçerli bir Google Apps Script Web App URL girin.');
+    }
+    if (!pin) {
+      throw new Error('Güvenlik anahtarı (PIN) boş olamaz.');
+    }
+    const payload = {
+      v: 1,
+      u: url,
+      p: pin,
+      r: normalizeRole(cfg.role || 'viewer'),
+      l: String(cfg.label || 'Aile Galerisi').trim().slice(0, 40),
+    };
+    return INVITE_PREFIX + toBase64UrlUtf8(JSON.stringify(payload));
+  }
+
+  /**
+   * Doğrudan davet kodunu veya WhatsApp mesajı içindeki ANIGALERI-1:... kodunu ayıklar ve çözer.
+   */
+  function decodeFamilyInvite(rawText) {
+    const text = String(rawText || '').trim();
+    const match = text.match(/ANIGALERI-1:([A-Za-z0-9\-_]+)/);
+    if (!match) {
+      return { ok: false, error: 'Geçerli bir Anı Galeri davet kodu bulunamadı.' };
+    }
+    try {
+      const jsonStr = fromBase64UrlUtf8(match[1]);
+      const data = JSON.parse(jsonStr);
+      if (!data || typeof data.u !== 'string' || !data.u.startsWith('https://script.google.com/')) {
+        return { ok: false, error: 'Davet kodundaki Drive bağlantısı geçersiz.' };
+      }
+      if (!data.p) {
+        return { ok: false, error: 'Davet kodunda güvenlik anahtarı eksik.' };
+      }
+      return {
+        ok: true,
+        driveUrl: data.u.trim(),
+        drivePin: String(data.p),
+        role: normalizeRole(data.r || 'viewer'),
+        label: String(data.l || 'Aile Galerisi').trim(),
+      };
+    } catch (err) {
+      return { ok: false, error: 'Davet kodu bozuk veya eksik kopyalanmış.' };
+    }
+  }
+
   return {
     normalizeText,
     getPhotoPersonIds,
@@ -282,5 +381,9 @@
     buildDrivePhotoDescription,
     mergeGalleryIndices,
     getSortTimestamp,
+    normalizeRole,
+    getRoleCapabilities,
+    encodeFamilyInvite,
+    decodeFamilyInvite,
   };
 });

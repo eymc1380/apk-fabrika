@@ -95,16 +95,16 @@
   }
 
   /**
-   * Tam çift yönlü Google Drive senkronizasyonu:
-   * 1) Bekleyen yerel fotoğraf ve müzikleri Drive'a yükler.
-   * 2) Uzak index.json dosyasını çeker, yerel ile birleştirir.
-   * 3) Uzakta olup yerelde olmayan yeni fotoğrafları indirir.
-   * 4) Güncel birleşik index.json'ı Drive'a kaydeder.
+   * Tam rol destekli Google Drive senkronizasyonu (Code.gs değişikliği gerektirmez):
+   * - viewer (İzleyici): Yalnızca Drive'dan fotoğraf, kişi ve müzikleri çeker; Drive'a yazmaz/silmez.
+   * - contributor (Katılımcı): Yeni fotoğraf/etiket/müzik yükler ve indirir; silme göndermez.
+   * - admin (Yönetici): Tam çift yönlü senkronizasyon.
    */
   async function syncAll(config, state, storage, onProgress) {
     const report = (msg, pct) => {
       if (typeof onProgress === 'function') onProgress(msg, pct);
     };
+    const caps = root.AniFilter.getRoleCapabilities(config.role || 'admin');
 
     report('Google Drive bağlantısı doğrulanıyor...', 5);
     const ping = await pingDrive(config);
@@ -113,82 +113,87 @@
     let uploadedPhotos = 0;
     let downloadedPhotos = 0;
     let uploadedMusic = 0;
+    let downloadedMusic = 0;
 
-    // 1. Bekleyen yerel fotoğrafları Drive'a yükle veya meta verisini güncelle
-    const pendingPhotos = state.photos.filter((p) => !p.deleted && (p.syncStatus !== 'synced' || !p.driveFileId));
-    for (let i = 0; i < pendingPhotos.length; i++) {
-      const photo = pendingPhotos[i];
-      const pct = 10 + Math.round(((i + 1) / Math.max(1, pendingPhotos.length)) * 40);
-      report('Fotoğraf Drive\'a yükleniyor (' + (i + 1) + '/' + pendingPhotos.length + ')...', pct);
+    // 1. Yalnızca yazma yetkisi olan roller (admin / contributor) yerel değişiklikleri yükler
+    if (caps.canPushDrive) {
+      const pendingPhotos = state.photos.filter((p) => !p.deleted && (p.syncStatus !== 'synced' || !p.driveFileId));
+      for (let i = 0; i < pendingPhotos.length; i++) {
+        const photo = pendingPhotos[i];
+        const pct = 10 + Math.round(((i + 1) / Math.max(1, pendingPhotos.length)) * 35);
+        report('Fotoğraf Drive\'a yükleniyor (' + (i + 1) + '/' + pendingPhotos.length + ')...', pct);
 
-      const desc = root.AniFilter.buildDrivePhotoDescription(photo, state.people);
-      const safeTitle = String(photo.title || 'ani').replace(/[^a-zA-Z0-9ğüşıöçĞÜŞİÖÇ _-]+/g, '_').slice(0, 48);
-      const fileName = (photo.dateTaken || 'foto') + '_' + safeTitle + '.jpg';
+        const desc = root.AniFilter.buildDrivePhotoDescription(photo, state.people);
+        const safeTitle = String(photo.title || 'ani').replace(/[^a-zA-Z0-9ğüşıöçĞÜŞİÖÇ _-]+/g, '_').slice(0, 48);
+        const fileName = (photo.dateTaken || 'foto') + '_' + safeTitle + '.jpg';
 
-      if (!photo.driveFileId && photo.dataUrl) {
+        if (!photo.driveFileId && photo.dataUrl) {
+          const up = await callBridge(config.scriptUrl, {
+            pin: config.pin || '',
+            action: 'upload_photo',
+            fileName,
+            mimeType: 'image/jpeg',
+            description: desc,
+            base64: photo.dataUrl,
+          });
+          if (!up.ok) return { ok: false, error: 'Fotoğraf yüklenemedi: ' + (up.error || '') };
+          photo.driveFileId = up.driveFileId;
+          photo.driveUrl = up.driveUrl || '';
+          photo.syncStatus = 'synced';
+          photo.updatedAt = Date.now();
+          await storage.putItem('photos', photo);
+          uploadedPhotos++;
+        } else if (photo.driveFileId) {
+          await callBridge(config.scriptUrl, {
+            pin: config.pin || '',
+            action: 'update_photo_meta',
+            driveFileId: photo.driveFileId,
+            fileName,
+            description: desc,
+          });
+          photo.syncStatus = 'synced';
+          await storage.putItem('photos', photo);
+        }
+      }
+
+      // 1b. Silme yetkisi yalnızca admin rolünde Drive'a yansıtılır
+      if (caps.canDelete) {
+        const deletedWithDrive = state.photos.filter((p) => p.deleted && p.driveFileId && p.syncStatus !== 'synced');
+        for (let i = 0; i < deletedWithDrive.length; i++) {
+          const dp = deletedWithDrive[i];
+          await callBridge(config.scriptUrl, {
+            pin: config.pin || '',
+            action: 'delete_file',
+            driveFileId: dp.driveFileId,
+          });
+          dp.syncStatus = 'synced';
+          await storage.putItem('photos', dp);
+        }
+      }
+
+      // 1c. Bekleyen müzik dosyalarını Drive'a yükle
+      const pendingMusic = state.music.filter((m) => !m.deleted && !m.driveFileId && m.dataUrl);
+      for (let i = 0; i < pendingMusic.length; i++) {
+        const mus = pendingMusic[i];
+        report('Müzik yedekleniyor: ' + mus.name, 50);
         const up = await callBridge(config.scriptUrl, {
           pin: config.pin || '',
-          action: 'upload_photo',
-          fileName,
-          mimeType: 'image/jpeg',
-          description: desc,
-          base64: photo.dataUrl,
+          action: 'upload_music',
+          fileName: mus.fileName || (mus.name + '.mp3'),
+          mimeType: mus.mimeType || 'audio/mpeg',
+          base64: mus.dataUrl,
         });
-        if (!up.ok) return { ok: false, error: 'Fotoğraf yüklenemedi: ' + (up.error || '') };
-        photo.driveFileId = up.driveFileId;
-        photo.driveUrl = up.driveUrl || '';
-        photo.syncStatus = 'synced';
-        photo.updatedAt = Date.now();
-        await storage.putItem('photos', photo);
-        uploadedPhotos++;
-      } else if (photo.driveFileId) {
-        await callBridge(config.scriptUrl, {
-          pin: config.pin || '',
-          action: 'update_photo_meta',
-          driveFileId: photo.driveFileId,
-          fileName,
-          description: desc,
-        });
-        photo.syncStatus = 'synced';
-        await storage.putItem('photos', photo);
+        if (up.ok) {
+          mus.driveFileId = up.driveFileId;
+          mus.syncStatus = 'synced';
+          await storage.putItem('music', mus);
+          uploadedMusic++;
+        }
       }
     }
 
-    // 1b. Silinmiş olarak işaretlenenleri Drive çöp kutusuna taşı
-    const deletedWithDrive = state.photos.filter((p) => p.deleted && p.driveFileId && p.syncStatus !== 'synced');
-    for (let i = 0; i < deletedWithDrive.length; i++) {
-      const dp = deletedWithDrive[i];
-      await callBridge(config.scriptUrl, {
-        pin: config.pin || '',
-        action: 'delete_file',
-        driveFileId: dp.driveFileId,
-      });
-      dp.syncStatus = 'synced';
-      await storage.putItem('photos', dp);
-    }
-
-    // 1c. Bekleyen müzik dosyalarını Drive'a yükle
-    const pendingMusic = state.music.filter((m) => !m.deleted && !m.driveFileId && m.dataUrl);
-    for (let i = 0; i < pendingMusic.length; i++) {
-      const mus = pendingMusic[i];
-      report('Müzik yedekleniyor: ' + mus.name, 55);
-      const up = await callBridge(config.scriptUrl, {
-        pin: config.pin || '',
-        action: 'upload_music',
-        fileName: mus.fileName || (mus.name + '.mp3'),
-        mimeType: mus.mimeType || 'audio/mpeg',
-        base64: mus.dataUrl,
-      });
-      if (up.ok) {
-        mus.driveFileId = up.driveFileId;
-        mus.syncStatus = 'synced';
-        await storage.putItem('music', mus);
-        uploadedMusic++;
-      }
-    }
-
-    // 2. Uzak kataloğu çek ve birleştir
-    report('Google Drive kataloğu kontrol ediliyor...', 65);
+    // 2. Uzak kataloğu çek
+    report('Google Drive kataloğu kontrol ediliyor...', 58);
     const remoteRes = await callBridge(config.scriptUrl, {
       pin: config.pin || '',
       action: 'get_index',
@@ -197,40 +202,53 @@
       return { ok: false, error: 'Uzak katalog okunamadı: ' + (remoteRes.error || '') };
     }
 
-    const localMetaIndex = {
-      version: 1,
-      updatedAt: Date.now(),
-      people: state.people.map((p) => Object.assign({}, p)),
-      photos: state.photos.map((p) => ({
-        id: p.id,
-        title: p.title,
-        note: p.note,
-        dateTaken: p.dateTaken,
-        favorite: Boolean(p.favorite),
-        personIds: p.personIds || [],
-        pins: p.pins || [],
-        width: p.width || 0,
-        height: p.height || 0,
-        driveFileId: p.driveFileId || '',
-        driveUrl: p.driveUrl || '',
-        deleted: Boolean(p.deleted),
-        createdAt: p.createdAt || 0,
-        updatedAt: p.updatedAt || 0,
-      })),
-      music: state.music.map((m) => ({
-        id: m.id,
-        name: m.name,
-        fileName: m.fileName,
-        mimeType: m.mimeType,
-        sizeBytes: m.sizeBytes,
-        driveFileId: m.driveFileId || '',
-        deleted: Boolean(m.deleted),
-        createdAt: m.createdAt || 0,
-        updatedAt: m.updatedAt || 0,
-      })),
-    };
+    const remoteIndex = remoteRes.index || { version: 1, people: [], photos: [], music: [], updatedAt: 0 };
 
-    const merged = root.AniFilter.mergeGalleryIndices(localMetaIndex, remoteRes.index || {});
+    // Viewer modunda uzak katalog esas alınır; admin/contributor modunda yerel + uzak birleştirilir
+    let merged;
+    if (!caps.canPushDrive) {
+      merged = {
+        version: 1,
+        people: Array.isArray(remoteIndex.people) ? remoteIndex.people : [],
+        photos: Array.isArray(remoteIndex.photos) ? remoteIndex.photos : [],
+        music: Array.isArray(remoteIndex.music) ? remoteIndex.music : [],
+        updatedAt: Number(remoteIndex.updatedAt || Date.now()),
+      };
+    } else {
+      const localMetaIndex = {
+        version: 1,
+        updatedAt: Date.now(),
+        people: state.people.map((p) => Object.assign({}, p)),
+        photos: state.photos.map((p) => ({
+          id: p.id,
+          title: p.title,
+          note: p.note,
+          dateTaken: p.dateTaken,
+          favorite: Boolean(p.favorite),
+          personIds: p.personIds || [],
+          pins: p.pins || [],
+          width: p.width || 0,
+          height: p.height || 0,
+          driveFileId: p.driveFileId || '',
+          driveUrl: p.driveUrl || '',
+          deleted: caps.canDelete ? Boolean(p.deleted) : false,
+          createdAt: p.createdAt || 0,
+          updatedAt: p.updatedAt || 0,
+        })),
+        music: state.music.map((m) => ({
+          id: m.id,
+          name: m.name,
+          fileName: m.fileName,
+          mimeType: m.mimeType,
+          sizeBytes: m.sizeBytes,
+          driveFileId: m.driveFileId || '',
+          deleted: caps.canDelete ? Boolean(m.deleted) : false,
+          createdAt: m.createdAt || 0,
+          updatedAt: m.updatedAt || 0,
+        })),
+      };
+      merged = root.AniFilter.mergeGalleryIndices(localMetaIndex, remoteIndex);
+    }
 
     // Kişileri kaydet
     for (let i = 0; i < merged.people.length; i++) {
@@ -247,7 +265,7 @@
 
     for (let i = 0; i < toDownload.length; i++) {
       const mp = toDownload[i];
-      const pct = 70 + Math.round(((i + 1) / Math.max(1, toDownload.length)) * 20);
+      const pct = 64 + Math.round(((i + 1) / Math.max(1, toDownload.length)) * 20);
       report('Drive\'dan yeni fotoğraf indiriliyor (' + (i + 1) + '/' + toDownload.length + ')...', pct);
       const dl = await callBridge(config.scriptUrl, {
         pin: config.pin || '',
@@ -284,15 +302,42 @@
       }
     }
 
-    // 3. Birleşik kataloğu Drive'a yaz
-    report('Güncel galeri kataloğu Drive\'a kaydediliyor...', 94);
-    const saveRes = await callBridge(config.scriptUrl, {
-      pin: config.pin || '',
-      action: 'save_index',
-      index: merged,
+    // Yerelde eksik olan ortak aile müziklerini de Drive'dan indir (mevcut download_file ile)
+    const localMusicMap = new Map(state.music.map((m) => [m.id, m]));
+    const musicToDownload = (merged.music || []).filter((mm) => {
+      if (mm.deleted || !mm.driveFileId) return false;
+      const loc = localMusicMap.get(mm.id);
+      return !loc || !loc.dataUrl;
     });
-    if (!saveRes.ok) {
-      return { ok: false, error: 'Katalog Drive\'a yazılamadı: ' + (saveRes.error || '') };
+    for (let i = 0; i < musicToDownload.length; i++) {
+      const mm = musicToDownload[i];
+      report('Ortak aile müziği indiriliyor: ' + (mm.name || 'Müzik'), 88);
+      const mdl = await callBridge(config.scriptUrl, {
+        pin: config.pin || '',
+        action: 'download_file',
+        driveFileId: mm.driveFileId,
+      });
+      if (mdl.ok && mdl.base64) {
+        const fullMusic = Object.assign({}, mm, {
+          dataUrl: 'data:' + (mdl.mimeType || mm.mimeType || 'audio/mpeg') + ';base64,' + mdl.base64,
+          syncStatus: 'synced',
+        });
+        await storage.putItem('music', fullMusic);
+        downloadedMusic++;
+      }
+    }
+
+    // 3. Yalnızca yazma yetkisi olan roller birleşik kataloğu Drive'a kaydeder
+    if (caps.canPushDrive) {
+      report('Güncel galeri kataloğu Drive\'a kaydediliyor...', 94);
+      const saveRes = await callBridge(config.scriptUrl, {
+        pin: config.pin || '',
+        action: 'save_index',
+        index: merged,
+      });
+      if (!saveRes.ok) {
+        return { ok: false, error: 'Katalog Drive\'a yazılamadı: ' + (saveRes.error || '') };
+      }
     }
 
     report('Senkronizasyon tamamlandı!', 100);
@@ -301,6 +346,7 @@
       uploadedPhotos,
       downloadedPhotos,
       uploadedMusic,
+      downloadedMusic,
       folderUrl: ping.folderUrl || '',
       syncedAt: Date.now(),
     };

@@ -14,8 +14,9 @@
         <div class="brand-logo" aria-hidden="true">🖼️</div>
         <div class="brand-text">
           <div class="brand-title-row">
-            <h1 class="brand-title">Anı Galeri</h1>
-            <span class="version-badge" id="appVersionBadge">v1.0.0</span>
+            <h1 class="brand-title" id="appBrandTitle">Anı Galeri</h1>
+            <span class="version-badge" id="appVersionBadge">v1.1.0</span>
+            <span class="role-badge" id="appRoleBadge" style="display:none;"></span>
           </div>
           <div class="brand-sub" id="topSummary">0 fotoğraf • 0 kişi</div>
         </div>
@@ -198,8 +199,60 @@
           <div class="stat-box"><strong id="statPeople">0</strong><span>Kişi</span></div>
         </div>
 
-        <!-- Google Drive Köprü Kartı -->
-        <div class="card">
+        <!-- Aile Bağlantı Durumu / Davet Koduyla Bağlan -->
+        <div class="card" id="familyJoinCard">
+          <div class="card-header">
+            <h2 class="card-title">🎁 Aile Davet Koduyla Bağlan</h2>
+            <span class="badge-pill" id="activeRolePill">Yönetici</span>
+          </div>
+          <div id="sharedModeNotice" style="display:none;margin-bottom:10px;">
+            <p class="muted" id="sharedModeText" style="margin:0 0 10px;"></p>
+            <div class="row-2">
+              <button class="btn btn-emerald btn-block" id="sharedSyncNowBtn" type="button">☁️ Yeni Fotoğrafları Çek</button>
+              <button class="btn btn-outline btn-block" id="resetRoleBtn" type="button">🔓 Bağlantıyı Değiştir</button>
+            </div>
+          </div>
+          <div id="invitePasteSection">
+            <p class="muted" style="margin:0 0 8px;">
+              Aile yöneticisinden gelen <strong>Anı Galeri Davet Kodunu</strong> (veya tüm WhatsApp mesajını) buraya yapıştırıp tek tıkla ortak galeriye bağlanın.
+            </p>
+            <div class="form-group">
+              <textarea class="textarea" id="inviteCodeInput" style="min-height:64px;" placeholder="ANIGALERI-1:... kodunu veya WhatsApp mesajını yapıştırın"></textarea>
+            </div>
+            <button class="btn btn-gold btn-block" id="connectInviteBtn" type="button">✨ Davet Koduyla Bağlan &amp; Fotoğrafları Çek</button>
+          </div>
+        </div>
+
+        <!-- Aile Paylaşım Merkezi (Yalnızca Yönetici Görür) -->
+        <div class="card" id="familyShareAdminCard">
+          <div class="card-header">
+            <h2 class="card-title">👨‍👩‍👧‍👦 Aile Paylaşım Merkezi</h2>
+          </div>
+          <p class="muted" style="margin:0 0 10px;">
+            Eşiniz, çocuklarınız veya kardeşleriniz için tek tıkla <strong>Aile Davet Kodu</strong> oluşturun. Onların Google Apps Script kurmasına gerek kalmaz!
+          </p>
+          <div class="row-2">
+            <div class="form-group">
+              <label class="form-label" for="inviteLabelInput">Galeri Adı</label>
+              <input class="input" id="inviteLabelInput" type="text" placeholder="Örn. Aile Anıları">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="inviteRoleSelect">Yetki Düzeyi</label>
+              <select class="select" id="inviteRoleSelect">
+                <option value="contributor">🤝 Katılımcı (Ekle &amp; Etiketle, Silemez)</option>
+                <option value="viewer">👁️ İzleyici (Sadece Gör, Slayt &amp; Çıktı)</option>
+                <option value="admin">👑 Yönetici (Tam Yetki)</option>
+              </select>
+            </div>
+          </div>
+          <div class="row-2">
+            <button class="btn btn-gold btn-block" id="shareInviteBtn" type="button">📤 WhatsApp ile Paylaş</button>
+            <button class="btn btn-outline btn-block" id="copyInviteBtn" type="button">📋 Davet Kodunu Kopyala</button>
+          </div>
+        </div>
+
+        <!-- Google Drive Köprü Kartı (Yönetici Ayarları) -->
+        <div class="card" id="adminDriveSettingsCard">
           <div class="card-header">
             <h2 class="card-title">☁️ Google Drive Senkronizasyonu</h2>
             <span class="badge-pill" id="driveStatusBadge">Bağlı Değil</span>
@@ -229,35 +282,42 @@
             <input type="checkbox" id="autoSyncChk"> Fotoğraf eklenince/etiketlenince Drive'a otomatik yükle
           </label>
 
-          <div id="syncProgressWrap" style="display:none;margin-bottom:10px;">
-            <div class="muted" id="syncProgressText" style="font-size:12px;">Hazırlanıyor...</div>
-            <div class="progress-track"><div class="progress-fill" id="syncProgressBar"></div></div>
-          </div>
-
           <div class="row-2">
             <button class="btn btn-outline btn-block" id="testDriveBtn" type="button">🔌 Bağlantıyı Test Et</button>
             <button class="btn btn-emerald btn-block" id="syncNowBtn" type="button">☁️ Şimdi Senkronize Et</button>
           </div>
-          <div class="muted" id="lastSyncInfo" style="margin-top:8px;font-size:12px;"></div>
+        </div>
+
+        <!-- Ortak Senkron İlerleme & Son Eşitleme Bilgisi -->
+        <div class="card" id="syncStatusCard" style="padding:11px 14px;">
+          <div id="syncProgressWrap" style="display:none;margin-bottom:8px;">
+            <div class="muted" id="syncProgressText" style="font-size:12px;">Hazırlanıyor...</div>
+            <div class="progress-track"><div class="progress-fill" id="syncProgressBar"></div></div>
+          </div>
+          <div class="muted" id="lastSyncInfo" style="font-size:12px;"></div>
         </div>
 
         <!-- 1 Dakikalık Apps Script Kurulum Sihirbazı -->
-        <div class="card">
+        <div class="card" id="appsScriptWizardCard">
           <div class="card-header">
             <h2 class="card-title">🛠️ 1 Dakikalık Google Drive Kurulum Sihirbazı</h2>
-            <button class="btn btn-gold btn-sm" id="copyScriptBtn" type="button">📋 Kodu Kopyala</button>
+            <button class="btn btn-gold btn-sm" id="copyScriptBtn" type="button">📋 Kopyala</button>
           </div>
           <ol class="step-list">
             <li>Tarayıcıda <strong>script.google.com</strong> adresini açın ve <strong>Yeni Proje</strong> deyin.</li>
-            <li>Yukarıdaki <strong>Kodu Kopyala</strong> butonuna basıp <code>Code.gs</code> içine yapıştırın ve <code>SECRET_PIN</code> değerini belirleyin.</li>
+            <li>Aşağıdaki <strong>Code.gs Kopyala</strong> butonuna basıp <code>Code.gs</code> içine yapıştırın ve <code>SECRET_PIN</code> değerini belirleyin.</li>
             <li>Sağ üstten <strong>Dağıt &rarr; Yeni Dağıtım &rarr; Web uygulaması</strong> seçin. <em>Çalıştır: Ben</em>, <em>Erişimi olanlar: Herkes</em> yapıp dağıtın.</li>
             <li>Oluşan <code>https://script.google.com/macros/s/.../exec</code> adresini ve PIN'i yukarıdaki alana kaydedin. Drive'ınızda <strong>Anı Galeri</strong> klasörü otomatik oluşur!</li>
           </ol>
+          <div class="row-2" style="margin-bottom:8px;">
+            <button class="btn btn-gold btn-block" id="copyScriptBigBtn" type="button">📋 Code.gs Kodunu Kopyala</button>
+            <button class="btn btn-outline btn-block" id="shareScriptBtn" type="button">📤 Code.gs Paylaş</button>
+          </div>
           <pre class="code-box" id="appsScriptPreview"></pre>
         </div>
 
         <!-- Yerel Yedekleme & Uygulama Güncelleme -->
-        <div class="card">
+        <div class="card" id="localBackupCard">
           <div class="card-header">
             <h2 class="card-title">💾 Yerel Katalog Yedeği</h2>
           </div>
@@ -270,7 +330,7 @@
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">🚀 Uygulama Güncelleme</h2>
-            <span class="version-badge" id="updateCurrentVer">v1.0.0</span>
+            <span class="version-badge" id="updateCurrentVer">v1.1.0</span>
           </div>
           <p class="muted" id="updateStatusText" style="margin:0 0 10px;">
             Tarayıcı açmadan doğrudan en güncel imzalı sürümü kontrol edip kurabilirsiniz.
