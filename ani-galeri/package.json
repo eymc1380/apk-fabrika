@@ -1,0 +1,13 @@
+{
+  "name": "ani-galeri",
+  "version": "1.0.0",
+  "description": "Anı Galeri — Google Drive senkronizasyonlu, yüz iğnelemeli kişi etiketleme, müzikli slayt gösterisi ve PDF/TIFF/Video/HTML/Poster birleşik çıktı stüdyosu",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  }
+}

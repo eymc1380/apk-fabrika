@@ -1,0 +1,6 @@
+{
+  "appId": "com.erhan.anigaleri",
+  "appName": "Anı Galeri",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Anı Galeri</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Üst Başlık -->
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">🖼️</div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 class="brand-title">Anı Galeri</h1>
+            <span class="version-badge" id="appVersionBadge">v1.0.0</span>
+          </div>
+          <div class="brand-sub" id="topSummary">0 fotoğraf • 0 kişi</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="sync-pill" id="topSyncPill" type="button" title="Google Drive Senkronizasyonu">
+          <span class="sync-dot"></span>
+          <span id="topSyncText">Drive</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Ana İçerik -->
+    <main class="main-content">
+
+      <!-- SEKME 1: GALERİ -->
+      <section class="tab-panel active" id="tab-gallery">
+        <!-- Aktif Kişi Başlığı Banner (kişiye tıklanınca açılır) -->
+        <div class="person-heading-banner" id="activePersonBanner" style="display:none;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <div class="avatar" id="bannerAvatar" style="width:48px;height:48px;font-size:18px;"></div>
+            <div style="min-width:0;">
+              <div style="font-weight:800;font-size:16px;" id="bannerName"></div>
+              <div class="muted" style="font-size:12px;" id="bannerMeta"></div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-gold btn-sm" id="bannerShowBtn" type="button">🎵 Gösteri</button>
+            <button class="btn btn-sky btn-sm" id="bannerExportBtn" type="button">📦 Çıktı</button>
+            <button class="btn btn-outline btn-sm" id="bannerCloseBtn" type="button">✕ Tümü</button>
+          </div>
+        </div>
+
+        <!-- Arama ve Sıralama -->
+        <div class="search-row">
+          <input class="input" id="searchInput" type="search" placeholder="Kişi, başlık, tarih veya not ara...">
+          <select class="select" id="sortSelect" style="width:auto;">
+            <option value="newest">En Yeni</option>
+            <option value="oldest">En Eski</option>
+            <option value="mostTagged">En Çok Kişi</option>
+            <option value="title">Ada Göre</option>
+          </select>
+        </div>
+
+        <!-- Tekil / Toplu / Favori Filtreleri -->
+        <div class="chip-scroll" id="modeChips">
+          <button class="chip active" data-mode="all" type="button">Tümü</button>
+          <button class="chip" data-mode="solo" type="button">Tekil (1 Kişi)</button>
+          <button class="chip" data-mode="group" type="button">Toplu (2+)</button>
+          <button class="chip" data-mode="untagged" type="button">Etiketsiz</button>
+          <button class="chip" data-mode="favorites" type="button">★ Favori</button>
+        </div>
+
+        <!-- Kişi Kesişim Filtresi (Örn. Ahmet + Ayşe Birlikte) -->
+        <div class="intersection-bar" id="intersectionBar" style="display:none;">
+          <div class="intersection-top">
+            <span class="muted" style="font-size:12px;font-weight:700;">👥 Kişi Filtresi (Çoklu Seçim)</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <div class="match-toggle">
+                <button type="button" id="matchAndBtn" class="active">Birlikte (VE)</button>
+                <button type="button" id="matchOrBtn">Herhangi (VEYA)</button>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="clearPersonFilterBtn" style="padding:3px 8px;min-height:26px;font-size:11px;display:none;">Temizle</button>
+            </div>
+          </div>
+          <div class="chip-scroll" id="personFilterChips" style="margin-bottom:0;"></div>
+        </div>
+
+        <!-- Hızlı Aksiyonlar -->
+        <div class="action-strip">
+          <button class="btn btn-gold btn-sm" id="quickMusicShowBtn" type="button">🎵 Müzikli Gösteri</button>
+          <button class="btn btn-sky btn-sm" id="quickExportBtn" type="button">📦 PDF / TIFF</button>
+          <button class="btn btn-outline btn-sm" id="toggleSelectModeBtn" type="button">☑️ Çoklu Seç</button>
+        </div>
+
+        <!-- Fotoğraf Izgarası -->
+        <div id="photoGridContainer"></div>
+      </section>
+
+      <!-- SEKME 2: KİŞİLER (KİŞİ BAŞLIKLARI) -->
+      <section class="tab-panel" id="tab-people">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">👥 Kişi Başlıkları</h2>
+            <button class="btn btn-gold btn-sm" id="addPersonBtn" type="button">+ Kişi Ekle</button>
+          </div>
+          <p class="muted" style="margin:0;">
+            Çok kişili fotoğraflarda etiketlenen her kişi otomatik kendi başlığında toplanır. Kişiye dokunarak albümünü açabilir, tekil/toplu filtreleyebilir veya birleşik PDF/TIFF alabilirsiniz.
+          </p>
+        </div>
+        <div id="peopleGridContainer"></div>
+      </section>
+
+      <!-- SEKME 3: GÖSTERİ & MÜZİK STÜDYOSU -->
+      <section class="tab-panel" id="tab-show">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🎬 Slayt & Müzikli Gösteri Stüdyosu</h2>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="showSourceSelect">Gösteri Kaynağı (Kimin Fotoğrafları?)</label>
+            <select class="select" id="showSourceSelect"></select>
+          </div>
+
+          <div class="row-2">
+            <div class="form-group">
+              <label class="form-label" for="showModeSelect">Gösteri Modu</label>
+              <select class="select" id="showModeSelect">
+                <option value="music">🎵 Müzikli Gösteri</option>
+                <option value="silent">🖼️ Sessiz Slayt</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="showDurationSelect">Fotoğraf Süresi</label>
+              <select class="select" id="showDurationSelect">
+                <option value="2500">2.5 saniye</option>
+                <option value="4000" selected>4 saniye</option>
+                <option value="6000">6 saniye</option>
+                <option value="8000">8 saniye</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="form-group">
+              <label class="form-label" for="showEffectSelect">Geçiş Efekti</label>
+              <select class="select" id="showEffectSelect">
+                <option value="kenburns">Sinematik Ken Burns</option>
+                <option value="fade">Yumuşak Erime</option>
+                <option value="polaroid">Polaroid Kart</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="showOrderSelect">Sıralama</label>
+              <select class="select" id="showOrderSelect">
+                <option value="normal">Tarih Sırası</option>
+                <option value="shuffle">Karışık (Shuffle)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="showTrackSelect">Fon Müziği</label>
+            <select class="select" id="showTrackSelect"></select>
+          </div>
+
+          <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
+              <input type="checkbox" id="showCaptionsChk" checked> Kişi & Tarih Altyazısı
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
+              <input type="checkbox" id="showLoopChk" checked> Sürekli Döngü
+            </label>
+          </div>
+
+          <div class="row-2">
+            <button class="btn btn-gold btn-block" id="startShowBtn" type="button">▶ Gösteriyi Başlat</button>
+            <button class="btn btn-sky btn-block" id="exportShowVideoBtn" type="button">🎥 Video Olarak Kaydet</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🎵 Kendi Müziklerim</h2>
+            <button class="btn btn-outline btn-sm" id="addMusicBtn" type="button">+ MP3 / M4A Ekle</button>
+          </div>
+          <p class="muted" style="margin:0 0 10px;">
+            Telefonunuzdan eklediğiniz müzikler çevrimdışı saklanır ve Google Drive bağlandığında <strong>Anı Galeri/Müzikler</strong> klasörüne yedeklenir.
+          </p>
+          <div id="musicListContainer"></div>
+        </div>
+      </section>
+
+      <!-- SEKME 4: DRIVE & AYARLAR -->
+      <section class="tab-panel" id="tab-drive">
+        <div class="stat-row">
+          <div class="stat-box"><strong id="statPhotos">0</strong><span>Fotoğraf</span></div>
+          <div class="stat-box"><strong id="statSynced">0</strong><span>Drive'da</span></div>
+          <div class="stat-box"><strong id="statPeople">0</strong><span>Kişi</span></div>
+        </div>
+
+        <!-- Google Drive Köprü Kartı -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">☁️ Google Drive Senkronizasyonu</h2>
+            <span class="badge-pill" id="driveStatusBadge">Bağlı Değil</span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="driveUrlInput">Apps Script Web App URL</label>
+            <input class="input" id="driveUrlInput" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+          </div>
+
+          <div class="row-2">
+            <div class="form-group">
+              <label class="form-label" for="drivePinInput">Güvenlik Anahtarı (PIN)</label>
+              <input class="input" id="drivePinInput" type="password" placeholder="1234">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="photoQualitySelect">Fotoğraf Kalitesi</label>
+              <select class="select" id="photoQualitySelect">
+                <option value="1600">Standart (1600px — Hızlı)</option>
+                <option value="2200">Yüksek (2200px — Arşiv)</option>
+                <option value="1200">Tasarruflu (1200px)</option>
+              </select>
+            </div>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:12px;">
+            <input type="checkbox" id="autoSyncChk"> Fotoğraf eklenince/etiketlenince Drive'a otomatik yükle
+          </label>
+
+          <div id="syncProgressWrap" style="display:none;margin-bottom:10px;">
+            <div class="muted" id="syncProgressText" style="font-size:12px;">Hazırlanıyor...</div>
+            <div class="progress-track"><div class="progress-fill" id="syncProgressBar"></div></div>
+          </div>
+
+          <div class="row-2">
+            <button class="btn btn-outline btn-block" id="testDriveBtn" type="button">🔌 Bağlantıyı Test Et</button>
+            <button class="btn btn-emerald btn-block" id="syncNowBtn" type="button">☁️ Şimdi Senkronize Et</button>
+          </div>
+          <div class="muted" id="lastSyncInfo" style="margin-top:8px;font-size:12px;"></div>
+        </div>
+
+        <!-- 1 Dakikalık Apps Script Kurulum Sihirbazı -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🛠️ 1 Dakikalık Google Drive Kurulum Sihirbazı</h2>
+            <button class="btn btn-gold btn-sm" id="copyScriptBtn" type="button">📋 Kodu Kopyala</button>
+          </div>
+          <ol class="step-list">
+            <li>Tarayıcıda <strong>script.google.com</strong> adresini açın ve <strong>Yeni Proje</strong> deyin.</li>
+            <li>Yukarıdaki <strong>Kodu Kopyala</strong> butonuna basıp <code>Code.gs</code> içine yapıştırın ve <code>SECRET_PIN</code> değerini belirleyin.</li>
+            <li>Sağ üstten <strong>Dağıt &rarr; Yeni Dağıtım &rarr; Web uygulaması</strong> seçin. <em>Çalıştır: Ben</em>, <em>Erişimi olanlar: Herkes</em> yapıp dağıtın.</li>
+            <li>Oluşan <code>https://script.google.com/macros/s/.../exec</code> adresini ve PIN'i yukarıdaki alana kaydedin. Drive'ınızda <strong>Anı Galeri</strong> klasörü otomatik oluşur!</li>
+          </ol>
+          <pre class="code-box" id="appsScriptPreview"></pre>
+        </div>
+
+        <!-- Yerel Yedekleme & Uygulama Güncelleme -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">💾 Yerel Katalog Yedeği</h2>
+          </div>
+          <div class="row-2">
+            <button class="btn btn-outline btn-block" id="exportBackupBtn" type="button">⬇ Yedek İndir (.json)</button>
+            <button class="btn btn-outline btn-block" id="importBackupBtn" type="button">⬆ Yedek Yükle</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🚀 Uygulama Güncelleme</h2>
+            <span class="version-badge" id="updateCurrentVer">v1.0.0</span>
+          </div>
+          <p class="muted" id="updateStatusText" style="margin:0 0 10px;">
+            Tarayıcı açmadan doğrudan en güncel imzalı sürümü kontrol edip kurabilirsiniz.
+          </p>
+          <div id="updateProgressWrap" style="display:none;margin-bottom:10px;">
+            <div class="muted" id="updateProgressLabel" style="font-size:12px;">İndiriliyor...</div>
+            <div class="progress-track"><div class="progress-fill" id="updateProgressBar"></div></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sky btn-sm" id="checkUpdateBtn" type="button">🔄 Güncellemeyi Kontrol Et</button>
+            <button class="btn btn-gold btn-sm" id="installUpdateBtn" type="button" style="display:none;">⬇ İndir ve Kur</button>
+            <button class="btn btn-emerald btn-sm" id="openInstallPermBtn" type="button" style="display:none;">🔓 Kurulum İzni Ver</button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Çoklu Seçim Alt Çubuğu -->
+    <div class="bulk-bar" id="bulkBar">
+      <strong id="bulkCountText" style="font-size:13px;">0 seçildi</strong>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-gold btn-sm" id="bulkTagBtn" type="button">🏷️ Kişi Etiketle</button>
+        <button class="btn btn-sky btn-sm" id="bulkExportBtn" type="button">📦 Çıktı Al</button>
+        <button class="btn btn-danger btn-sm" id="bulkDeleteBtn" type="button">🗑️ Sil</button>
+        <button class="btn btn-outline btn-sm" id="bulkCancelBtn" type="button">Vazgeç</button>
+      </div>
+    </div>
+
+    <!-- Fotoğraf Ekleme FAB -->
+    <button class="fab" id="addPhotoFab" type="button" aria-label="Fotoğraf Ekle" title="Fotoğraf Ekle">＋</button>
+
+    <!-- Gizli Dosya Seçiciler -->
+    <input type="file" id="photoFileInput" accept="image/*" multiple style="display:none;">
+    <input type="file" id="musicFileInput" accept="audio/*" style="display:none;">
+    <input type="file" id="backupFileInput" accept="application/json,.json" style="display:none;">
+
+    <!-- Alt Navigasyon -->
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="gallery" type="button">
+        <span class="nav-ic">🖼️</span><span>Galeri</span>
+      </button>
+      <button class="nav-item" data-tab="people" type="button">
+        <span class="nav-ic">👥</span><span>Kişiler</span>
+      </button>
+      <button class="nav-item" data-tab="show" type="button">
+        <span class="nav-ic">🎬</span><span>Gösteri</span>
+      </button>
+      <button class="nav-item" data-tab="drive" type="button">
+        <span class="nav-ic">☁️</span><span>Drive</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL 1: FOTOĞRAF DETAY & YÜZ/PİN ETİKETLEME -->
+  <div class="modal-backdrop" id="photoDetailModal">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>🖼️ Fotoğraf & Kişi Etiketleme</h2>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-outline btn-sm" id="detailFavBtn" type="button">☆</button>
+          <button class="btn btn-outline btn-sm" id="detailCloseBtn" type="button">✕</button>
+        </div>
+      </div>
+
+      <!-- İnteraktif İğneleme Sahnesi -->
+      <div class="pin-stage-wrap">
+        <div class="pin-stage" id="pinStage">
+          <img id="detailImg" src="" alt="Fotoğraf">
+        </div>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="btn btn-gold btn-sm" id="detectFacesBtn" type="button">🤖 Yüzleri Otomatik Bul</button>
+        <button class="btn btn-sky btn-sm" id="togglePinModeBtn" type="button">📍 Dokunarak İğnele</button>
+        <button class="btn btn-outline btn-sm" id="togglePinOverlayBtn" type="button">👁️ Etiketler: Açık</button>
+        <button class="btn btn-outline btn-sm" id="rotatePhotoBtn" type="button">↻ 90°</button>
+      </div>
+      <div class="muted" id="pinModeHint" style="font-size:12px;margin-bottom:10px;display:none;color:var(--gold-hi);">
+        Fotoğraf üzerinde bir kişinin yüzüne dokunun; anında isim atayabilirsiniz.
+      </div>
+
+      <!-- Etiketlenen Kişiler -->
+      <div class="form-group">
+        <label class="form-label">Bu Fotoğraftaki Kişiler</label>
+        <div class="chip-scroll" id="detailPeopleChips"></div>
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <input class="input" id="quickTagPersonInput" type="text" placeholder="Yeni veya mevcut kişi adı yazıp ekle...">
+          <button class="btn btn-gold btn-sm" id="quickTagAddBtn" type="button">Ekle</button>
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div class="form-group">
+          <label class="form-label" for="detailTitleInput">Başlık</label>
+          <input class="input" id="detailTitleInput" type="text" placeholder="Anı başlığı">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="detailDateInput">Tarih</label>
+          <input class="input" id="detailDateInput" type="date">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="detailNoteInput">Not / Açıklama</label>
+        <textarea class="textarea" id="detailNoteInput" placeholder="Bu anı hakkında kısa not..."></textarea>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-danger btn-sm" id="detailDeleteBtn" type="button">🗑️ Fotoğrafı Sil</button>
+        <button class="btn btn-emerald" id="detailSaveBtn" type="button">✓ Değişiklikleri Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: YÜZ / PİN KİŞİ SEÇİCİ -->
+  <div class="modal-backdrop" id="pinPickerModal">
+    <div class="modal-sheet" style="max-width:440px;">
+      <div class="modal-head">
+        <h2>📍 Bu Kişi Kim?</h2>
+        <button class="btn btn-outline btn-sm" id="pinPickerCloseBtn" type="button">✕</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Kayıtlı Kişilerden Seç</label>
+        <div class="chip-scroll" id="pinPickerExistingChips"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="pinPickerNewName">Veya Yeni Kişi Ekle</label>
+        <div style="display:flex;gap:8px;">
+          <input class="input" id="pinPickerNewName" type="text" placeholder="Örn. Zeynep">
+          <button class="btn btn-gold" id="pinPickerConfirmBtn" type="button">Ata</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: BİRLEŞİK ÇIKTI STÜDYOSU (PDF / TIFF / VİDEO / HTML / POSTER) -->
+  <div class="modal-backdrop" id="exportModal">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>📦 Birleşik Çıktı Stüdyosu</h2>
+        <button class="btn btn-outline btn-sm" id="exportCloseBtn" type="button">✕</button>
+      </div>
+
+      <div class="muted" id="exportScopeText" style="margin-bottom:10px;font-weight:700;color:var(--gold-hi);"></div>
+
+      <div class="form-group">
+        <label class="form-label" for="exportTitleInput">Albüm / Dosya Başlığı</label>
+        <input class="input" id="exportTitleInput" type="text" placeholder="Örn. Ayşe'nin Anıları">
+      </div>
+
+      <div class="export-grid" id="exportFormatGrid">
+        <button class="export-opt active" data-fmt="pdf" type="button">
+          <strong>📄 PDF Albüm</strong>
+          <span>Kapaklı, 1'li/2'li/4'lü veya 16:9</span>
+        </button>
+        <button class="export-opt" data-fmt="tiff" type="button">
+          <strong>🎞️ Çok Sayfalı TIFF</strong>
+          <span>Arşiv kalitesinde birleşik .tiff</span>
+        </button>
+        <button class="export-opt" data-fmt="video" type="button">
+          <strong>🎥 Müzikli Video</strong>
+          <span>Ken Burns + fon müziği (.webm/.mp4)</span>
+        </button>
+        <button class="export-opt" data-fmt="html" type="button">
+          <strong>🌐 HTML Albüm</strong>
+          <span>Tek dosya çevrimdışı hediye albüm</span>
+        </button>
+        <button class="export-opt" data-fmt="poster" type="button" style="grid-column:1 / -1;">
+          <strong>🖼️ Yüksek Çözünürlüklü Kolaj Poster (PNG)</strong>
+          <span>Tek kare hatıra duvar / durum kolajı</span>
+        </button>
+      </div>
+
+      <!-- Format Ayarları -->
+      <div id="exportOptPdf" class="card" style="padding:10px;margin-bottom:10px;">
+        <div class="form-group" style="margin-bottom:8px;">
+          <label class="form-label" for="pdfTemplateSelect">PDF Şablonu</label>
+          <select class="select" id="pdfTemplateSelect">
+            <option value="single">Albüm — Sayfa Başı 1 Tam Fotoğraf (A4)</option>
+            <option value="grid2">2'li A4 Izgara</option>
+            <option value="grid4">4'lü A4 Izgara (Tasarruflu)</option>
+            <option value="slide169">16:9 Yatay Sunum</option>
+          </select>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
+          <input type="checkbox" id="pdfCoverChk" checked> Özel Kolajlı Kapak Sayfası Ekle
+        </label>
+      </div>
+
+      <div id="exportOptTiff" class="card" style="padding:10px;margin-bottom:10px;display:none;">
+        <div class="form-group" style="margin-bottom:8px;">
+          <label class="form-label" for="tiffResSelect">TIFF Sayfa Çözünürlüğü</label>
+          <select class="select" id="tiffResSelect">
+            <option value="800">800px (Hızlı & Hafif)</option>
+            <option value="1050" selected>1050px (Dengeli Arşiv)</option>
+            <option value="1400">1400px (Yüksek Detay)</option>
+          </select>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
+          <input type="checkbox" id="tiffCaptionChk" checked> Fotoğraf altına kişi & tarih şeridi ekle
+        </label>
+      </div>
+
+      <div id="exportOptVideo" class="card" style="padding:10px;margin-bottom:10px;display:none;">
+        <div class="row-2">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="videoTrackSelect">Fon Müziği</label>
+            <select class="select" id="videoTrackSelect"></select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="videoSecSelect">Kare Süresi</label>
+            <select class="select" id="videoSecSelect">
+              <option value="2.5">2.5 sn</option>
+              <option value="3.5" selected>3.5 sn</option>
+              <option value="5">5 sn</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div id="exportProgressWrap" style="display:none;margin-bottom:10px;">
+        <div class="muted" id="exportProgressText" style="font-size:12px;">Hazırlanıyor...</div>
+        <div class="progress-track"><div class="progress-fill" id="exportProgressBar"></div></div>
+      </div>
+
+      <div class="row-2">
+        <button class="btn btn-gold btn-block" id="exportSaveBtn" type="button">⬇ İndirilenlere Kaydet</button>
+        <button class="btn btn-emerald btn-block" id="exportShareBtn" type="button">📤 Kaydet & Paylaş</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: YENİ / TOPLU KİŞİ EKLEME -->
+  <div class="modal-backdrop" id="personModal">
+    <div class="modal-sheet" style="max-width:440px;">
+      <div class="modal-head">
+        <h2 id="personModalTitle">👤 Yeni Kişi Ekle</h2>
+        <button class="btn btn-outline btn-sm" id="personModalCloseBtn" type="button">✕</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="personNameInput">Kişi Adı</label>
+        <input class="input" id="personNameInput" type="text" placeholder="Örn. Mehmet, Anne, Zeynep...">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="personNoteInput">Kısa Açıklama (İsteğe Bağlı)</label>
+        <input class="input" id="personNoteInput" type="text" placeholder="Örn. Aile, Çocukluk Arkadaşı...">
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn btn-danger btn-sm" id="personDeleteBtn" type="button" style="display:none;margin-right:auto;">🗑️ Kişiyi Sil</button>
+        <button class="btn btn-gold" id="personSaveBtn" type="button">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAM EKRAN SLAYT & MÜZİKLİ GÖSTERİ OYNATICI -->
+  <div class="slideshow-overlay" id="slideshowOverlay">
+    <div class="slide-hud-top">
+      <div style="font-size:13px;font-weight:700;color:#fff;" id="slideCounter">1 / 1</div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-outline btn-sm" id="slideMuteBtn" type="button">🔊 Ses</button>
+        <button class="btn btn-outline btn-sm" id="slideCloseBtn" type="button">✕ Kapat</button>
+      </div>
+    </div>
+
+    <div class="slide-stage" id="slideStage">
+      <img class="slide-img" id="slideImg" src="" alt="Slayt">
+    </div>
+
+    <div class="slide-hud-bottom">
+      <div class="slide-caption" id="slideCaption"></div>
+      <div class="slide-controls">
+        <button class="btn btn-outline btn-sm" id="slidePrevBtn" type="button">⏮ Önceki</button>
+        <button class="btn btn-gold btn-sm" id="slidePlayPauseBtn" type="button">⏸ Duraklat</button>
+        <button class="btn btn-outline btn-sm" id="slideNextBtn" type="button">Sonraki ⏭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast" id="toast"></div>
+
+  <script src="filtering.js"></script>
+  <script src="storage.js"></script>
+  <script src="music-synth.js"></script>
+  <script src="drive-sync.js"></script>
+  <script src="exporters.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

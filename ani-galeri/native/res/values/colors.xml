@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#090c14</color>
+    <color name="galeri_primary">#f59e0b</color>
+    <color name="galeri_primary_dark">#090c14</color>
+    <color name="galeri_accent">#38bdf8</color>
+</resources>
